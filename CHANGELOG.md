@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
 
+### Changed
+- #1104: Loading a resource now fails when its file holds a different name, such as `MyFile.HL7` containing `<Document name="My-File.HL7">`, instead of loading the other name and packaging an empty file
+
 ## [0.10.11] - 2026-12-02
 
 ### Added
