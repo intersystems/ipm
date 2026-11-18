@@ -342,14 +342,7 @@ Method OnLoad(
             $select($tlevel||..ResourceReference.Deploy:"/multicompile=0",1:"")
 
         if ..LoadAsDirectory {
-            do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(pVerbose)
-            try {
-                set importSC = $system.OBJ.ImportDir(pFullResourcePath, "*"_..FilenameExtension, tFlags, .errorLog, 1, .pLoadedList)
-            } catch ex {
-                do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
-                throw ex
-            }
-            do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
+            $$$RedirectOutputToLog(pVerbose,set importSC = $system.OBJ.ImportDir(pFullResourcePath, "*"_..FilenameExtension, tFlags, .errorLog, 1, .pLoadedList))
             $$$ThrowOnError(##class(%IPM.Utils.Module).RemoveUnsupportedFileErrors(importSC, .errorLog))
             set pLoadedList = "" // ImportDir returns as an array and clears the top node
             set tResourceKey = ""
@@ -364,14 +357,7 @@ Method OnLoad(
         } elseif (..Format = "%RO") {
             // This tolerates some unusual %RO header formats that $System.OBJ.Load does not respect.
             set pLoadedList = ""
-            do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(pVerbose)
-            try {
-                set tSC = $$Import^%apiRTN(pFullResourcePath,"replace,compile="_pCompile,,,.tResult,$select(pVerbose:"d",1:"-d"))
-            } catch ex {
-                do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
-                throw ex
-            }
-            do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
+            $$$RedirectOutputToLog(pVerbose,set tSC = $$Import^%apiRTN(pFullResourcePath,"replace,compile="_pCompile,,,.tResult,$select(pVerbose:"d",1:"-d")))
         } else {
             set tProcessed = 0
             set fileExt = $$$UPPER($piece(pFullResourcePath, ".", *))
@@ -384,14 +370,7 @@ Method OnLoad(
                         quit:'$isobject(tDocument)
                         quit:'tDocument.EvaluateExpression("/Export/Document", "node()", .tRes)
                         if $isobject(tRes),tRes.Size  {
-                            do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(pVerbose)
-                            try {
-                                set tSC = $system.OBJ.Load(pFullResourcePath,tFlags,,.pLoadedList)
-                            } catch ex {
-                                do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
-                                throw ex
-                            }
-                            do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
+                            $$$RedirectOutputToLog(pVerbose,set tSC = $system.OBJ.Load(pFullResourcePath,tFlags,,.pLoadedList))
                             set tProcessed = 1
                         }
                     } catch ex { }
@@ -412,14 +391,7 @@ Method OnLoad(
                 }
             }
             if 'tProcessed {
-                do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(pVerbose)
-                try {
-                    set tSC = $system.OBJ.Load(pFullResourcePath,tFlags,,.pLoadedList)
-                } catch ex {
-                    do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
-                    throw ex
-                }
-                do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
+                $$$RedirectOutputToLog(pVerbose,set tSC = $system.OBJ.Load(pFullResourcePath,tFlags,,.pLoadedList))
                 $$$ThrowOnError(tSC)
             }
         }
