@@ -293,7 +293,7 @@ ClassMethod RemoveUnsupportedFileErrors(
     return sc
 }
 
-/// pMode is the mode a repository install chose. Leave it empty for a <code>load &lt;dir&gt;</code>, which chooses its own.
+/// pMode is the mode a repository install chose. Leave it empty for a `load <dir>`, which chooses its own.
 ClassMethod LoadModuleFromDirectory(
 	pDirectory As %String,
 	ByRef pParams,
@@ -1161,7 +1161,7 @@ ClassMethod ExportDocumentForObject(
 
 /// Loads the desired version of the module and invokes appropriate lifecycle phase.
 /// May be called on an install or load or update.
-/// pMode is the mode a repository install chose. When it is empty, this is a <code>load &lt;dir&gt;</code> and chooses the mode itself.
+/// pMode is the mode a repository install chose. When it is empty, this is a `load <dir>` and chooses the mode itself.
 ClassMethod LoadNewModule(
 	pDirectory As %String,
 	ByRef pParams,
@@ -1609,7 +1609,7 @@ ClassMethod CheckLicenseKey() As %Boolean
     quit tValidLicense
 }
 
-/// <var>created</var> is 1 if the mapping did not exist and was created.
+/// created is 1 if the mapping did not exist and was created.
 ClassMethod AddPackageMapping(
 	pNamespace As %String,
 	pMapping As %String,
@@ -1672,7 +1672,7 @@ ClassMethod RemovePackageMapping(
     quit sc
 }
 
-/// <var>created</var> is 1 if the mapping did not exist and was created.
+/// created is 1 if the mapping did not exist and was created.
 ClassMethod AddRoutineMapping(
 	pNamespace As %String,
 	pMapping As %String,
@@ -1739,7 +1739,7 @@ ClassMethod RemoveRoutineMapping(
     quit sc
 }
 
-/// <var>created</var> is 1 if the mapping did not exist and was created.
+/// created is 1 if the mapping did not exist and was created.
 ClassMethod AddGlobalMapping(
 	pNamespace As %String,
 	pMapping As %String,

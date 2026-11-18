@@ -104,7 +104,7 @@ Method OnExportItem(
 /// into a directory defined by /<module root>/<resource name>/
 Method DownloadArtifact(ByRef params) [ Internal, Private ]
 {
-    set developerMode = (..ResourceReference.Module.Mode = "dev")
+    set developerMode = ..ResourceReference.Module.IsDev()
     set verbose  = $get(params("Verbose"),0)
     set downloadDirectory = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
 

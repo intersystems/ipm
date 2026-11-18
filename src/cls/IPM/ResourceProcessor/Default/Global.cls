@@ -32,7 +32,7 @@ Method OnPhase(
     set pResourceHandled = 0
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set devMode = (..ResourceReference.Module.Mode = "dev")
+        set devMode = ..ResourceReference.Module.IsDev()
         set tName = $piece(..ResourceReference.Name,".",1,*-1)
         set tRoot = ..ResourceReference.Module.Root
         if (pPhase = "Reload") {

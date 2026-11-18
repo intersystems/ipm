@@ -26,7 +26,7 @@ ClassMethod Run(
 
         set moduleName = module.Name
 
-        if module.Mode '= "dev" {
+        if 'module.IsDev() {
             $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Module '%1' is not in dev mode. Sync requires dev mode.", moduleName)))
         }
 

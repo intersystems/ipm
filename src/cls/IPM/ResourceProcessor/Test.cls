@@ -48,7 +48,7 @@ Method OnAfterPhase(
         set tUnitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
         if (pPhase = "Reload") {
             // Only load unit tests if we're in dev mode.
-            if ..ResourceReference.Module.Mode = "dev" {
+            if ..ResourceReference.Module.IsDev() {
                 // LoadTestDirectory rather than recursive $System.OBJ.LoadDir to omit _ directories.
                 set tSC = ##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir,tVerbose,.tLoadedList,..Format)
                 $$$ThrowOnError(tSC)
@@ -128,7 +128,7 @@ Method OnPhase(
 
             // On a dev install the version on disk is the authority, so the tests stay. Elsewhere they stay only
             // if they were present before this phase loads them. Deleting the rest keeps package from exporting them.
-            set keepTests = (..ResourceReference.Module.Mode = "dev") || ..TestsPresent()
+            set keepTests = ..ResourceReference.Module.IsDev() || ..TestsPresent()
 
             // Ensure unit tests and related classes are loaded.
             set tUnitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)

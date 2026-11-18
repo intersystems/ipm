@@ -65,10 +65,10 @@ Method OnPhase(
     set pResourceHandled = 0
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set devMode = (..ResourceReference.Module.Mode = "dev")
+        set devMode = ..ResourceReference.Module.IsDev()
         set tName = $piece(..ResourceReference.Name,".",1,*-1)
         set tRoot = ##class(%File).NormalizeDirectory(..ResourceReference.Module.SourcesRoot, ..ResourceReference.Module.Root)
-        set tInScope = ..ResourceReference.IsInScope(pPhase,.tInCurrentPhase)
+        set tInScope = ..ResourceReference.IsActive(pPhase,.tInCurrentPhase)
         if (..Directory'="") {
             set ..DirectoryDefined = 1
         }
@@ -303,7 +303,7 @@ Method OnExportDeployedItem(
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        if (..ResourceReference.Module.Mode = "dev") || '..ResourceReference.Deploy {
+        if ..ResourceReference.Module.IsDev() || '..ResourceReference.Deploy {
             // Only export deployed items if they are marked for deploy and the module is not in dev mode
             quit
         }

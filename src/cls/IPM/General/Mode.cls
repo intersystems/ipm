@@ -17,7 +17,9 @@ Class %IPM.General.Mode
 ///   request("Command")        the command for error messages, such as "load /path/to/mymod" or "install mymod"
 ///   request("Repository")     the repository name for the read-only message
 ///   request("PermitDowngrade") 1 when downgrades are permitted
-ClassMethod Choose(installed, ByRef request) As %String
+ClassMethod Choose(
+	installed As %IPM.Storage.Module,
+	ByRef request) As %String
 {
     set moduleName = $get(request("Name"))
     set storedMode = ""
@@ -38,7 +40,6 @@ ClassMethod Choose(installed, ByRef request) As %String
     set permitDowngrade = $get(request("PermitDowngrade"))
     set repository = $get(request("Repository"))
 
-    // Top-level install if no parent mode
     set isTopLevel = (parentMode = "")
 
     // Step 1: Validate top-level requested mode
@@ -98,13 +99,13 @@ ClassMethod Choose(installed, ByRef request) As %String
         set result = "prod"
     }
 
-    quit result
+    return result
 }
 
 /// Returns 1 if installing versionString over installed replaces what is installed: another version, or a snapshot from a repository that is not a working copy.
 /// installed is the installed module, or "" for a fresh install.
 ClassMethod IsUpgrade(
-	installed,
+	installed As %IPM.Storage.Module,
 	versionString As %String,
 	workingCopy As %Boolean) As %Boolean
 {
@@ -122,42 +123,23 @@ ClassMethod IsUpgrade(
 ClassMethod Inherit(parentMode As %String, isLocalSnapshot As %Boolean) As %String
 {
     set parentModeLower = $zconvert(parentMode, "L")
-
-    if parentModeLower = "prod" {
-        quit "prod"
-    }
     if parentModeLower = "build" {
-        quit "build"
+        return "build"
     }
-    if parentModeLower = "dev" {
-        if isLocalSnapshot {
-            quit "dev"
-        }
-        quit "prod"
+    if (parentModeLower = "dev") && isLocalSnapshot {
+        return "dev"
     }
-
-    // Default for unknown parent mode
-    quit "prod"
+    return "prod"
 }
 
 /// Returns 1 if modes, a comma-separated list, includes mode. An empty list includes every mode.
 ClassMethod Includes(modes As %String, mode As %String) As %Boolean
 {
     if modes = "" {
-        quit 1
+        return 1
     }
-
-    set modeLower = $zconvert(mode, "L")
-
-    for i=1:1:$length(modes, ",") {
-        set piece = $zstrip($piece(modes, ",", i), "<>W")
-        set pieceLower = $zconvert(piece, "L")
-        if pieceLower = modeLower {
-            return 1
-        }
-    }
-
-    return 0
+    set modeList = $listfromstring(##class(%IPM.DataType.ModeList).Normalize(modes))
+    return ''$listfind(modeList, $zconvert(mode, "L"))
 }
 
 /// Returns 1 if installing module creates resource mappings to the namespace's routine database.
@@ -172,11 +154,16 @@ ClassMethod ShouldMap(
     return ($zconvert(module.Mode, "L") = "build") || ''$get(params("Map"))
 }
 
+/// Returns 1 if mode is dev, build, or prod, in any case.
+ClassMethod IsValid(mode As %String) As %Boolean
+{
+    return ''$listfind($listbuild("dev", "build", "prod"), $zconvert(mode, "L"))
+}
+
 /// Throws unless mode is dev, build, or prod.
 ClassMethod Validate(mode As %String)
 {
-    set modeLower = $zconvert(mode, "L")
-    if (modeLower '= "dev") && (modeLower '= "build") && (modeLower '= "prod") {
+    if '..IsValid(mode) {
         set msg = "Invalid mode '" _ mode _ "'. Use dev, build, or prod."
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }

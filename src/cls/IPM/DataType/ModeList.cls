@@ -6,39 +6,25 @@ Parameter MAXLEN = 50;
 ClassMethod IsValid(%val As %RawString) As %Status
 {
     if %val = "" {
-        quit $$$OK
+        return $$$OK
     }
-
-    // Split on comma and validate each mode
-    for i=1:1:$length(%val, ",") {
-        set piece = $zstrip($piece(%val, ",", i), "<>W")
-        set pieceLower = $zconvert(piece, "L")
-        if (pieceLower '= "dev") && (pieceLower '= "build") && (pieceLower '= "prod") {
+    set modeList = $listfromstring(##class(%IPM.DataType.ModeList).Normalize(%val))
+    set pointer = 0
+    while $listnext(modeList, pointer, mode) {
+        if '##class(%IPM.General.Mode).IsValid(mode) {
             return $$$ERROR($$$DatatypeValidationFailed, ##safeexpression(""""_$get(%classname,"???")_":"_$get(%membername,"???")_""""), %val)
         }
     }
-
-    quit $$$OK
+    return $$$OK
 }
 
 ClassMethod Normalize(%val As %RawString) As %String
 {
-    if %val = "" {
-        quit ""
-    }
-
-    // Split on comma, trim and lowercase each piece, then rejoin
-    set result = ""
+    set modes = ""
     for i=1:1:$length(%val, ",") {
-        set piece = $zstrip($piece(%val, ",", i), "<>W")
-        set pieceLower = $zconvert(piece, "L")
-        if result '= "" {
-            set result = result _ ","
-        }
-        set result = result _ pieceLower
+        set modes = modes _ $listbuild($zconvert($zstrip($piece(%val, ",", i), "<>W"), "L"))
     }
-
-    quit result
+    return $listtostring(modes)
 }
 
 }

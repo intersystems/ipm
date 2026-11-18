@@ -518,7 +518,8 @@ Method TestFreshInstallStoresMode()
             do ..AssertMode("mode-test", expected)
             set result = ##class(%SQL.Statement).%ExecDirect(, "select DeveloperMode from %IPM_Storage.ModuleItem where Name = ?", "mode-test")
             $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
-            do $$$AssertTrue(result.%Next(), "Found mode-test in SQL")
+            do $$$AssertTrue(result.%Next(.sc), "Found mode-test in SQL")
+            $$$ThrowOnError(sc)
             do $$$AssertEquals(result.%Get("DeveloperMode"), (expected = "dev"), "SQL DeveloperMode after " _ command _ " " _ flag)
         }
     }
@@ -838,7 +839,8 @@ Method TestProdFailureRollsBack()
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-compile-fail"), "Module is not registered")
 
     set rs = ##class(%IPM.General.History).GetHistory(,,1)
-    do $$$AssertTrue(rs.%Next(), "History entry found")
+    do $$$AssertTrue(rs.%Next(.sc), "History entry found")
+    $$$ThrowOnError(sc)
     do $$$AssertEquals(rs.%Get("Committed"), 0, "Prod failure is not committed")
 }
 
@@ -853,7 +855,8 @@ Method TestDevAndBuildFailureNotRolledBack()
         do ..AssertMode("mode-test-compile-fail", mode)
 
         set rs = ##class(%IPM.General.History).GetHistory(,,1)
-        do $$$AssertTrue(rs.%Next(), "History entry found for " _ mode)
+        do $$$AssertTrue(rs.%Next(.sc), "History entry found for " _ mode)
+        $$$ThrowOnError(sc)
         do $$$AssertEquals(rs.%Get("Committed"), 1, mode _ " failure is committed")
     }
 
@@ -888,7 +891,8 @@ Method TestForcedProdFailureRecordsRollback()
     do ..AssertMode("mode-test-compile-fail", "build")
 
     set rs = ##class(%IPM.General.History).GetHistory(,,1)
-    do $$$AssertTrue(rs.%Next(), "History entry found")
+    do $$$AssertTrue(rs.%Next(.sc), "History entry found")
+    $$$ThrowOnError(sc)
     do $$$AssertEquals(rs.%Get("Committed"), 0, "Forced prod failure is not committed")
 }
 

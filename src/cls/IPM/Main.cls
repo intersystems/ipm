@@ -2689,7 +2689,7 @@ ClassMethod Install(
 	$$$ThrowOnError(log.Finalize($$$OK))
 }
 
-/// Sets <code>pCommandInfo("data","Mode")</code> from -dev, -build, or -prod. With none of them, a -DMode value stays.
+/// Sets pCommandInfo("data","Mode") from -dev, -build, or -prod. With none of them, a -DMode value stays.
 ClassMethod ApplyModeFlags(ByRef pCommandInfo) [ Private ]
 {
     set given = ""
@@ -4321,9 +4321,12 @@ ClassMethod DisplayModules(
     set tIndent = $select(pIndent > 0: pIndent, 1: width)
     for i=1:1:pList {
         set info = pList(i)
-        set mode = ""
-        set root = ""
-        set $listbuild(name, version, externalName, mode, root, lastUpdated) = info
+        set name = $listget(info, 1)
+        set version = $listget(info, 2)
+        set externalName = $listget(info, 3)
+        set mode = $listget(info, 4)
+        set root = $listget(info, 5)
+        set lastUpdated = $listget(info, 6)
         write:i>1 !,?pIndent
         write $$$FormattedLinePadRight($$$Green, name, width), $$$FormattedLine($$$Default, version)
         if $data(pModifiers("showupstream")) && ($data(serverVersions(name)) / 10) {

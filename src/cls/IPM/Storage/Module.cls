@@ -546,7 +546,7 @@ ClassMethod ExecutePhases(
         merge tParams = pParams
 
         // For resource processors, installer classes, and custom code that read it
-        set tParams("DeveloperMode") = (tModule.Mode = "dev")
+        set tParams("DeveloperMode") = tModule.IsDev()
 
         // Move back to pParams
         kill pParams
@@ -1815,14 +1815,29 @@ Method %Compile(ByRef qstruct As %String) As %Status
 
 Method DeveloperModeGet() As %Boolean
 {
-    quit ..Mode = "dev"
+    return ..IsDev()
+}
+
+Method IsDev() As %Boolean
+{
+    return ..Mode = "dev"
+}
+
+Method IsBuild() As %Boolean
+{
+    return ..Mode = "build"
+}
+
+Method IsProd() As %Boolean
+{
+    return ..Mode = "prod"
 }
 
 Method DeveloperModeSet(value As %Boolean) As %Status
 {
     if value {
         set ..Mode = "dev"
-    } elseif ..Mode = "dev" {
+    } elseif ..IsDev() {
         set ..Mode = "prod"
     }
     quit $$$OK
@@ -1844,7 +1859,7 @@ Method %OnReload() As %Status [ Private, ServerOnly = 1 ]
 
 Method IsLocked() As %Boolean
 {
-    quit ..Mode '= "dev"
+    return '..IsDev()
 }
 
 Method Lock() As %Status

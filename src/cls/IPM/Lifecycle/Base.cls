@@ -518,7 +518,7 @@ Method %Configure(ByRef pParams) As %Status
             set tVerbose = $get(pParams("Verbose"),0)
             // getting custom parameters from command line or <Default> element
             do ##class(%IPM.Storage.ModuleSetting.Default).GetCustomParameters(.customParams,..Module, .pParams)
-            set tDeveloperMode = (..Module.Mode = "dev")
+            set tDeveloperMode = ..Module.IsDev()
             set tDatabaseName = $get(pParams("Configure","DatabaseName"))
             set tIsUpgrade = $get(pParams("Configure","IsUpgrade"),0)
             merge tVars = pParams
@@ -548,7 +548,7 @@ Method %Unconfigure(ByRef pParams) As %Status
     try {
         if (..Module.InstallerClass '= "") {
             set tVerbose = $get(pParams("Verbose"),0)
-            set tDeveloperMode = (..Module.Mode = "dev")
+            set tDeveloperMode = ..Module.IsDev()
             set tDatabaseName = $get(pParams("Configure","DatabaseName"))
             set tIsUpgrade = $get(pParams("Configure","IsUpgrade"),0)
             set tPurge = $get(pParams("Configure","Purge"),0)
@@ -621,7 +621,7 @@ Method %Reload(ByRef pParams) As %Status
         new %SourceControl
 
         set tModuleName = ..Module.Name
-        set devMode = (..Module.Mode = "dev")
+        set devMode = ..Module.IsDev()
         set tVerbose = $get(pParams("Verbose"))
         set tRoot = $get(pParams("RootDirectory"))
         if (tRoot = "") && devMode {
@@ -1052,10 +1052,10 @@ Method %Compile(ByRef pParams) As %Status
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"))
-        set devMode = (..Module.Mode = "dev")
+        set devMode = ..Module.IsDev()
         // A build compiles Deploy="true" classes and routines even when the module is marked deployed,
         // except those this install's Reload took from a deployed project, which have no source to compile.
-        set isKitBuild = (..Module.Mode = "build")
+        set isKitBuild = ..Module.IsBuild()
         set fromDeployedProject = $data($$$DeployedProjectInstalled(##class(%IPM.Utils.Module).GetDeployedProjectPath(..Module.Root)))
 
         // Setting $$$BuildFlag (a % variable) turns on storage checking, which will be handled/implemented by %SourceControl
@@ -1461,7 +1461,7 @@ Method CheckPackageable(
 	exportDependencies As %Boolean,
 	phaseList As %List = "")
 {
-    if ..Module.Mode = "prod" {
+    if ..Module.IsProd() {
         set message = ..Module.Name _ " is installed in prod mode and cannot be packaged. Reinstall it with -build -force."
         $$$ThrowStatus($$$ERROR($$$GeneralError, message))
     }
@@ -1883,7 +1883,7 @@ Method %MakeDeployed(ByRef pParams) As %Status
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"))
-        if ..Module.Mode '= "build" {
+        if '..Module.IsBuild() {
             write:$get(pParams("Verbose"), 1) !, "Skipping MakeDeployed: " _ ..Module.Name _ " is installed in " _ ..Module.Mode _ " mode. Deployed code is created only in build mode."
             quit
         }
