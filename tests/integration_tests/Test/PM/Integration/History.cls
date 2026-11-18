@@ -460,7 +460,7 @@ Method TestDevMode()
 
 /// Tests that a -dev load rolled back before its first commit is logged as uncommitted.
 /// The downgrade check fails inside the transaction, before the module manifest is committed.
-/// Tests that a -dev load over a prod install failing at the downgrade check is not committed.
+/// Tests that a -dev load over a prod install is not committed when it fails at the downgrade check.
 Method TestDevModeRollbackNotCommitted()
 {
     set sc = ##class(%IPM.Main).Shell("load " _ ..GetModuleDir(..#SimpleModuleName _ "/2.0.0"))
@@ -473,7 +473,7 @@ Method TestDevModeRollbackNotCommitted()
     do ..AssertLastFailureCommitted(0)
 }
 
-/// Tests that a -dev load failing after the module is saved is logged as committed.
+/// Tests that a -dev load is logged as committed when it fails after the module is saved.
 Method TestDevModeFailureAfterCommit()
 {
     set sc = ##class(%IPM.Main).Shell("load -dev " _ ..GetModuleDir("invoke/failure/NonStatusReturnCheckStatus"))

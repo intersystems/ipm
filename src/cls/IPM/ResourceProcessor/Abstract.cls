@@ -214,7 +214,7 @@ Method OnConfigureMappings(ByRef pParams) As %Status
     quit $$$OK
 }
 
-/// Reports a mapping that <method>OnConfigureMappings</method> or a Reload phase created.
+/// Reports a mapping that OnConfigureMappings() or a Reload phase created.
 ClassMethod WriteMappingCreated(
 	name As %String,
 	database As %String)

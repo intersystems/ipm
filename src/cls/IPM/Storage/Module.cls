@@ -78,11 +78,11 @@ Property SystemRequirements As %IPM.Storage.SystemRequirements(ForceCodeGenerate
 /// Why this module is installed: dev to develop it, build to package or publish it, prod to run it.
 Property Mode As %String(VALUELIST = ",dev,build,prod", XMLPROJECTION = "NONE");
 
-/// The developer mode flag stored before modes existed. It sets <property>Mode</property> when a row has none.
+/// The developer mode flag stored before modes existed. It sets Mode when a row has none.
 Property LegacyDeveloperMode As %Boolean(XMLPROJECTION = "NONE") [ Internal ];
 
-/// 1 if this module is in dev mode. Setting it to 1 sets dev mode. Setting it to 0 on a dev module sets prod mode,
-/// and on a build or prod module changes nothing.
+/// 1 if this module is in dev mode.
+/// Setting it to 0 sets prod mode on a dev module and changes nothing on a build or prod module.
 Property DeveloperMode As %Boolean(XMLPROJECTION = "NONE") [ Calculated, SqlComputeCode = {set {*} = ({Mode} = "dev")}, SqlComputed ];
 
 /// Default settings - there may be serveral types of these (subclasses of ModuleSetting).
@@ -1843,7 +1843,7 @@ Method DeveloperModeSet(value As %Boolean) As %Status
     quit $$$OK
 }
 
-/// Sets <property>Mode</property> for a row stored before modes existed.
+/// Sets Mode for a row stored before modes existed.
 Method SetLegacyMode() [ Private ]
 {
     if ..Mode = "" {

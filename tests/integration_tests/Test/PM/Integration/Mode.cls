@@ -1,6 +1,6 @@
 Include %IPM.Common
 
-/// Tests for install modes (dev, build, prod). Each scenario starts from <method>Reset</method>
+/// Tests for install modes (dev, build, prod). Each scenario starts from Reset()
 /// unless its comment says it continues from the previous one.
 /// Fixtures are in _data/mode-test/. Tests use a copy of it, which is also the root of the filesystem repo mode-test-fs.
 Class Test.PM.Integration.Mode Extends Test.PM.Integration.Base
@@ -50,8 +50,8 @@ Method OnAfterAllTests() As %Status
 
 // ===== Test infrastructure =====
 
-/// Restores a clean slate: no mode-test modules, mappings, web applications, output, or markers,
-/// and a writable mode-test-fs repo. With keepOutput, ${mgrdir}mode-test/ and the artifacts in it stay.
+/// Removes the mode-test modules, mappings, web applications, output, and markers, and makes the mode-test-fs repo writable.
+/// With keepOutput, ${mgrdir}mode-test/ and the artifacts in it stay.
 Method Reset(keepOutput As %Boolean = 0)
 {
     do ..UninstallModeTestModules()
@@ -452,7 +452,7 @@ Method AssertMode(
     do $$$AssertEquals(module.Mode, expected, moduleName _ " is in " _ expected _ " mode")
 }
 
-/// Returns the markers an Invoke group sets in mode: prefix-<tag> for each fixture mode list that includes mode, and prefix-none.
+/// Returns the markers an Invoke group sets in mode: prefix-none, plus prefix-<tag> for each fixture mode list that includes mode.
 ClassMethod GetExpectedMarkers(
 	prefix As %String,
 	mode As %String) As %List
@@ -545,7 +545,7 @@ Method TestModeChangeNeedsForce()
 {
     set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
-    set message = "mode-test is installed in dev mode and cannot change to prod mode without -force. Use `load " _ appDir _ " -prod -force`, or `uninstall mode-test` first."
+    set message = "mode-test is installed in dev mode and cannot change to prod mode without -force. Use `load " _ appDir _ " -prod -force` or `uninstall mode-test`."
     do ..AssertShellFails("load " _ appDir _ " -prod", message)
     do ..AssertMode("mode-test", "dev")
     do ..AssertShellOK("load " _ appDir _ " -prod -force")
@@ -586,7 +586,7 @@ Method TestUninstallThenLoadIsProd()
 Method TestRepoInstallOverDevFails()
 {
     do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
-    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `%1 mode-test -prod -force` to replace it with a release."
+    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `%1 mode-test -prod -force` to replace it."
     do ..AssertShellFails("install mode-test 1.0.0", $$$FormatText(guard, "install"))
     do ..AssertShellFails("update mode-test", $$$FormatText(guard, "update"))
     do ..AssertMode("mode-test", "dev")
@@ -625,7 +625,7 @@ Method TestRepoInstallOverDevWithDev()
     do ..AssertShellOK("uninstall mode-test")
     do ..AssertShellOK("repo -delete -name " _ ..#FsRepo)
     do ..AssertShellOK("load " _ appDir _ " -dev")
-    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `install mode-test -prod -force` to replace it with a release."
+    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `install mode-test -prod -force` to replace it."
     do ..AssertShellFails("install mode-test 1.0.0 -dev", guard)
     do ..AssertMode("mode-test", "dev")
 }
@@ -729,7 +729,7 @@ Method TestDevDependencyUpgradeFails()
 {
     do ..AssertShellOK("load " _ ..GetFixtureDir("dep-1.0.0") _ " -dev")
     do ..AssertShellOK("load " _ ..GetFixtureDir("app-deps-1.0.0"))
-    set message = "Dependency mode-test-dep is installed in dev mode and cannot be upgraded from a repository. Load the newer version from its working copy first, or use -force."
+    set message = "Dependency mode-test-dep is installed in dev mode and cannot be upgraded by this install. Load the newer version from its working copy first or use -force."
     do ..AssertShellFails("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0"), message)
 
     // Continues: -force upgrades it
@@ -783,7 +783,7 @@ Method TestUnmigratedRowKeepsDevOnReload()
     do $$$AssertEquals(##class(%IPM.Storage.Module).LastUpdatedGetStored(id), lastUpdated, "MigrateModes leaves LastUpdated")
 }
 
-/// Makes the stored row id look like one saved before modes existed: no Mode, and legacy as its developer mode flag.
+/// Makes row id look like one saved before modes existed, with no Mode and LegacyDeveloperMode set to legacy.
 ClassMethod MakeUnmigrated(
 	id As %String,
 	legacy As %Boolean)
@@ -1414,7 +1414,7 @@ Method Package(
     return ##class(%File).NormalizeFilename(artifactName _ ".tgz", ..GetOutputDirectory())
 }
 
-/// Extracts artifact into directory, next to it, and returns the sorted paths of its files relative to directory, with / separators.
+/// Extracts artifact into a new directory next to it, returned as directory. Returns the sorted paths of its files, relative to directory and with / separators.
 ClassMethod ExtractArtifactFiles(
 	artifact As %String,
 	Output directory As %String) As %List

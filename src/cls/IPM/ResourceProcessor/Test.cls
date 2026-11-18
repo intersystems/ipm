@@ -126,8 +126,8 @@ Method OnPhase(
                 set suppressor = ##class(%IPM.Utils.OutputSuppressor).%New()
             }
 
-            // On a dev install the version on disk is the authority, so the tests stay. Elsewhere they stay only
-            // if they were present before this phase loads them. Deleting the rest keeps package from exporting them.
+            // Delete tests this phase loads so package does not export them. A dev install keeps them
+            // because the version on disk is the authority.
             set keepTests = ..ResourceReference.Module.IsDev() || ..AreTestsLoaded()
 
             // Ensure unit tests and related classes are loaded.

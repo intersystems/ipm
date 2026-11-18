@@ -268,7 +268,7 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
         if '$isobject(resource.Processor) {
             continue
         }
-        // A resource inactive in dev is not synced. Record its files so they stay out of the index
+        // Record an inactive resource's files so they stay out of the index
         // even where another resource's directory scan reaches them.
         if 'resource.IsInMode() {
             kill childArr
@@ -414,8 +414,8 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
     }
 }
 
-/// Returns the directory, relative to the module root, that holds every file of resource, or "" when its files share
-/// a directory with other resources. That is the directory of a path-style resource, or of a package's member files.
+/// Returns the directory that holds every file of resource, relative to the module root, such as the directory of a path-style resource or of a package's member files.
+/// Returns "" when its files share a directory with other resources.
 ClassMethod SyncResourceDirectory(resource As %IPM.Storage.ResourceReference) As %String [ Private ]
 {
     if $extract(resource.Name) = "/" {

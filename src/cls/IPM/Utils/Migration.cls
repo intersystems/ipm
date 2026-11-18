@@ -37,7 +37,7 @@ ClassMethod RunAll(verbose As %Boolean = 1) As %Status
 }
 
 /// Sets the mode of each module stored before modes existed from its old developer mode flag.
-/// SQL rather than <method>%Save</method>, so LastUpdated stays and a row that fails validation cannot stop the upgrade.
+/// SQL rather than %Save(), so LastUpdated stays and a row that fails validation cannot stop the upgrade.
 ClassMethod MigrateModes(verbose As %Boolean = 1)
 {
     // Nothing to migrate in a namespace that cannot see the module table

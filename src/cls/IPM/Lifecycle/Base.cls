@@ -1054,7 +1054,7 @@ Method %Compile(ByRef pParams) As %Status
         set tVerbose = $get(pParams("Verbose"))
         set devMode = ..Module.IsDev()
         // A build compiles Deploy="true" classes and routines even when the module is marked deployed,
-        // except those this install's Reload took from a deployed project, which have no source to compile.
+        // except items this install's Reload took from a deployed project, because such items have no source to compile.
         set isKitBuild = ..Module.IsBuild()
         set fromDeployedProject = $data($$$DeployedProjectInstalled(##class(%IPM.Utils.Module).GetDeployedProjectPath(..Module.Root)))
 
@@ -1440,7 +1440,7 @@ Method ExportPythonDependencies(
     $$$ThrowOnError(sc)
 }
 
-/// Returns the phases whose scoped resources and dependencies %Export exports.
+/// Returns the phases whose scoped resources and dependencies are exported by %Export.
 Method ExportPhaseList(ByRef pParams) As %List
 {
     set phaseList = ..PhaseList
@@ -1455,7 +1455,7 @@ Method ExportPhaseList(ByRef pParams) As %List
     return phaseList
 }
 
-/// Throws if the module is installed in prod mode or, with exportDependencies, if a dependency in the graph for phaseList is.
+/// Throws if the module is installed in prod mode or if, with exportDependencies, a dependency in the graph for phaseList is installed in prod mode.
 /// A prod install lacks its dev and build items, so its artifact would too.
 Method CheckPackageable(
 	exportDependencies As %Boolean,
@@ -1475,7 +1475,7 @@ Method CheckPackageable(
         if name = "" {
             quit
         }
-        // %Export reports a dependency that is not installed
+        // Skip a dependency that is not installed, because %Export reports it
         if ##class(%IPM.Storage.Module).NameExists(name) && (..GetModuleMode(name) = "prod") {
             set message = "Dependency " _ name _ " is installed in prod mode and cannot be exported. Reinstall it with -build -force."
             $$$ThrowStatus($$$ERROR($$$GeneralError, message))
@@ -1587,7 +1587,7 @@ Method %Verify(ByRef pParams) As %Status
                 }
             }
 
-            // Prod, so prod configuration such as CPF merges runs on the build instance
+            // Use prod mode so prod configuration such as CPF merges runs on the build instance
             set tParams("Mode") = "prod"
             set $namespace = tNewNamespace
 
@@ -2109,7 +2109,7 @@ Method ExportSingleModule(
         if $get(pResourceArray(tFullResourceName,"Generated")) continue
 
         // Namespace content ships only if active, since an inactive item was never loaded.
-        // Path resources and processors that copy from the module root ship whatever their mode.
+        // Resources copied from the module root ship in every mode.
         // A child with no Mode may have no source module, so it must not reach GetModuleMode.
         set childModes = $get(pResourceArray(tFullResourceName,"Mode"))
         set processor = $get(pResourceArray(tFullResourceName,"Processor"))

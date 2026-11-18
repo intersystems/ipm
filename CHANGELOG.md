@@ -8,11 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.11.0] - Unreleased
 
 ### Changed
-- #633: Install modes dev, build, and prod replace developer mode:
-    - Set the mode with `-dev`, `-build`, or `-prod`. `Mode` on `<Invoke>` and resources limits them to the listed modes.
-    - `package` needs a build-mode install, so build pipelines use `load <dir> -build`. Modules installed without developer mode before the upgrade migrate to prod mode. Packaging from a dev install ships source rather than deployed code.
-    - Changing an installed module's mode, or replacing a dev-mode module from a repository, needs `-force`.
-    - `-nodev`, `-dev` on phase commands, `-DDeveloperMode`, and `-DIsKitBuild` are removed. Use `-dev`, `-build`, or `-prod`.
+- #633: Developer mode is replaced by three install modes: dev, build, and prod.
+    - `package` needs a build-mode install. Build pipelines should use `load <dir> -build`.
+    - `-nodev`, `-dev` on phase commands, `-DDeveloperMode`, and `-DIsKitBuild` are removed.
 - #1156: Mappings to the default routine database are created in dev and prod mode only when `-map` is given
 
 ## [0.10.11] - Unreleased

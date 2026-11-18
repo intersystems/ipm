@@ -114,11 +114,11 @@ ClassMethod LoadModuleReference(
         set request("Force") = +$get(pParams("Force"))
         set request("PermitDowngrade") = +$get(pParams("PermitDowngrade"))
         set request("FromRepository") = 1
-        set request("WorkingCopy") = tClient.Supports("GetModuleDirectory")
+        set request("InPlace") = tClient.Supports("GetModuleDirectory")
         set request("ReadOnly") = ..IsReadOnlyRepository(pServerName)
         set request("Repository") = pServerName
         set request("Snapshot") = tModRef.Version.IsSnapshot()
-        set request("Upgrade") = ##class(%IPM.General.Mode).IsUpgrade(installed, tModRef.VersionString, request("WorkingCopy"))
+        set request("Upgrade") = ##class(%IPM.General.Mode).IsUpgrade(installed, tModRef.VersionString, request("InPlace"))
         set request("Command") = $get(pParams("CommandName"), $get(pParams("cmd"), "install")) _ " " _ pModuleName
         set mode = ##class(%IPM.General.Mode).Choose(installed, .request)
 
