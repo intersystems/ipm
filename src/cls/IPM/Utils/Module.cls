@@ -45,7 +45,8 @@ ClassMethod LoadModuleReference(
 	pPlatformVersion As %String,
 	ByRef pParams,
 	ByRef pDependencyGraph,
-	pLog As %IPM.General.AbstractHistory = "") As %Status
+	pLog As %IPM.General.AbstractHistory = "",
+	pParentMode As %String = "") As %Status
 {
     // if install of module is already being logged, don't duplicate
     set prelogged = $case(pLog, "": 0, :1)
@@ -99,19 +100,27 @@ ClassMethod LoadModuleReference(
             $$$ThrowOnError(tModRef.PlatformVersions.Insert(pPlatformVersion))
         }
 
-        // Make sure we're not downgrading.
-        if '$get(pParams("PermitDowngrade")) {
-            if ##class(%IPM.Storage.Module).NameExists(pModuleName) {
-                set tInstModule = ##class(%IPM.Storage.Module).NameOpen(pModuleName,,.tSC)
-                if $$$ISERR(tSC) {
-                    quit
-                }
-                if $get(pParams("Install")),pModuleName'=$$$IPMModuleName,tInstModule.DeveloperMode,'$get(pParams("DeveloperMode"),0) {
-                    set tSC = $$$ERROR($$$GeneralError, $$$FormatText("Cannot install '%1' over previously installed in developer mode", tInstModule.Name))
-                    quit
-                }
-            }
+        set installed = ""
+        if ##class(%IPM.Storage.Module).NameExists(pModuleName) {
+            set installed = ##class(%IPM.Storage.Module).NameOpen(pModuleName,,.tSC)
+            $$$ThrowOnError(tSC)
         }
+        // Only a top-level install takes the requested mode. A repository update is one too.
+        if pParentMode = "" {
+            set request("Mode") = $get(pParams("Mode"))
+        }
+        set request("Name") = pModuleName
+        set request("ParentMode") = pParentMode
+        set request("Force") = +$get(pParams("Force"))
+        set request("PermitDowngrade") = +$get(pParams("PermitDowngrade"))
+        set request("FromRepository") = 1
+        set request("WorkingCopy") = tClient.Supports("GetModuleDirectory")
+        set request("ReadOnly") = ..IsReadOnlyRepository(pServerName)
+        set request("Repository") = pServerName
+        set request("Snapshot") = tModRef.Version.IsSnapshot()
+        set request("Upgrade") = ##class(%IPM.General.Mode).IsUpgrade(installed, tModRef.VersionString, request("WorkingCopy"))
+        set request("Command") = $get(pParams("CommandName"), $get(pParams("cmd"), "install")) _ " " _ pModuleName
+        set mode = ##class(%IPM.General.Mode).Choose(installed, .request)
 
         // Ensure requested versions match those required by other modules in the namespace, excluding versions currently being installed
         // (the requirements of such modules are already known to be satisfied)
@@ -127,16 +136,9 @@ ClassMethod LoadModuleReference(
 
         if tClient.Supports("GetModuleDirectory") {
             set tDirectory = tClient.GetModuleDirectory(tModRef)
-            set tDeveloperMode = 0
-            if (tModRef.Version.IsSnapshot() && $get(pParams("DeveloperMode"),0)) {
-                // If we are loading a module in developer mode, and are loading a snapshot version of a dependency from disk,
-                // also load the snapshot version of that dependency in developer mode.
-                // This doesn't make sense if we're loading the dependency from a remote server.
-                set tDeveloperMode = 1
-            }
             set dotModules = ##class(%File).NormalizeDirectory(".modules", tDirectory)
             set tmpRepoMgr = ##class(%IPM.General.TempLocalRepoManager).%New(dotModules, 0)
-            set tSC = ..LoadModuleFromDirectory(tDirectory,.pParams,tDeveloperMode,pServerName,log)
+            set tSC = ..LoadModuleFromDirectory(tDirectory,.pParams,pServerName,log,mode)
             set tSC = $$$ADDSC(tSC, tmpRepoMgr.CleanUp())
         } else {
             set tAsArchive = -1
@@ -170,7 +172,7 @@ ClassMethod LoadModuleReference(
             do tTmpStream.CopyFromAndSave(tPayload)
 
             if (tAsArchive) {
-                set tSC = ..LoadModuleFromArchive(tModRef.Name,tModRef.VersionString,tTmpStream,.pParams, pServerName,log)
+                set tSC = ..LoadModuleFromArchive(tModRef.Name,tModRef.VersionString,tTmpStream,.pParams, pServerName,log,mode)
             } else {
                 // Old format (TODO: officially deprecate): try loading a .xml file
 
@@ -216,7 +218,8 @@ ClassMethod LoadModuleFromArchive(
 	pArchiveStream As %Stream.Object,
 	ByRef pParams,
 	pRepository As %String = "",
-	pLog As %IPM.General.AbstractHistory = "") As %Status
+	pLog As %IPM.General.AbstractHistory = "",
+	pMode As %String = "") As %Status
 {
     set tSC = $$$OK
     try {
@@ -255,7 +258,7 @@ ClassMethod LoadModuleFromArchive(
 
         set dotModules = ##class(%File).NormalizeDirectory(".modules", tTargetDirectory)
         set tmpRepoMgr = ##class(%IPM.General.TempLocalRepoManager).%New(dotModules, 0)
-        set tSC = ..LoadModuleFromDirectory(tTargetDirectory, .pParams, , pRepository, pLog)
+        set tSC = ..LoadModuleFromDirectory(tTargetDirectory, .pParams, pRepository, pLog, pMode)
         set tSC = $$$ADDSC(tSC, tmpRepoMgr.CleanUp())
         if $$$ISERR(tSC) {
             quit
@@ -290,12 +293,13 @@ ClassMethod RemoveUnsupportedFileErrors(
     return sc
 }
 
+/// pMode is the mode a repository install chose. Leave it empty for a <code>load &lt;dir&gt;</code>, which chooses its own.
 ClassMethod LoadModuleFromDirectory(
 	pDirectory As %String,
 	ByRef pParams,
-	pOverrideDeveloperMode As %Boolean = 0,
 	pRepository As %String = "",
-	pLog As %IPM.General.AbstractHistory = "") As %Status
+	pLog As %IPM.General.AbstractHistory = "",
+	pMode As %String = "") As %Status
 {
     set tSC = $$$OK
     try {
@@ -307,7 +311,6 @@ ClassMethod LoadModuleFromDirectory(
         // pParams("Install") indicates this is a top-level module
         merge tParams = pParams
         if '$get(pParams("Install")) {
-            set tParams("DeveloperMode") = pOverrideDeveloperMode
             // Do not pass these down so BuildDependencyGraph() does not get called more than necessary
             kill tParams("UpdateSnapshots")
             kill tParams("IgnoreInstalled")
@@ -319,7 +322,7 @@ ClassMethod LoadModuleFromDirectory(
             zkill tParams("Install")
         }
 
-        set tSC = ..LoadNewModule(pDirectory,.tParams,pRepository,pLog)
+        set tSC = ..LoadNewModule(pDirectory,.tParams,pRepository,pLog,pMode)
         if $$$ISERR(tSC) {
             quit
         }
@@ -327,6 +330,15 @@ ClassMethod LoadModuleFromDirectory(
         set tSC = e.AsStatus()
     }
     quit tSC
+}
+
+/// Returns 1 if the repository named name is read-only, and 0 for "" (no repository).
+ClassMethod IsReadOnlyRepository(name As %String) As %Boolean
+{
+    if (name = "") || '##class(%IPM.Repo.Definition).ServerDefinitionKeyExists(name, .id) {
+        return 0
+    }
+    return +##class(%IPM.Repo.Definition).ReadOnlyGetStored(id)
 }
 
 /// Given a path to a module.xml file (directory), tries to correlate it to an instance of <class>%IPM.Storage.Module</class>.
@@ -1149,11 +1161,13 @@ ClassMethod ExportDocumentForObject(
 
 /// Loads the desired version of the module and invokes appropriate lifecycle phase.
 /// May be called on an install or load or update.
+/// pMode is the mode a repository install chose. When it is empty, this is a <code>load &lt;dir&gt;</code> and chooses the mode itself.
 ClassMethod LoadNewModule(
 	pDirectory As %String,
 	ByRef pParams,
 	pRepository As %String = "",
-	pLog As %IPM.General.AbstractHistory = "") As %Status
+	pLog As %IPM.General.AbstractHistory = "",
+	pMode As %String = "") As %Status
 {
 	if $data(pLog) # 2 = 0 {
 		set pLog = ""
@@ -1169,7 +1183,6 @@ ClassMethod LoadNewModule(
         merge params = pParams
 
         set tVerbose = $get(params("Verbose"))
-        set tUseTransactions = '($get(params("NoTransaction"),0) || $get(params("NoJournal"),0))
         set isUpdate = $get(params("Update"),0)
         if '$data(params("qstruct")) {
             set qstruct = "ck"_$select(tVerbose:"d",1:"-d")
@@ -1187,13 +1200,6 @@ ClassMethod LoadNewModule(
         }
 
         set pDirectory = ##class(%File).NormalizeDirectory("",pDirectory)
-
-        if ($get(params("NoJournal"),0) '= 0) {
-            // Disable journalling with process-level switch.
-            set tJournalMgr = ##class(%IPM.Utils.JournalManager).%New(0)
-        } elseif tUseTransactions {
-            tstart
-        }
 
         set toVersion = ""
         set toVersionString = ""
@@ -1215,11 +1221,35 @@ ClassMethod LoadNewModule(
                 set msg = $$$FormatText("Cannot downgrade %1 from version %2 to %3. To downgrade a module, you must first run the uninstall command. Then, run the install or load command with the desired module version.",newModuleObj.Name,fromVersionString,toVersionString)
                 $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
             }
+        }
+
+        // Decide the mode before anything is written, so an install that fails here leaves nothing behind
+        if pMode '= "" {
+            set mode = pMode
+        } else {
+            set request("Name") = $select(foundNewModuleObj: newModuleObj.Name, 1: "")
+            set request("FromRepository") = 0
+            set request("Force") = +$get(params("Force"))
+            set request("Mode") = $get(params("Mode"))
+            set request("Command") = $get(params("CommandText"), "load " _ pDirectory)
+            set mode = ##class(%IPM.General.Mode).Choose(moduleCurrent, .request)
+        }
+
+        set tUseTransactions = (mode = "prod") && '($get(params("NoTransaction"),0) || $get(params("NoJournal"),0))
+
+        if (fromVersion '= "") && (toVersion '= "") {
             set cmd = $get(params("cmd"))
-            if ((cmd = "install") || (cmd = "load")) && '$get(params("Force"),0) && '$get(params("DeveloperMode"),0) && (toVersion.Follows(fromVersion)) && (newModuleObj.UpdatePackage '= "") {
+            if ((cmd = "install") || (cmd = "load")) && '$get(params("Force"),0) && (mode = "prod") && (toVersion.Follows(fromVersion)) && (newModuleObj.UpdatePackage '= "") {
                 set msg = $$$FormatText("Cannot perform an update of %1 from version %2 to %3 using the 'install' or 'load' commands. Please use the 'update' command instead. If you are intentionally trying to bypass running update steps, please use the -force flag for 'install' or 'load'.", newModuleObj.Name, fromVersionString, toVersionString)
                 $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
             }
+        }
+
+        if ($get(params("NoJournal"),0) '= 0) {
+            // Disable journalling with process-level switch.
+            set tJournalMgr = ##class(%IPM.Utils.JournalManager).%New(0)
+        } elseif tUseTransactions {
+            tstart
         }
 
         // Without a transaction, everything written from here on is kept even if the load fails.
@@ -1274,19 +1304,6 @@ ClassMethod LoadNewModule(
             }
         }
 
-        if (pRepository '= "") {
-            // Force developer mode to be 0 if repository is read only.
-            if ##class(%IPM.Repo.Definition).ServerDefinitionKeyExists(pRepository, .tRepositoryId) {
-                if +##class(%IPM.Repo.Definition).ReadOnlyGetStored(tRepositoryId) {
-                    // Set in params directly so that this value gets transmitted downstream
-                    set params("DeveloperMode") = 0
-                    if tVerbose {
-                        write !, "Repository "_pRepository_" is Read-Only so "_tDisplayName_" will be loaded in non-developer mode"
-                    }
-                }
-            }
-        }
-
         set tModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName,,.tSC)
         $$$ThrowOnError(tSC)
 		if $isobject(pLog) {
@@ -1294,29 +1311,10 @@ ClassMethod LoadNewModule(
 			$$$ThrowOnError(pLog.SetVersion(tModule.VersionString))
 		}
         set tModule.Repository = pRepository
-
-        if $data(params("DeveloperMode"),tDeveloperMode) {
-            // Mark module as not deployed if installing with dev mode
-            set tModule.Deployed = 0
-            set tModule.DeveloperMode = tDeveloperMode
-            set tModule.Root = pDirectory
-            set tSC = tModule.%Save()
-            $$$ThrowOnError(tSC)
-        } else {
-            set tDeveloperMode = +tModule.DeveloperMode
-        }
-
-        if (tDeveloperMode && tUseTransactions) {
-            // In developer mode, save the module manifest so we can fix it even if errors occur afterward.
-            tcommit
-            if $isobject(pLog) {
-                do pLog.SetCommitted()
-            }
-
-            // Nested transactions in underlying calls to LoadNewModule during the dependency resolution process may be rolled back at the end of this method.
-            // To debug a dependency, that module itself should be loaded in "developer mode"
-            tstart
-        }
+        set tModule.Mode = mode
+        set tModule.Deployed = 0
+        set tModule.Root = pDirectory
+        $$$ThrowOnError(tModule.%Save())
 
         $$$ThrowOnError(##class(%IPM.Storage.Module).CheckSystemRequirements(tModuleName))
 
@@ -1325,18 +1323,13 @@ ClassMethod LoadNewModule(
         if $get(params("CreateLockFile"), 0) && '$data(params("LockFileModule")){
             set params("LockFileModule") = tModule.Name
         }
-        do ..LoadDependencies(tModule,, .params)
+        do ..LoadDependencies(tModule, , .params, mode)
 
         set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList)
         $$$ThrowOnError(tSC)
         set tSC = tModule.%Reload()
         $$$ThrowOnError(tSC)
 
-        if (tDeveloperMode && tUseTransactions) {
-            // In developer mode, commit load of dependencies (if all went well) and don't wrap reload/compile of this module's code
-            // in a transaction; we want to be able to debug!
-            tcommit
-        }
         set params("RootDirectory") = pDirectory
         if tVerbose || $get(params("Multicompile","Verbose"),0) {
             write !,"Loading "_tDisplayName_" in process "_$job
@@ -1344,7 +1337,7 @@ ClassMethod LoadNewModule(
         // We're running everything up through ApplyUpdateSteps (including Activate) so idempotent Invokes are still a good way to add new features with automation needed.
         set lifeCyclePhase = $select(isUpdate: "ApplyUpdateSteps", 1: "Activate")
         set tSC = ##class(%IPM.Storage.Module).ExecutePhases(tModuleName, $listbuild(lifeCyclePhase), 1, .params, pLog)
-        if $$$ISOK(tSC) && 'tDeveloperMode && tUseTransactions {
+        if $$$ISOK(tSC) && tUseTransactions {
             tcommit
             if $isobject(pLog) {
                 do pLog.SetCommitted()
@@ -1365,11 +1358,16 @@ ClassMethod LoadNewModule(
 
 /// Load dependencies of a module in a synchronous manner, one at a time, in the correct order.
 /// This method builds a dependency graph (optionally with phases) and installs missing dependencies.
+/// parentMode is the mode the dependencies inherit. It defaults to the mode of pModule.
 ClassMethod LoadDependencies(
 	pModule As %IPM.Storage.Module,
 	phaseList As %List = "",
-	ByRef pParams)
+	ByRef pParams,
+	parentMode As %String = "")
 {
+    if parentMode = "" {
+        set parentMode = pModule.Mode
+    }
     set isVerbose = $get(pParams("Verbose"),0)
 
     set reloadSnapshots = +$get(pParams("UpdateSnapshots"))
@@ -1408,7 +1406,7 @@ ClassMethod LoadDependencies(
             // Ignore modules already installed that do not need to be installed again
             continue
         }
-        set sc = ..LoadModuleReference(moduleReference.ServerName, moduleReference.Name, moduleReference.VersionString, moduleReference.Deployed, moduleReference.PlatformVersion, .pParams, .dependencyGraph)
+        set sc = ..LoadModuleReference(moduleReference.ServerName, moduleReference.Name, moduleReference.VersionString, moduleReference.Deployed, moduleReference.PlatformVersion, .pParams, .dependencyGraph, , parentMode)
         $$$ThrowOnError(sc)
     }
 
@@ -1505,7 +1503,7 @@ ClassMethod GetDevModeModulesInDependencyOrder() As %List
 {
     // Dev-mode modules in row order (stable tiebreaker for modules with no ordering constraint).
     set result = ##class(%SQL.Statement).%ExecDirect(,
-        "select Name from %IPM_Storage.ModuleItem where DeveloperMode = 1")
+        "select Name from %IPM_Storage.ModuleItem where Mode = 'dev'")
     if (result.%SQLCODE < 0) {
         throw ##class(%Exception.SQL).CreateFromSQLCODE(result.%SQLCODE, result.%Message)
     }
@@ -1611,13 +1609,16 @@ ClassMethod CheckLicenseKey() As %Boolean
     quit tValidLicense
 }
 
+/// <var>created</var> is 1 if the mapping did not exist and was created.
 ClassMethod AddPackageMapping(
 	pNamespace As %String,
 	pMapping As %String,
 	pFrom As %String,
-	pSkipActivation As %Boolean = 0) As %Status
+	pSkipActivation As %Boolean = 0,
+	Output created As %Boolean) As %Status
 {
     set tSC = $$$OK
+    set created = 0
     try {
         if $$$ucase(pNamespace) = "%ALL" {
             set tSC = ..CreateAllNamespace()
@@ -1631,6 +1632,7 @@ ClassMethod AddPackageMapping(
         if '##class(Config.MapPackages).Exists(pNamespace,pMapping) {
             set tProps("Database") = pFrom
             $$$ThrowOnError(##class(Config.MapPackages).Create(pNamespace,pMapping,.tProps,,$$$CPFSave))
+            set created = 1
             if 'pSkipActivation {
                 new $namespace
                 set $namespace = tPrevNS
@@ -1670,14 +1672,17 @@ ClassMethod RemovePackageMapping(
     quit sc
 }
 
+/// <var>created</var> is 1 if the mapping did not exist and was created.
 ClassMethod AddRoutineMapping(
 	pNamespace As %String,
 	pMapping As %String,
 	pType As %String = "ALL",
 	pFrom As %String,
-	pSkipActivation As %Boolean = 0) As %Status
+	pSkipActivation As %Boolean = 0,
+	Output created As %Boolean) As %Status
 {
     set tSC = $$$OK
+    set created = 0
     try {
         if $$$ucase(pNamespace) = "%ALL" {
             set tSC = ..CreateAllNamespace()
@@ -1692,6 +1697,7 @@ ClassMethod AddRoutineMapping(
         if '##class(Config.MapRoutines).Exists(pNamespace,pMapping) {
             set tProps("Database") = pFrom
             $$$ThrowOnError(##class(Config.MapRoutines).Create(pNamespace,pMapping,.tProps,,$$$CPFSave))
+            set created = 1
             if 'pSkipActivation {
                 new $namespace
                 set $namespace = tPrevNS
@@ -1733,15 +1739,18 @@ ClassMethod RemoveRoutineMapping(
     quit sc
 }
 
+/// <var>created</var> is 1 if the mapping did not exist and was created.
 ClassMethod AddGlobalMapping(
 	pNamespace As %String,
 	pMapping As %String,
 	pFrom As %String,
 	pSetCollation As %Boolean = 0,
 	pSkipActivation As %Boolean = 0,
-	ByRef pChanged As %Boolean = 0) As %Status
+	ByRef pChanged As %Boolean = 0,
+	Output created As %Boolean) As %Status
 {
     set tSC = $$$OK
+    set created = 0
     try {
         if $$$ucase(pNamespace) = "%ALL" {
             set tSC = ..CreateAllNamespace()
@@ -1766,6 +1775,7 @@ ClassMethod AddGlobalMapping(
                 }
             }
             $$$ThrowOnError(##class(Config.MapGlobals).Create(pNamespace,pMapping,.tProps,,$$$CPFSave))
+            set created = 1
             if pSkipActivation {
                 set pChanged = 1
             } else {

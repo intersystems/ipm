@@ -7,7 +7,7 @@ Method TestLoadModuleWithDependencies() As %Status
 {
     /// Load from folder
     set moduleDir = ..GetModuleDir(..#ModuleFolder)
-    set sc = ##class(%IPM.Main).Shell("load -v " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -v -build " _ moduleDir)
     do $$$AssertStatusOK(sc, "Successfully load from folder")
 
     /// Load from tarball
@@ -23,6 +23,12 @@ Method TestLoadModuleWithDependencies() As %Status
     do $$$AssertStatusOK(sc, "Uninstalled load-export")
     set sc = ##class(%IPM.Main).Shell("load -v " _ tarballPath)
     do $$$AssertStatusOK(sc, "Successfully load from tarball")
+
+    // Leaves no prod install behind for a later -dev load, which would need -force
+    set sc = ##class(%IPM.Main).Shell("uninstall load-export")
+    do $$$AssertStatusOK(sc, "Uninstalled load-export")
+    set sc = ##class(%IPM.Main).Shell("uninstall load-export-deps")
+    do $$$AssertStatusOK(sc, "Uninstalled load-export-deps")
 
     quit $$$OK
 }
@@ -41,6 +47,12 @@ Method TestParamPropagation() As %Status
     set dep = ##class(%IPM.Storage.Module).NameOpen("load-export-deps", sc)
     do $$$AssertStatusOK(sc, "Opened dependency succesfully")
     do $$$AssertEquals(dep.DeveloperMode, 0)
+
+    // Publishing exports the prod dependency, so it publishes from a separate build install
+    set sc = ##class(%IPM.Main).Shell("uninstall -all")
+    do $$$AssertStatusOK(sc, "Successfully uninstalled all modules")
+    set sc = ##class(%IPM.Main).Shell("load -v -build " _ moduleDir)
+    do $$$AssertStatusOK(sc, "Successfully loaded in build mode for publishing")
 
     // Do the same for install
     set sc = ##class(%IPM.Main).Shell("repo -name oras -o -url http://oras:5000 -publish 1")

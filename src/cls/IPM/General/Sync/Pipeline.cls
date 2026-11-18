@@ -26,8 +26,8 @@ ClassMethod Run(
 
         set moduleName = module.Name
 
-        if 'module.DeveloperMode {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Module '%1' is not in development mode. Sync requires dev mode.", moduleName)))
+        if module.Mode '= "dev" {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Module '%1' is not in dev mode. Sync requires dev mode.", moduleName)))
         }
 
         set root = ##class(%File).NormalizeDirectory(module.Root)
@@ -268,6 +268,41 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
         if '$isobject(resource.Processor) {
             continue
         }
+        // A resource inactive in dev is not synced. Record its files so they stay out of the index
+        // even where another resource's directory scan reaches them.
+        if 'resource.IsInMode() {
+            kill childArr
+            // A resource whose contents can't be resolved has no known files to keep out
+            if $$$ISERR(resource.ResolveChildren(.childArr)) {
+                continue
+            }
+            set childName = ""
+            for {
+                set childName = $order(childArr(childName))
+                quit:childName=""
+                set relPath = $get(childArr(childName, "RelativePath"))
+                if relPath = "" {
+                    set relPath = resource.Processor.OnItemRelativePath(childName)
+                }
+                if relPath '= "" {
+                    set inactivePaths(##class(%IPM.Storage.FileHash).NormalizePath(relPath)) = ""
+                }
+            }
+            // A package that was never loaded resolves to no children, so keep out its directory too
+            set inactiveDir = ..SyncResourceDirectory(resource)
+            if inactiveDir '= "" {
+                set prefix = ##class(%IPM.Storage.FileHash).NormalizePath(inactiveDir _ "/")
+                set dirRelPath = prefix
+                for {
+                    set dirRelPath = $order(allFiles(dirRelPath))
+                    if (dirRelPath = "") || ($extract(dirRelPath, 1, $length(prefix)) '= prefix) {
+                        quit
+                    }
+                    set inactivePaths(dirRelPath) = ""
+                }
+            }
+            continue
+        }
 
         if 'resource.Processor.SupportsSync() {
             set unsupportedResources(resource.Name) = ""
@@ -313,6 +348,7 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
                 // from conventional prefix directories, so it is wrong for any resource with a
                 // custom Directory; SyncApplyDeletes prefers this value when present.
                 set reverseIndex(normalizedRelPath, "DocName") = childName
+                set claimedPaths(normalizedRelPath) = ""
             }
         }
 
@@ -333,6 +369,15 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
                     set reverseIndex(dirRelPath, "Resource") = resource
                 }
             }
+        }
+    }
+    set relPath = ""
+    for {
+        set relPath = $order(inactivePaths(relPath))
+        quit:relPath=""
+        // An active resource naming the file itself, such as a class inside an inactive package, keeps it
+        if '$data(claimedPaths(relPath)) {
+            kill reverseIndex(relPath)
         }
     }
 
@@ -367,6 +412,21 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
         // in extension case.
         set reverseIndex(relPath, "DocName") = $get(docToResource(canonicalDocName, "DocName"), docName)
     }
+}
+
+/// Returns the directory, relative to the module root, that holds every file of resource, or "" when its files share
+/// a directory with other resources. That is the directory of a path-style resource, or of a package's member files.
+ClassMethod SyncResourceDirectory(resource As %IPM.Storage.ResourceReference) As %String [ Private ]
+{
+    if $extract(resource.Name) = "/" {
+        return resource.Processor.GetSyncDirectory()
+    }
+    if $zconvert($piece(resource.Name, ".", *), "U") '= "PKG" {
+        return ""
+    }
+    // The processor maps a member name to its file, so a placeholder member gives the package's directory
+    set memberPath = resource.Processor.OnItemRelativePath($piece(resource.Name, ".", 1, *-1) _ ".Member.CLS")
+    return $piece(##class(%IPM.Storage.FileHash).NormalizePath(memberPath), "/", 1, *-1)
 }
 
 /// Collect the names of preloaded resources among a routed change set, so the caller can warn
@@ -659,7 +719,6 @@ ClassMethod SyncRunTests(
             merge classInfo = byResource(idx)
             kill testParams
             merge testParams = params
-            set testParams("DeveloperMode") = 1
             $$$ThrowOnError(testResource.Processor.OnSyncRunTests(.classInfo, .testParams))
         }
     } catch e {
@@ -704,7 +763,7 @@ ClassMethod SyncCompile(module As %IPM.Storage.Module, orderedResourceList As %L
             if 'resource.Processor.%IsA("%IPM.ResourceProcessor.AbstractCompilable") {
                 continue
             }
-            if 'resource.IsInScope("Compile") {
+            if 'resource.IsActive("Compile") {
                 continue
             }
             if resource.Processor.CompileFromProject {

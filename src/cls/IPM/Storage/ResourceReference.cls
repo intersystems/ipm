@@ -19,6 +19,9 @@ Relationship Module As %IPM.Storage.Module(XMLPROJECTION = "NONE") [ Cardinality
 /// Restrict the scope in which this resource is included. Default is "all scopes"
 Property Scope As %String(VALUELIST = ",test,verify", XMLPROJECTION = "ATTRIBUTE");
 
+/// Comma-separated list of modes in which this resource is active. Empty means every mode.
+Property Mode As %IPM.DataType.ModeList(XMLPROJECTION = "ATTRIBUTE");
+
 /// Specify if this resource is from reload directory
 Property Preload As %Boolean(XMLPROJECTION = "ATTRIBUTE");
 
@@ -281,6 +284,24 @@ Method IsInScope(
     quit tInScope
 }
 
+/// Returns 1 if this resource is active in its module's stored mode.
+Method IsInMode() As %Boolean
+{
+    return ##class(%IPM.General.Mode).Includes(..Mode, ..Module.Mode)
+}
+
+/// Returns 1 if this resource is in scope for phase and active in its module's stored mode. Always 1 in the Clean phase,
+/// so uninstall removes what an earlier mode or scope installed.
+Method IsActive(
+	phase As %String,
+	Output inCurrentPhase As %Boolean = 0) As %Boolean
+{
+    if $zconvert(phase, "L") = "clean" {
+        return 1
+    }
+    return ..IsInMode() && ..IsInScope(phase, .inCurrentPhase)
+}
+
 /// Returns an array of resources composing this resource, with the names as subscripts of <var>pResourceArray</var>.
 /// If <var>pCheckModuleOwnership</var> is 0 (the default is 1), for .PKG resources, all classes in the package will
 /// be included (even if they are actually part of another module).
@@ -297,6 +318,7 @@ Method ResolveChildren(
         set tArrayRepresentation("Generated") = ..Generated
         set tArrayRepresentation("Preload") = ..Preload
         set tArrayRepresentation("Scope") = ..Scope
+        set tArrayRepresentation("Mode") = ..Mode
         set tArrayRepresentation("Deploy") = ..Deploy
 
         set tSC = ..GetChildren(..Name, ..Module.Name, pCheckModuleOwnership, .tArrayRepresentation, .tResourceArray)
@@ -581,6 +603,9 @@ Storage Default
 </Value>
 <Value name="11">
 <Value>MarkedForUpdate</Value>
+</Value>
+<Value name="12">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>{%%PARENT}("Resources")</DataLocation>

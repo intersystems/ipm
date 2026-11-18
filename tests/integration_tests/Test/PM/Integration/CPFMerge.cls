@@ -32,6 +32,7 @@ Method CleanupCPFArtifacts()
             $listbuild("Security.Roles", "MyTestRole"),
             $listbuild("Security.Roles", roleName),
             $listbuild("Security.Resources", "MyTestResource"),
+            $listbuild("Security.Resources", "MyProdTestResource"),
             $listbuild("Security.Applications", "/csp/my-test-webapp"),
             $listbuild("Security.Applications", "/ipm/cpfwebapp") {
         try {
@@ -105,7 +106,7 @@ Method TestCPFMerge()
 Method TestCPFPackage()
 {
     set moduleDir = ..GetModuleDir(..#TargetModuleName)
-    set sc = ..ShellWithQuiesceRetry("load -v " _ moduleDir)
+    set sc = ..ShellWithQuiesceRetry("load -build -v " _ moduleDir)
     do $$$AssertStatusOK(sc, "Loaded module successfully")
 
     set pkgDir = ##class(%File).NormalizeDirectory("cpf-merge-pkg", $$$FileTempDir)
@@ -138,6 +139,44 @@ Method TestCPFPackage()
     }
     do ##class(%File).RemoveDirectoryTree(pkgDir)
     do ##class(%File).RemoveDirectoryTree(extractDir)
+}
+
+Method TestProdCPFOnlyInProd()
+{
+    set moduleDir = ..GetModuleDir(..#TargetModuleName)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ moduleDir), "Loaded module in prod")
+    do $$$AssertTrue(..ResourceExists("MyProdTestResource"), "A prod load merges prod.cpf")
+
+    do ..CleanupCPFArtifacts()
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ moduleDir _ " -build"), "Loaded module in build")
+    do $$$AssertNotTrue(..ResourceExists("MyProdTestResource"), "A build load does not merge prod.cpf")
+
+    set pkgDir = ##class(%File).NormalizeDirectory("cpf-merge-prod-pkg", $$$FileTempDir)
+    set extractDir = ##class(%File).NormalizeDirectory("cpf-merge-prod-extract", $$$FileTempDir)
+    do ##class(%File).RemoveDirectoryTree(pkgDir)
+    do ##class(%File).RemoveDirectoryTree(extractDir)
+    try {
+        do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ ..#TargetModuleName _ " -only -path " _ pkgDir), "Packaged the build install")
+        set tgz = $extract(pkgDir, 1, *-1) _ ".tgz"
+        $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(extractDir))
+        $$$ThrowOnError(##class(%IPM.General.Archive).Extract(tgz, extractDir))
+        set prodCPF = ##class(%File).NormalizeFilename("src/cpf/prod.cpf", extractDir)
+        do $$$AssertTrue(##class(%File).Exists(prodCPF), "A build artifact ships src/cpf/prod.cpf")
+    } catch ex {
+        do $$$AssertStatusOK(ex.AsStatus(), "Exception during package verification")
+    }
+    do ##class(%File).RemoveDirectoryTree(pkgDir)
+    do ##class(%File).RemoveDirectoryTree(extractDir)
+    if $data(tgz) {
+        do ##class(%File).Delete(tgz)
+    }
+}
+
+ClassMethod ResourceExists(name As %String) As %Boolean
+{
+    new $namespace
+    set $namespace = "%SYS"
+    return ##class(Security.Resources).Exists(name)
 }
 
 Method TestSystemExpressions()

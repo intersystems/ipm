@@ -9,6 +9,8 @@ Parameter DESCRIPTION As STRING = "Copies the specified directory or file  (the 
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "Name,InstallDirectory,Overlay,CSPApplication,Defer,KeepOnUninstall";
 
+Parameter EXPORTSFROMROOT As BOOLEAN = 1;
+
 Property Name As %String(MAXLEN = "") [ Aliases = {SourceDirectory} ];
 
 /// Path to which the directory or file (a full filename, in that case) should be copied upon installation; may contain expressions.

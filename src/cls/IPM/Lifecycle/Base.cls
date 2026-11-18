@@ -333,7 +333,7 @@ Method %Clean(ByRef pParams) As %Status
                 set tResource = orderedResourceList.GetNext(.tKey)
                 quit:tKey=""
 
-                if $isobject(tResource.Processor) && tResource.IsInScope("Clean") {
+                if $isobject(tResource.Processor) && tResource.IsActive("Clean") {
                     set tSC = tResource.Processor.OnPhase("Clean",.pParams,.tResourceHandled)
                     $$$ThrowOnError(tSC)
                     if (tResourceHandled) {
@@ -518,7 +518,7 @@ Method %Configure(ByRef pParams) As %Status
             set tVerbose = $get(pParams("Verbose"),0)
             // getting custom parameters from command line or <Default> element
             do ##class(%IPM.Storage.ModuleSetting.Default).GetCustomParameters(.customParams,..Module, .pParams)
-            set tDeveloperMode = $get(pParams("DeveloperMode"),0)
+            set tDeveloperMode = (..Module.Mode = "dev")
             set tDatabaseName = $get(pParams("Configure","DatabaseName"))
             set tIsUpgrade = $get(pParams("Configure","IsUpgrade"),0)
             merge tVars = pParams
@@ -548,7 +548,7 @@ Method %Unconfigure(ByRef pParams) As %Status
     try {
         if (..Module.InstallerClass '= "") {
             set tVerbose = $get(pParams("Verbose"),0)
-            set tDeveloperMode = $get(pParams("DeveloperMode"),0)
+            set tDeveloperMode = (..Module.Mode = "dev")
             set tDatabaseName = $get(pParams("Configure","DatabaseName"))
             set tIsUpgrade = $get(pParams("Configure","IsUpgrade"),0)
             set tPurge = $get(pParams("Configure","Purge"),0)
@@ -590,7 +590,7 @@ Method %Initialize(ByRef pParams) As %Status
         for {
             set resource = orderedResourceList.GetNext(.key)
             quit:key=""
-            if $isobject(resource.Processor) {
+            if $isobject(resource.Processor) && resource.IsActive("Initialize") {
                 set status = $$$ADDSC(status,resource.Processor.OnPhase("Initialize",.pParams))
             }
         }
@@ -621,11 +621,10 @@ Method %Reload(ByRef pParams) As %Status
         new %SourceControl
 
         set tModuleName = ..Module.Name
-        set tDeveloperMode = +$get(pParams("DeveloperMode"),..Module.DeveloperMode)
-        set tSkipScoped = 'tDeveloperMode
+        set devMode = (..Module.Mode = "dev")
         set tVerbose = $get(pParams("Verbose"))
         set tRoot = $get(pParams("RootDirectory"))
-        if (tRoot = "") && tDeveloperMode {
+        if (tRoot = "") && devMode {
             set tRoot = ..Module.Root
         }
         do ..LoadEnvironmentConfig($get(pParams("EnvFiles")))
@@ -702,7 +701,6 @@ Method %Reload(ByRef pParams) As %Status
             $$$ThrowOnError(tSC)
         }
 
-        set ..Module.DeveloperMode = tDeveloperMode
         set ..Module.Root = tRoot
         $$$ThrowOnError(..Module.%Save())
 
@@ -710,7 +708,7 @@ Method %Reload(ByRef pParams) As %Status
         set tAbsolutePrefix = $char($parameter("%IPM.ExtensionBase.SourceControl.Interface","NOPREFIXCHARCODE"))
 
         // Ensures, for example, that HS.PM isn't mapped to ^Sources("MODULE","HS.PM")_"HS/module.xml"
-        if tDeveloperMode {
+        if devMode {
             set ^Sources = $get(^Sources)
             set ^Sources("MODULE","*","NoFolders")=1
             set ^Sources("MODULE",..Module.Name) = tAbsolutePrefix_tRoot
@@ -719,12 +717,12 @@ Method %Reload(ByRef pParams) As %Status
         // Resource processing
         set orderedResourceList = ..Module.GetOrderedResourceList()
         // Mappings must exist before any load, because loading deployed code writes every deployed resource at once
-        if '$get(pParams("NoMapping"),0) {
+        if ##class(%IPM.General.Mode).ShouldMap(..Module, .pParams) {
             set tKey = ""
             for {
                 set tResource = orderedResourceList.GetNext(.tKey)
                 quit:tKey=""
-                if $isobject(tResource.Processor) && tResource.IsInScope("Reload") {
+                if $isobject(tResource.Processor) && tResource.IsActive("Reload") {
                     $$$ThrowOnError(tResource.Processor.OnConfigureMappings(.pParams))
                 }
             }
@@ -734,7 +732,7 @@ Method %Reload(ByRef pParams) As %Status
         for {
             set tResource = orderedResourceList.GetNext(.tKey)
             quit:tKey=""
-            if $isobject(tResource.Processor) && tResource.IsInScope("Reload") {
+            if $isobject(tResource.Processor) && tResource.IsActive("Reload") {
                 set tSC = $$$ADDSC(tSC,tResource.Processor.OnPhase("Reload",.pParams))
             }
         }
@@ -1054,16 +1052,19 @@ Method %Compile(ByRef pParams) As %Status
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"))
-        set tDevMode = $get(pParams("DeveloperMode"),+..Module.DeveloperMode)
-        set isKitBuild = $get(pParams("IsKitBuild"),0)
+        set devMode = (..Module.Mode = "dev")
+        // A build compiles Deploy="true" classes and routines even when the module is marked deployed,
+        // except those this install's Reload took from a deployed project, which have no source to compile.
+        set isKitBuild = (..Module.Mode = "build")
+        set fromDeployedProject = $data($$$DeployedProjectInstalled(##class(%IPM.Utils.Module).GetDeployedProjectPath(..Module.Root)))
 
         // Setting $$$BuildFlag (a % variable) turns on storage checking, which will be handled/implemented by %SourceControl
         // if SourceControlCreate() defines it. (See OnAfterStorage method, which the composite extension passes along
         // to the primary source control class.)
         new $$$BuildFlag
         set $$$BuildFlag = 1
-        if tDevMode {
-            // We only want to do this for the scope of the module in developer mode, so both variables are New'd here.
+        if devMode {
+            // We only want to do this for the scope of the module in dev mode, so both variables are New'd here.
             new %SourceControl
             $$$ThrowOnError(##class(%Studio.SourceControl.Interface).SourceControlCreate())
         }
@@ -1077,7 +1078,7 @@ Method %Compile(ByRef pParams) As %Status
             quit:tKey=""
 
             set tHandled = 0
-            if $isobject(tResource.Processor) && tResource.IsInScope("Compile") {
+            if $isobject(tResource.Processor) && tResource.IsActive("Compile") {
                 do tResource.Processor.OnPhase("Compile",.pParams,.tHandled)
                 if (tHandled) {
                     set tHandledMap(tResource.Name) = ""
@@ -1092,7 +1093,7 @@ Method %Compile(ByRef pParams) As %Status
             set tResource = orderedResourceList.GetNext(.tKey)
             quit:tKey=""
 
-            if '$data(tHandledMap(tResource.Name)) && $isobject(tResource.Processor) && tResource.IsInScope("Compile") {
+            if '$data(tHandledMap(tResource.Name)) && $isobject(tResource.Processor) && tResource.IsActive("Compile") {
                 if tResource.Processor.%IsA("%IPM.ResourceProcessor.AbstractCompilable") && tResource.Processor.CompileFromProject {
                     if tVerbose {
                         write !, tResource.Name_" was loaded as deployed code, so compilation isn't needed."
@@ -1131,7 +1132,7 @@ Method %Compile(ByRef pParams) As %Status
                         set tOneResourceKey = $order(tOneResourceList(tOneResourceKey))
                         quit:(tOneResourceKey="")
                         set tDeployed = $get(tOneResourceList(tOneResourceKey, "Deploy")) && ##class(%IPM.Utils.Module).IsDeployableType($piece(tOneResourceKey, ".", *))
-                        if (('tDevMode) && tDeployed && ('isKitBuild) && (..Module.Deployed)) {
+                        if 'devMode && tDeployed && ..Module.Deployed && ('isKitBuild || fromDeployedProject) {
                             continue
                         }
                         set tCompileFlagMap(tFlags,tResource.Name,tOneResourceKey) = ""
@@ -1235,7 +1236,7 @@ Method %Compile(ByRef pParams) As %Status
         // Stamp file baselines for sync change detection (dev mode only).
         // Non-fatal: stamping failure must not break a normal compile cycle.
         // Done after compile so a failed compile keeps the previous hashes, and the next sync retries the changed files.
-        if tDevMode && '$get(pParams("SkipSync"), 0) {
+        if devMode && '$get(pParams("SkipSync"), 0) {
             try {
                 $$$ThrowOnError(##class(%IPM.Storage.FileHash).StampModule(..Module))
             } catch stampEx {
@@ -1265,7 +1266,7 @@ Method %Test(ByRef pParams) As %Status
         for {
             set tResource = orderedResourceList.GetNext(.tKey)
             quit:tKey=""
-            if $isobject(tResource.Processor) && tResource.IsInScope("Test") {
+            if $isobject(tResource.Processor) && tResource.IsActive("Test") {
                 set tSC = $$$ADDSC(tSC,tResource.Processor.OnPhase("Test",.pParams))
             }
         }
@@ -1304,15 +1305,7 @@ Method %Export(
         }
 
         set tExportDependencies = $get(pParams("ExportDependencies"), ..#EXPORTDEPENDENCIES)
-        set phaseList = ..PhaseList
-        if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
-            if '$listfind(phaseList, "Test") {
-                set phaseList = phaseList_$listbuild("Test")
-            }
-            if '$listfind(phaseList, "Verify") {
-                set phaseList = phaseList_$listbuild("Verify")
-            }
-        }
+        set phaseList = ..ExportPhaseList(.pParams)
         set tSC = ..Module.GetResolvedReferences(.tResourceArray, tExportDependencies, phaseList, .pDependencyGraph)
         if $$$ISERR(tSC) {
             quit
@@ -1447,6 +1440,67 @@ Method ExportPythonDependencies(
     $$$ThrowOnError(sc)
 }
 
+/// Returns the phases whose scoped resources and dependencies %Export exports.
+Method ExportPhaseList(ByRef pParams) As %List
+{
+    set phaseList = ..PhaseList
+    if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
+        if '$listfind(phaseList, "Test") {
+            set phaseList = phaseList_$listbuild("Test")
+        }
+        if '$listfind(phaseList, "Verify") {
+            set phaseList = phaseList_$listbuild("Verify")
+        }
+    }
+    return phaseList
+}
+
+/// Throws if the module is installed in prod mode or, with exportDependencies, if a dependency in the graph for phaseList is.
+/// A prod install lacks its dev and build items, so its artifact would too.
+Method CheckPackageable(
+	exportDependencies As %Boolean,
+	phaseList As %List = "")
+{
+    if ..Module.Mode = "prod" {
+        set message = ..Module.Name _ " is installed in prod mode and cannot be packaged. Reinstall it with -build -force."
+        $$$ThrowStatus($$$ERROR($$$GeneralError, message))
+    }
+    if 'exportDependencies {
+        return
+    }
+    $$$ThrowOnError(..Module.BuildDependencyGraph(.dependencyGraph, , , , phaseList))
+    set name = ""
+    for {
+        set name = $order(dependencyGraph(name))
+        if name = "" {
+            quit
+        }
+        // %Export reports a dependency that is not installed
+        if ##class(%IPM.Storage.Module).NameExists(name) && (..ModuleMode(name) = "prod") {
+            set message = "Dependency " _ name _ " is installed in prod mode and cannot be exported. Reinstall it with -build -force."
+            $$$ThrowStatus($$$ERROR($$$GeneralError, message))
+        }
+    }
+}
+
+/// Returns the stored mode of installed module moduleName, cached in modes.
+Method ModuleMode(
+	moduleName As %String,
+	ByRef modes) As %String
+{
+    if '$data(modes(moduleName), mode) {
+        if moduleName = ..Module.Name {
+            set mode = ..Module.Mode
+        } else {
+            set module = ##class(%IPM.Storage.Module).NameOpen(moduleName, , .sc)
+            $$$ThrowOnError(sc)
+            set mode = module.Mode
+        }
+        set modes(moduleName) = mode
+    }
+    return mode
+}
+
 Method %Package(ByRef pParams) As %Status [ Abstract ]
 {
     set tSC = $$$OK
@@ -1533,6 +1587,8 @@ Method %Verify(ByRef pParams) As %Status
                 }
             }
 
+            // Prod, so prod configuration such as CPF merges runs on the build instance
+            set tParams("Mode") = "prod"
             set $namespace = tNewNamespace
 
             if (tMustLoad) {
@@ -1554,7 +1610,7 @@ Method %Verify(ByRef pParams) As %Status
         }
 
         // Load dependencies scoped to the "Verify" phase that are not yet installed.
-        do ##class(%IPM.Utils.Module).LoadDependencies(..Module, ..PhaseList, .pParams)
+        do ##class(%IPM.Utils.Module).LoadDependencies(..Module, ..PhaseList, .pParams, "prod")
 
         // End suppression before resource processors run — each handles its own output.
         set suppressor = ""
@@ -1567,7 +1623,7 @@ Method %Verify(ByRef pParams) As %Status
             quit:tKey=""
 
             set tHandled = 0
-            if $isobject(tResource.Processor) && tResource.IsInScope("Verify") {
+            if $isobject(tResource.Processor) && tResource.IsActive("Verify") {
                 set tSC = $$$ADDSC(tSC,tResource.Processor.OnPhase("Verify",.pParams,.tHandled))
             }
         }
@@ -1826,16 +1882,15 @@ Method %MakeDeployed(ByRef pParams) As %Status
 {
     set tSC = $$$OK
     try {
-        set tDev = ..Module.DeveloperMode
         set tVerbose = $get(pParams("Verbose"))
+        if ..Module.Mode '= "build" {
+            write:$get(pParams("Verbose"), 1) !, "Skipping MakeDeployed: " _ ..Module.Name _ " is installed in " _ ..Module.Mode _ " mode. Deployed code is created only in build mode."
+            quit
+        }
 
         // If the recurse parameter is set, then this lifecycle method should recursively deploy all of the
         // module's dependencies marked for deployment
         set tLockedDependencies = $get(pParams("Recurse"),0) // Indicates whether entire dependency graph should be traversed and deployed
-
-        if tDev && tVerbose {
-            write !,"Module is in developer mode; will only report what WOULD be deployed unless packaging, in which case items WILL be deployed."
-        }
 
         // Default implementation: see which resources are expicitly flagged with Deploy = true.
         // Build an array of those, then mark them as deployed.
@@ -1845,6 +1900,10 @@ Method %MakeDeployed(ByRef pParams) As %Status
         for {
             set tModuleKey = $order(tResourceArray(tModuleKey))
             quit:(tModuleKey="")
+            // A recursive deploy reaches dependencies, and only those in build mode are deployed
+            if ..ModuleMode(tModuleKey, .moduleModes) '= "build" {
+                continue
+            }
             set tResourceKey = ""
             for {
                 set tResourceKey = $order(tResourceArray(tModuleKey, tResourceKey))
@@ -1853,6 +1912,11 @@ Method %MakeDeployed(ByRef pParams) As %Status
                 // Skip file resources - these are handled separately;
                 // "deployment" is the responsibility of resource processor classes.
                 if ($extract(tResourceKey) = "/") {
+                    continue
+                }
+
+                // A child not active in its module's mode was never loaded
+                if '##class(%IPM.General.Mode).Includes($get(tResourceArray(tModuleKey, tResourceKey, "Mode")), ..ModuleMode(tModuleKey, .moduleModes)) {
                     continue
                 }
 
@@ -1906,9 +1970,7 @@ Method %MakeDeployed(ByRef pParams) As %Status
                     if tVerbose {
                         write !,$char(9),tRtn
                     }
-                    if 'tDev {
-                        $$$ThrowOnError(##class(%Routine).Delete(tRtn,2))
-                    }
+                    $$$ThrowOnError(##class(%Routine).Delete(tRtn,2))
                 }
             }
         } elseif tVerbose {
@@ -2045,6 +2107,17 @@ Method ExportSingleModule(
         }
 
         if $get(pResourceArray(tFullResourceName,"Generated")) continue
+
+        // Namespace content ships only if active, since an inactive item was never loaded.
+        // Path resources and processors that copy from the module root ship whatever their mode.
+        set childModes = $get(pResourceArray(tFullResourceName,"Mode"))
+        if (childModes '= "") && ($extract(tFullResourceName) '= "/") {
+            set processor = $get(pResourceArray(tFullResourceName,"Processor"))
+            set fromRoot = $isobject(processor) && $parameter(processor, "EXPORTSFROMROOT")
+            if 'fromRoot && '##class(%IPM.General.Mode).Includes(childModes, ..ModuleMode(tSrcModule, .moduleModes)) {
+                continue
+            }
+        }
 
         set tName = $piece(tFullResourceName,".",1,*-1)
         set tExt = $piece(tFullResourceName,".",*)

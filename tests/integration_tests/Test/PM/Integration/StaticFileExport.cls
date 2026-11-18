@@ -9,7 +9,7 @@ Method TestWSGIApp()
   try {
     set tTestRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
     set tModuleDir = ##class(%File).NormalizeDirectory(##class(%File).GetDirectory(tTestRoot)_"/_data/static-file-export-test/")
-    set tSC = ##class(%IPM.Main).Shell("load -verbose " _ tModuleDir)
+    set tSC = ##class(%IPM.Main).Shell("load -verbose -build " _ tModuleDir)
     do $$$AssertStatusOK(tSC,"Module successfully. " _ tModuleDir)
     set exportDir = ##class(%IPM.Utils.File).CreateTempDirectory(##class(%SYS.System).TempDirectory())
     set tSC = ##class(%IPM.Main).Shell("static-file-export-test package -verbose -DPath="_exportDir)

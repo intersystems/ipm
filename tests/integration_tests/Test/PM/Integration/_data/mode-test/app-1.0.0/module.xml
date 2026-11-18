@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test.ZPM">
+    <Module>
+      <Name>mode-test</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="ModeTest.Marker.CLS"/>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Activate" Mode="dev">
+        <Arg>activate-dev</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Activate" Mode="build">
+        <Arg>activate-build</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Activate" Mode="prod">
+        <Arg>activate-prod</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Activate" Mode="Dev, BUILD">
+        <Arg>activate-devbuild</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Activate">
+        <Arg>activate-none</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Unconfigure" Mode="dev">
+        <Arg>unconfigure-dev</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Unconfigure" Mode="build">
+        <Arg>unconfigure-build</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Unconfigure" Mode="prod">
+        <Arg>unconfigure-prod</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Unconfigure" Mode="Dev, BUILD">
+        <Arg>unconfigure-devbuild</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Unconfigure">
+        <Arg>unconfigure-none</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Package" Mode="dev">
+        <Arg>package-dev</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Package" Mode="build">
+        <Arg>package-build</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Package" Mode="prod">
+        <Arg>package-prod</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Package" Mode="Dev, BUILD">
+        <Arg>package-devbuild</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" Phase="Package">
+        <Arg>package-none</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" CustomPhase="ModePhase" Mode="dev">
+        <Arg>modephase-dev</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" CustomPhase="ModePhase" Mode="build">
+        <Arg>modephase-build</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" CustomPhase="ModePhase" Mode="prod">
+        <Arg>modephase-prod</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" CustomPhase="ModePhase" Mode="Dev, BUILD">
+        <Arg>modephase-devbuild</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Set" CustomPhase="ModePhase">
+        <Arg>modephase-none</Arg>
+      </Invoke>
+      <Invoke Class="ModeTest.Marker" Method="Fail" CustomPhase="FailPhase"/>
+    </Module>
+  </Document>
+</Export>

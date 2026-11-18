@@ -12,6 +12,9 @@ Parameter DESCRIPTION As STRING;
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING;
 
+/// 1 if this processor's export copies files from the module root, which ship whatever the resource's Mode.
+Parameter EXPORTSFROMROOT As BOOLEAN = 0;
+
 Property ResourceReference As %IPM.Storage.ResourceReference(XMLPROJECTION = "NONE") [ Private ];
 
 Property Params [ MultiDimensional ];
@@ -209,6 +212,14 @@ Method OnAfterPhase(
 Method OnConfigureMappings(ByRef pParams) As %Status
 {
     quit $$$OK
+}
+
+/// Reports a mapping that <method>OnConfigureMappings</method> or a Reload phase created.
+ClassMethod WriteMappingCreated(
+	name As %String,
+	database As %String)
+{
+    write !, $$$FormatText("Created mapping for %1 to database %2", name, database)
 }
 
 /// Called during 'sync' for resources whose files changed on disk.

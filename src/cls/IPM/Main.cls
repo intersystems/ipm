@@ -72,13 +72,12 @@ Can also specify desired version to update to.
 <!-- Modifiers -->
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format. See wiki for details." />
 <modifier name="only" aliases="o" description="Only runs the specified phase(s), rather than also running predecessors." />
-<modifier name="dev" dataAlias="DeveloperMode" dataValue="1" description="Sets the DeveloperMode flag for the module's lifecycle. Key consequences of this are that ^Sources will be configured for resources in the module, and installer methods will be called with the dev mode flag set." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output. For test and verify: suppresses build/install noise while still showing the result summary and any failures." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output. For test and verify: shows per-method results in the result summary when combined with -f; without -f only the summary is shown." />
 <modifier name="format" aliases="f" dataAlias="outputformat" value="true" valueList="json,yaml,toon" description="(test and verify only) One-shot output format override for the test result summary. Overrides the persistent default set via 'config set TestReportFormat &lt;format&gt;'. When neither -f nor config is set, the default summary and legacy failure lines are shown. Use 'config delete TestReportFormat' to revert to default." />
 <modifier name="output-file" dataAlias="outputfile" value="true" description="(test and verify only) Path to write full test results to a file. Format is inferred from the file extension (.json, .yaml, .toon, .xml)." />
 <modifier name="export-deps" value="true" valueList="0,1" dataAlias="ExportDependencies" description="If specified, controls whether dependencies are exported. If omitted, defaults to the value of the #EXPORTDEPENDENCIES in lifecycle class. This modifier is only used in &quot;Package&quot; and &quot;Publish&quot; lifecycles." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes during the compile phase. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes during the compile phase. The next sync compares against the hashes last recorded, or records them if there are none." />
 
 </command>
 
@@ -110,7 +109,7 @@ This command is an alias for `module-action module-name reload`
 <description>
 Detects files changed on disk since the last load/sync for development-mode modules,
 routes each to its resource processor, and recompiles only what is stale.
-If no module is specified, syncs all modules in development mode.
+If no module is specified, syncs all modules in dev mode.
 </description>
 <parameter name="module" description="Name of module to sync (optional; if omitted, syncs all dev-mode modules)" />
 <modifier name="delete" dataAlias="ProcessDeletes" dataValue="1" description="Also process deleted files (remove server documents and recompile dependents)." />
@@ -181,9 +180,13 @@ This command is an alias for `module-action module-name publish`
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format." />
 <modifier name="path" aliases="p" value="true" description="Location of local tarball containing the updated version of the module. Overrides 'version' parameter if present." />
-<modifier name="dev" dataAlias="DeveloperMode" dataValue="1" description="Sets the DeveloperMode flag for the module's lifecycle. Key consequences of this are that ^Sources will be configured for resources in the module, and installer methods will be called with the dev mode flag set." />
+<modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
+<modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
+<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode, or replacing a dev-mode module from a repository." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon update, creates/updates the module's lock file." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 </command>
 
 <command name="makedeployed">
@@ -259,7 +262,7 @@ repo -enable -app /csp/mynamespace -publish 1
 <modifier name="disable" value="false" description="For any repository, specifies that it can not be used." />
 <modifier name="snapshots" aliases="s" value="true" valueList="0,1" description="For any repository, specifies that it should be used to look for snapshot builds (i.e., those with a semantic version ending in '+snapshot', indicating a 'latest' build of a particular version)." />
 <modifier name="prereleases" aliases="pre" value="true" valueList="0,1" description="For any repository, specifies that it should be used to look for prerelease software" />
-<modifier name="read-only" aliases="ro" value="true" valueList="0,1" description="For any repository, specifies that modules installed from it are ALWAYS installed in non-developer mode, effectively making them read only" />
+<modifier name="read-only" aliases="ro" value="true" valueList="0,1" description="For any repository, specifies that modules cannot be installed from it in dev mode." />
 <!-- Repository types  -->
 <modifier name="type" value="true" aliases="t" description="Subclass of %IPM.Repo.Definition to create/modify/delete or implementation of %IPM.Repo.IPackageService or %IPM.Repo.IPublishService to enable/disable" />
 
@@ -281,7 +284,7 @@ load C:\module\root\path\
 load C:\module\root\path\module-0.0.1.tgz
 load C:\module\root\path\module-0.0.1.tar.gz
 </example>
-<example description="Loads the module described in C:\module\root\path\module.xml in developer mode and with verbose output.">
+<example description="Loads the module described in C:\module\root\path\module.xml in dev mode and with verbose output.">
 load -dev -verbose C:\module\root\path\
 load -dev -verbose C:\module\root\path\module-0.0.1.tgz
 </example>
@@ -303,16 +306,18 @@ load C:\module\root\path -env C:\path\to\env1.json;C:\path\to\env2.json
 <!-- Modifiers -->
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format. See wiki for details." />
 <modifier name="branch" aliases="b" dataAlias="Branch" value="true" description="The name of the branch in the repository" />
-<modifier name="dev" dataAlias="DeveloperMode" dataValue="1" description="Sets the DeveloperMode flag for the module's lifecycle. Key consequences of this are that ^Sources will be configured for resources in the module, and installer methods will be called with the dev mode flag set. In addition, transactions will not be rolled back if installation fails." />
-<modifier name="nodev" dataAlias="DeveloperMode" dataValue="0" description="Disables the DeveloperMode flag for the module's lifecycle." />
+<modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
+<modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;." />
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
-<modifier name="force" aliases="f" value="false" description="Allows the user to load a newer version of an existing module without running update steps." />
+<modifier name="force" aliases="f" value="false" description="Allows the user to load a newer version of an existing module without running update steps. Allows changing an installed module's mode, or replacing a dev-mode module from a repository." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon load, creates/updates the module's lock file." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
 <!-- Parameters -->
 <parameter name="path" required="true" description="Directory on the local filesystem, containing a file named module.xml" />
@@ -431,16 +436,19 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format. See wiki for details." />
 <modifier name="latest" aliases="l" description="Installs the latest available version of this module without prompting the user." />
 <modifier name="prompt" aliases="p" description="Prompts user which version to install, if more then one found." />
-<modifier name="dev" dataAlias="DeveloperMode" dataValue="1" description="Sets the DeveloperMode flag for the module's lifecycle. Key consequences of this are that ^Sources will be configured for resources in the module, and installer methods will be called with the dev mode flag set. In addition, transactions will not be rolled back if installation fails." />
+<modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
+<modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="keywords" aliases="k" value="true" description="Searches for modules matching some set of keywords." />
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
-<modifier name="force" aliases="f" value="false" description="Allows the user to install a newer version of an existing module without running update steps." />
+<modifier name="force" aliases="f" value="false" description="Allows the user to install a newer version of an existing module without running update steps. Allows changing an installed module's mode, or replacing a dev-mode module from a repository." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon install, creates/updates the module's lock file." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
 </command>
 
@@ -452,7 +460,7 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 </description>
 
 <!-- Examples -->
-<example description="Reinstalls the currently-installed version of the MyTestModule module, in development mode">
+<example description="Reinstalls the currently-installed version of the MyTestModule module, in dev mode">
     reinstall -dev MyTestModule
 </example>
 <example description="Reinstalls the currently-installed vresion of the MyTestModule module without reinstalling python dependencies">
@@ -467,16 +475,20 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 
 <!-- Parameters -->
 <parameter name="module" required="true" description="Name of module to reinstall" />
-<modifier name="dev" dataAlias="DeveloperMode" dataValue="1" description="Sets the DeveloperMode flag for the module's lifecycle. Key consequences of this are that ^Sources will be configured for resources in the module, and installer methods will be called with the dev mode flag set." />
 
 <!-- Modifiers -->
+<modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
+<modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
+<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode, or replacing a dev-mode module from a repository." />
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format. See wiki for details." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="shallow" aliases="s" dataAlias="UpdateSnapshots" dataValue="0" description="Suppresses updating of dependencies with '+snapshot' versions." />
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
 </command>
 
@@ -645,7 +657,7 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <parameter name="module" description="Name of module to rearrange" />
 
 <!-- Modifiers -->
-<modifier name="all" description="If specified, rearrange all modules loaded in development mode (rather than just the current one)." />
+<modifier name="all" description="If specified, rearrange all modules loaded in dev mode (rather than just the current one)." />
 </command>
 
   <command name="dependency-analyzer" aliases="deps">
@@ -1353,7 +1365,9 @@ ClassMethod GetListModules(
     // So, we need to check if the property exists before querying it
     $$$ThrowOnError(##class(%SYSTEM.SQL.Schema).GetAllColumns("%IPM_Storage.ModuleItem", .columns))
     set hasLastUpdated = $data(columns("LastUpdated"))
-    set tQuery = "SELECT Name,VersionString,Description,ExternalName,DeveloperMode,Root"
+    // IPM versions before modes have only DeveloperMode
+    set hasMode = $data(columns("Mode"))
+    set tQuery = "SELECT Name,VersionString,Description,ExternalName,Root," _ $select(hasMode: "Mode", 1: "DeveloperMode")
     if hasLastUpdated {
         set tQuery = tQuery _ ",LastUpdated"
     }
@@ -1388,7 +1402,8 @@ ClassMethod GetListModules(
         $$$ThrowOnError(tSC)
         set name = tRes.Name
         set list = list + 1
-        set list(list) = $listbuild(name, tRes.VersionString, tRes.ExternalName, tRes.DeveloperMode, tRes.Root)
+        set mode = $select(hasMode: tRes.Mode, tRes.DeveloperMode: "dev", 1: "")
+        set list(list) = $listbuild(name, tRes.VersionString, tRes.ExternalName, mode, tRes.Root)
         if hasLastUpdated {
             set list(list) = list(list) _ $listbuild(tRes.LastUpdated)
         }
@@ -1614,14 +1629,14 @@ ClassMethod Version(ByRef pCommandInfo) [ Internal ]
 /// Argument `list` is a multidimensional array where `list` contains the a numeric value `n`, indicating the length of the list
 /// Each subnode `list(i)` where 1 <= i <= n contains a $ListBuild of a single namespace
 /// Each subnote `list(i,"modules")` contains the number of modules in the namespace
-/// For 1 <= j <= `list(i,"modules")`, each subnode `list(i,"modules",j)` contains a $ListBuild of the module name, version, external name, and whether the module is installed in developer mode
+/// For 1 <= j <= `list(i,"modules")`, each subnode `list(i,"modules",j)` contains a $ListBuild of the module name, version, external name, and mode (dev, build, prod, or "" in a namespace with an IPM version before modes)
 /// Additional nodes are also accepted, although they are not used in this method
 /// For example:
 /// list=1
 /// list(1)=$lb("USER")
 /// list(1,"modules")=2
-/// list(1,"modules",1)=$lb("zpm","0.9.0-SNAPSHOT","Package Management System",1)
-/// list(1,"modules",2)=$lb("zpm-registry","1.3.2","ZPM Registry",0)
+/// list(1,"modules",1)=$lb("zpm","0.9.0-SNAPSHOT","Package Management System","dev")
+/// list(1,"modules",2)=$lb("zpm-registry","1.3.2","ZPM Registry","prod")
 /// list(1,"modules","width")=12
 /// list("ns")="*"
 /// list("width")=4
@@ -2386,7 +2401,7 @@ ClassMethod Sync(ByRef commandInfo) [ Private ]
         set found = $listlength(orderedNames)
         set failures = ""
         if 'found {
-            write !, "No modules in development mode."
+            write !, "No modules in dev mode."
         } else {
             // Turn on per-module summary recording for the duration of the loop, then print the
             // aggregated bordered summary. Kept in a try/finally so a mid-loop error still clears
@@ -2422,6 +2437,7 @@ ClassMethod Load(
         set log = pLog
     }
 	try {
+        do ..ApplyModeFlags(.pCommandInfo)
 		do ..LoadInternal(.pCommandInfo, log)
 	} catch Ex {
 		$$$ThrowOnError(log.Finalize(Ex.AsStatus()))
@@ -2459,6 +2475,8 @@ ClassMethod LoadInternal(
         set tParams("Load") = 1
     }
     set tParams("Force") = tForce
+    // Mode errors repeat the command as typed, not the directory an archive or URL is extracted to
+    set tParams("CommandText") = $select($get(tParams("Update")): "update " _ $get(tParams("ModuleName")) _ " -path ", 1: "load ") _ tDirectoryName
     do ##class(%Net.URLParser).Decompose(tDirectoryName, .tComponents)
     if $get(tComponents("scheme")) [ "http" {
         set tDirectoryName=..LoadFromRepo(tDirectoryName,.tParams)
@@ -2555,7 +2573,6 @@ ClassMethod Install(
 	ByRef pCommandInfo,
 	pLog As %IPM.General.AbstractHistory = "") [ Internal ]
 {
-    set devMode = $get(pCommandInfo("data","DeveloperMode"), 0)
     set tRegistry = ""
     set tModuleName = $get(pCommandInfo("parameters","module"))
     if (tModuleName["/") {
@@ -2569,6 +2586,7 @@ ClassMethod Install(
     }
 
 	try {
+        do ..ApplyModeFlags(.pCommandInfo)
         if (tModuleName = "") {
             $$$ThrowStatus($$$ERROR($$$GeneralError, "No module name specified."))
         }
@@ -2620,7 +2638,6 @@ ClassMethod Install(
             if (tResult '= "") {
                 do ##class(%IPM.Lifecycle.Base).GetDefaultParameters(.tParams)
                 merge tParams = pCommandInfo("data")
-                set tParams("DeveloperMode") = devMode
                 set tParams("Force") = tForce
                 // In the case of an update command, pCommandInfo has already been populated in ..Update(). The relevant information was then moved to tParams via the merge command above.
                 // In the case of a install command, tParams still needs to be populated here.
@@ -2628,6 +2645,8 @@ ClassMethod Install(
                     set tParams("cmd") = "install"
                     set tParams("Install") = 1
                 }
+                // The command named in mode errors. Reinstall runs as an install.
+                set tParams("CommandName") = $select($get(pCommandInfo) = "reinstall": "reinstall", 1: tParams("cmd"))
 				$$$ThrowOnError(log.SetSource(tResult.ServerName))
 				$$$ThrowOnError(log.SetVersion(tResult.Version))
                 $$$ThrowOnError(##class(%IPM.Utils.Module).LoadQualifiedReference(tResult, .tParams, , log))
@@ -2668,6 +2687,23 @@ ClassMethod Install(
 		throw ex
 	}
 	$$$ThrowOnError(log.Finalize($$$OK))
+}
+
+/// Sets <code>pCommandInfo("data","Mode")</code> from -dev, -build, or -prod. With none of them, a -DMode value stays.
+ClassMethod ApplyModeFlags(ByRef pCommandInfo) [ Private ]
+{
+    set given = ""
+    for mode = "dev", "build", "prod" {
+        if $$$HasModifier(pCommandInfo, mode) {
+            set given = given _ $listbuild(mode)
+        }
+    }
+    if $listlength(given) > 1 {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Only one of -dev, -build, and -prod can be given."))
+    }
+    if given '= "" {
+        set pCommandInfo("data", "Mode") = $list(given)
+    }
 }
 
 ClassMethod Reinstall(ByRef pCommandInfo) [ Internal ]
@@ -3010,7 +3046,7 @@ ClassMethod ListInstalled(ByRef pCommandInfo) [ Private ]
 /// Sort a module list in-place. IPM is always placed first regardless of sort direction.
 /// sortMode is a raw sort string: first char "n"=name, "d"=date, "v"=version;
 /// append "-d" for descending (e.g. "n-d", "d-d", "v-d"). Default: ascending by name.
-/// List entries are $listbuild(label, versionString, externalName, developerMode, root, lastUpdated)
+/// List entries are $listbuild(label, versionString, externalName, mode, root, lastUpdated)
 /// where label may be "ExternalName (internalName)" (e.g. "IPM (zpm)").
 ClassMethod SortList(ByRef list, sortModeRaw As %String) [ Internal ]
 {
@@ -3290,7 +3326,7 @@ ClassMethod Arrange(ByRef pCommandInfo) [ Private ]
     try {
         if (tAll) {
             set tResult = ##class(%SQL.Statement).%ExecDirect(,
-                "select Name from %IPM_Storage.ModuleItem where DeveloperMode = 1")
+                "select Name from %IPM_Storage.ModuleItem where Mode = 'dev'")
             if (tResult.%SQLCODE < 0) {
                 throw ##class(%Exception.SQL).CreateFromSQLCODE(tResult.%SQLCODE,tResult.%Message)
             }
@@ -4285,9 +4321,9 @@ ClassMethod DisplayModules(
     set tIndent = $select(pIndent > 0: pIndent, 1: width)
     for i=1:1:pList {
         set info = pList(i)
-        set developerMode = 0
+        set mode = ""
         set root = ""
-        set $listbuild(name, version, externalName, developerMode, root, lastUpdated) = info
+        set $listbuild(name, version, externalName, mode, root, lastUpdated) = info
         write:i>1 !,?pIndent
         write $$$FormattedLinePadRight($$$Green, name, width), $$$FormattedLine($$$Default, version)
         if $data(pModifiers("showupstream")) && ($data(serverVersions(name)) / 10) {
@@ -4306,8 +4342,8 @@ ClassMethod DisplayModules(
                 write " ", $$$FormattedLine($$$Default, "(" _ $listtostring(diffs, ", ") _ ")")
             }
         }
-        if $get(developerMode) {
-            write " ", $$$FormattedLine($$$Red, "(DeveloperMode)")
+        if (mode = "dev") || (mode = "build") {
+            write " ", $$$FormattedLine($$$Red, "(" _ mode _ ")")
         }
         if $data(pModifiers("showsource")) {
             write " ", $$$FormattedLine($$$Magenta, root)

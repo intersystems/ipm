@@ -19,10 +19,11 @@ Method %Package(ByRef pParams) As %Status
 {
     set tSC = $$$OK
     try {
+        set tIncludeDependencies = $get(pParams("Package","WithDependencies"),0)
+        do ..CheckPackageable(tIncludeDependencies)
         set tTarget = $name(^CacheTemp.ZPMProjectExport($increment(^CacheTemp.ZPMProjectExport)))
         kill @tTarget
         set tVerbose = $get(pParams("Verbose"),0)
-        set tIncludeDependencies = $get(pParams("Package","WithDependencies"),0)
         set tIncludePackageManager = $get(pParams("Package","Manager"),0)
         set tTargetFile = $get(pParams("Package","Target"),##class(%Library.File).TempFilename("xml"))
 

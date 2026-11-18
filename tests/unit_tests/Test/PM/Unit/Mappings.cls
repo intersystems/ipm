@@ -14,7 +14,6 @@ Method OnBeforeAllTests() As %Status
     Try {
         Set ..Params = ##class(%Library.DynamicObject).%New()
         Do ..Params.%Set("Verbose", 0)
-        Do ..Params.%Set("DeveloperMode", 0)
         Do ..Params.%Set("NoMapping", 0)
         Do ..Params.%Set("Compile", 1)
         Do ..Params.%Set("Phase", "Reload")

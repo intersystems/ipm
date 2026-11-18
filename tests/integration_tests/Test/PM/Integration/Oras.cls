@@ -38,7 +38,7 @@ Method TestOrasTagConversion()
 {
     set moduleDir = ..GetModuleDir("oras-tag")
 
-    set sc = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
     do $$$AssertStatusOK(sc, "Loaded module successfully")
 
     set sc = ##class(%IPM.Main).Shell("publish oras-tag -r oras -verbose")
@@ -58,7 +58,7 @@ Method TestOrasNamespace()
 {
     set moduleDir = ..GetModuleDir("oras-tag")
 
-    set sc = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
     do $$$AssertStatusOK(sc, "Loaded module successfully")
 
     set sc = ##class(%IPM.Main).Shell("repo -n oras -ns testnamespace")
@@ -87,7 +87,7 @@ Method TestOrasNamespace()
     set sc = ##class(%IPM.Main).Shell("uninstall oras-tag")
     do $$$AssertStatusOK(sc, "Uninstalled module before republishing")
 
-    set sc = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
     do $$$AssertStatusOK(sc, "Reloaded module successfully")
 
     set sc = ##class(%IPM.Main).Shell("publish oras-tag -r oras -verbose")
@@ -134,7 +134,7 @@ Method TestOrasNamespaceDependencies()
     set moduleDir = ..GetModuleDir(parent, "3.0.0")
 
     // The dependency is loaded from the fixture's .modules directory
-    set sc = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
     do $$$AssertStatusOK(sc, "Loaded module with dependency successfully")
 
     set sc = ##class(%IPM.Main).Shell("repo -n oras -ns test")
@@ -168,7 +168,7 @@ Method TestOrasVersionAnnotations()
     set updatedVersion = "1.0.0"
     set folder = ..GetModuleDir(module)
 
-    set sc = ##class(%IPM.Main).Shell("load " _ folder)
+    set sc = ##class(%IPM.Main).Shell("load -build " _ folder)
     do $$$AssertStatusOK(sc, "Successfully loaded module at " _ folder)
 
     do ..AssertVersion(module, originalVersion)
@@ -205,7 +205,7 @@ Method TestInstallSpecificBuildVersion()
 
     // Load the module with build metadata
     set folder = ..GetModuleDir(module)
-    set sc = ##class(%IPM.Main).Shell("load " _ folder)
+    set sc = ##class(%IPM.Main).Shell("load -build " _ folder)
     do $$$AssertStatusOK(sc, "Loaded module with build metadata")
 
     // Publish the build version
@@ -232,7 +232,7 @@ Method TestInstallSpecificBuildVersion()
 
     // Install without build specified
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ module))
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("install oras/" _ module _ " " _ cleanVersion))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("install oras/" _ module _ " " _ cleanVersion _ " -build"))
     do ..AssertVersion(module, cleanVersion)
 
     // Publish 3 builds of the same base version: build1, build2, build3
@@ -274,7 +274,7 @@ Method ConfigureRepo(
 	username As %String = "",
 	password As %String = "")
 {
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir("oras-auth")), "Loaded oras-auth successfully")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir("oras-auth") _ " -build -force"), "Loaded oras-auth successfully")
     // Some tests need repo name to be the only repo, so the oras repo from OnBeforeOneTest goes. The repo being configured may not exist yet.
     do ##class(%IPM.Main).Shell("repo -delete -name oras")
     do ##class(%IPM.Main).Shell("repo -delete -name " _ name)
@@ -572,7 +572,7 @@ Method TestEquivalentRemoteUrlRejected()
 /// Publishes the publish-external-name fixture, default-name with ExternalName external-name, to the oras repo.
 Method PublishDependency(publishFlags As %String = "")
 {
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir("publish-external-name", "0.0.1")), "Loaded the dependency")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir("publish-external-name", "0.0.1") _ " -build"), "Loaded the dependency")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("publish default-name -r oras -only " _ publishFlags), "Published the dependency")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall default-name"), "Uninstalled the dependency")
 }

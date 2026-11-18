@@ -65,7 +65,7 @@ Method OnPhase(
     set pResourceHandled = 0
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set tDeveloperMode = $get(pParams("DeveloperMode"),0)
+        set devMode = (..ResourceReference.Module.Mode = "dev")
         set tName = $piece(..ResourceReference.Name,".",1,*-1)
         set tRoot = ##class(%File).NormalizeDirectory(..ResourceReference.Module.SourcesRoot, ..ResourceReference.Module.Root)
         set tInScope = ..ResourceReference.IsInScope(pPhase,.tInCurrentPhase)
@@ -93,7 +93,7 @@ Method OnPhase(
             set tListNames = tListNames _ $listbuild($translate(tName, "_", ""))
             set tListNames = tListNames _ $listbuild($translate(tName, "%", ""))
             // Reload already created mappings; this covers test- and verify-scoped resources
-            if '$get(pParams("NoMapping"),0) {
+            if ##class(%IPM.General.Mode).ShouldMap(..ResourceReference.Module, .pParams) {
                 $$$ThrowOnError(..OnConfigureMappings(.pParams))
             }
             if ..LoadFromDeployedProject(tVerbose) {
@@ -126,7 +126,7 @@ Method OnPhase(
                         set tResourceDirectory = tResourceCatDirectory
                     }
 
-                    if tDeveloperMode && (..Extension '= "") && (tName '= "") {
+                    if devMode && (..Extension '= "") && (tName '= "") {
                         set ^Sources(..Extension,tName_..#NAMEPOSTFIX) = tSourcesPrefix _ tResourceDirectory
                     }
 
@@ -303,9 +303,8 @@ Method OnExportDeployedItem(
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set tDeveloperMode = $get(pParams("DeveloperMode"),0)
-        if (tDeveloperMode || ('..ResourceReference.Deploy)) {
-            // Only export deployed items if they are marked for deploy, we are in a non-developer-mode context
+        if (..ResourceReference.Module.Mode = "dev") || '..ResourceReference.Deploy {
+            // Only export deployed items if they are marked for deploy and the module is not in dev mode
             quit
         }
         quit:'##class(%IPM.Utils.Module).IsDeployableType($piece(pItemName, ".", *))
@@ -509,6 +508,7 @@ Method OnResolveChildren(ByRef pResourceArray) As %Status
             set pResourceArray(tKey,"Generated") = ..ResourceReference.Generated
             set pResourceArray(tKey,"Preload") = ..ResourceReference.Preload
             set pResourceArray(tKey,"Scope") = ..ResourceReference.Scope
+            set pResourceArray(tKey,"Mode") = ..ResourceReference.Mode
             set pResourceArray(tKey,"Deploy") = ..ResourceReference.Deploy
             set pResourceArray(tKey,"RelativePath") = ..OnItemRelativePath(tKey)
         }

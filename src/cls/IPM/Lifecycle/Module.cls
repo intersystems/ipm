@@ -103,9 +103,9 @@ Method %Activate(ByRef pParams) As %Status
         $$$ThrowOnError(tSC)
 
         set verbose = $get(pParams("Verbose"))
-        // Create Studio project for package if it is loaded in developer mode and no explicit statement to not create it
+        // Create Studio project for package if it is loaded in dev mode and no explicit statement to not create it
         set tNoStudioProject = $get(pParams("NoStudioProject"), 0)
-        if ..Module.DeveloperMode && 'tNoStudioProject {
+        if (..Module.Mode = "dev") && 'tNoStudioProject {
             #dim tProject As %Studio.Project
             // Do not throw exceptions if failure to create because creating a Studio project should not block activation.
             // Just write the exception if in verbose mode
@@ -119,7 +119,7 @@ Method %Activate(ByRef pParams) As %Status
                 }
             }
         }
-        if '$get(pParams("Update")) && '..Module.DeveloperMode {
+        if '$get(pParams("Update")) && (..Module.Mode = "prod") {
             if verbose {
                 write !, "Seeding update steps for module = ",..Module.Name, ", for version = ", ..Module.VersionString, !
             }
@@ -135,6 +135,7 @@ Method %Package(ByRef pParams) As %Status
 {
     set tSC = $$$OK
     try {
+        do ..CheckPackageable($get(pParams("ExportDependencies"), ..#EXPORTDEPENDENCIES), ..ExportPhaseList(.pParams))
         if ($get(pParams("ExportDependencies"), 0)) {
             set pParams("Recurse") = 1
         }

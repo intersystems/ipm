@@ -67,6 +67,10 @@ Method TestUpdateStepsSeededOnInstall()
     set exportPath = ##class(%File).NormalizeFilename("update-simple", tempDir)
     set tarballPath = ##class(%File).NormalizeFilename("update-simple.tgz", tempDir)
 
+    // Update steps are seeded only in prod, and only a build install can be packaged
+    set sc = ##class(%IPM.Main).Shell("install -v -build -force update-simple 3.5.0")
+    do $$$AssertStatusOK(sc,"Reinstalled update-simple in build mode")
+
     // Package module into a tarball
     set sc = ##class(%IPM.Main).Shell("update-simple package -only -v -DPath="_exportPath)
     do $$$AssertStatusOK(sc, "Successfully packaged module update-simple to "_tarballPath)
@@ -171,10 +175,10 @@ Method TestDevMode()
     set sc = ##class(%IPM.Main).Shell("install -v update-simple 3.5.0")
     do $$$AssertStatusNotOK(sc,"Trying to install newer version of already existing update-simple without -dev flag fails")
 
-    set sc = ##class(%IPM.Main).Shell("install -v -dev update-simple 1.2.1")
+    set sc = ##class(%IPM.Main).Shell("install -v -dev -force update-simple 1.2.1")
     do $$$AssertStatusNotOK(sc,"Trying to install older version of already existing update-simple with -dev flag fails")
 
-    set sc = ##class(%IPM.Main).Shell("install -v -dev update-simple 3.5.0")
+    set sc = ##class(%IPM.Main).Shell("install -v -dev -force update-simple 3.5.0")
     do $$$AssertStatusOK(sc,"Trying to install newer version of already existing update-simple with -dev flag succeeds")
 
     // Clean up the module after test is completed
@@ -228,7 +232,7 @@ Method TestInterchangeableNames()
 
     // Load module
     set moduleDir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
 
 
@@ -261,7 +265,7 @@ Method TestInterchangeableNames()
     // Test 2: Publish with external name using -use-ext flag and install using internal name
     // Load and publish module
     set moduleDir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
     set sc = ##class(%IPM.Main).Shell("publish " _ ..#DefaultName _ " -verbose -r zot -use-ext")
     do $$$AssertStatusOK(sc,"Published module successfully with default name but -use-ext flag")
@@ -289,7 +293,7 @@ Method TestInterchangeableNames()
     // Test 3: Publish with external name without -use-ext flag (will appear in repo under internal name) and install using internal name
     // Load and publish module
     set moduleDir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
     set sc = ##class(%IPM.Main).Shell("publish " _ ..#ExternalName _ " -verbose -r zot")
     do $$$AssertStatusOK(sc,"Published module successfully with external name")
@@ -317,7 +321,7 @@ Method TestInterchangeableNames()
     // Test 4: Publish with external name without -use-ext flag and install using external name
     // Load and publish module
     set moduleDir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
     set sc = ##class(%IPM.Main).Shell("publish " _ ..#ExternalName _ " -verbose -r zot")
     do $$$AssertStatusOK(sc,"Published module successfully with external name")
@@ -349,7 +353,7 @@ Method TestInterchangeableNames()
 
     // Load and publish module
     set moduleDir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
     // Publish with -use-ext (will be stored as test/external-name)
     set sc = ##class(%IPM.Main).Shell("publish " _ ..#DefaultName _ " -verbose -r zot -use-ext")
@@ -379,7 +383,7 @@ Method TestInterchangeableNames()
     // Publish without -use-ext (will be stored as test/default-name)
     // Load and publish module
     set moduleDir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
     set sc = ##class(%IPM.Main).Shell("publish " _ ..#DefaultName _ " -verbose -r zot")
     do $$$AssertStatusOK(sc, "Published module without -use-ext in namespaced repo")

@@ -152,7 +152,7 @@ Method TestScopedDependencyLoadingVerify()
         do $$$AssertStatusOK(sc, "Set up filesystem repository")
 
         // Install parent module from filesystem repo (should NOT install scoped dependency yet)
-        set sc = ##class(%IPM.Main).Shell("install scopetest/scope-test -verbose")
+        set sc = ##class(%IPM.Main).Shell("install scopetest/scope-test -build -verbose")
         do $$$AssertStatusOK(sc, "Installed scope-test from filesystem repo")
 
         // Verify scoped dependency class does not exist yet

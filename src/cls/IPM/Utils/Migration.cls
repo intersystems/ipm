@@ -28,11 +28,23 @@ ClassMethod RunAll(verbose As %Boolean = 1) As %Status
             do ..MigrateZPMToIPM(verbose)
             // Nodes of the removed URL index, which repo changes no longer maintain
             kill ^IPM.Repo.DefinitionI("URL")
+            do ..MigrateModes(verbose)
         } catch e {
             set sc = $$$ADDSC(sc, e.AsStatus())
         }
     }
     quit sc
+}
+
+/// Sets the mode of each module stored before modes existed from its old developer mode flag.
+/// SQL rather than <method>%Save</method>, so LastUpdated stays and a row that fails validation cannot stop the upgrade.
+ClassMethod MigrateModes(verbose As %Boolean = 1)
+{
+    set result = ##class(%SQL.Statement).%ExecDirect(, "update %IPM_Storage.ModuleItem set Mode = case when LegacyDeveloperMode = 1 then 'dev' else 'prod' end where Mode is null")
+    $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
+    if verbose && (result.%ROWCOUNT > 0) {
+        write !, "Set the mode of ", result.%ROWCOUNT, " module(s) from their developer mode flag"
+    }
 }
 
 ClassMethod HasLegacyZPMPackage()

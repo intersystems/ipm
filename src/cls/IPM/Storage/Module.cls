@@ -75,8 +75,15 @@ Property SourcesRoot As %String(MAXLEN = 20);
 
 Property SystemRequirements As %IPM.Storage.SystemRequirements(ForceCodeGenerate = 0);
 
-/// Set to 1 if this module is in development mode, 0 if it is not.
-Property DeveloperMode As %Boolean(ForceCodeGenerate = 0, XMLPROJECTION = "NONE");
+/// Why this module is installed: dev to develop it, build to package or publish it, prod to run it.
+Property Mode As %String(VALUELIST = ",dev,build,prod", XMLPROJECTION = "NONE");
+
+/// The developer mode flag stored before modes existed. It sets <property>Mode</property> when a row has none.
+Property LegacyDeveloperMode As %Boolean(XMLPROJECTION = "NONE") [ Internal ];
+
+/// 1 if this module is in dev mode. Setting it to 1 sets dev mode. Setting it to 0 on a dev module sets prod mode,
+/// and on a build or prod module changes nothing.
+Property DeveloperMode As %Boolean(XMLPROJECTION = "NONE") [ Calculated, SqlComputeCode = {set {*} = ({Mode} = "dev")}, SqlComputed ];
 
 /// Default settings - there may be serveral types of these (subclasses of ModuleSetting).
 Property Defaults As list Of %IPM.Storage.ModuleSetting(CLASSNAME = 1, STORAGEDEFAULT = "array", XMLNAME = "Defaults", XMLPROJECTION = "WRAPPED", XMLREFERENCE = "COMPLETE", XMLTYPECONSTRAINT = "SUBSTITUTIONGROUP");
@@ -453,6 +460,10 @@ ClassMethod ExecutePhases(
 {
     set tSC = $$$OK
     try {
+        // -DMode cannot change the stored mode, but an invalid value still fails
+        if $get(pParams("Mode")) '= "" {
+            do ##class(%IPM.General.Mode).Validate(pParams("Mode"))
+        }
         set tVerbose = $get(pParams("Verbose"),0)
         set tModule = ..NameOpen(pModuleName,,.tSC)
         if '$isobject(tModule) {
@@ -534,6 +545,9 @@ ClassMethod ExecutePhases(
         // Overwrite with actual specified parameters
         merge tParams = pParams
 
+        // For resource processors, installer classes, and custom code that read it
+        set tParams("DeveloperMode") = (tModule.Mode = "dev")
+
         // Move back to pParams
         kill pParams
         merge pParams = tParams
@@ -548,6 +562,8 @@ ClassMethod ExecutePhases(
         set tPointer = 0
         set tFullStart = $zhorolog
         do tModule.GetCustomPhases(.tCustomPhases)
+        // Spans every phase, so Compile knows which deployed projects Reload installed
+        new $$$DeployedProjectInstalled
         while $listnext(tPhases,tPointer,tOnePhase) {
             set tIsCustomPhase = $data(tCustomPhases($$$lcase(tOnePhase)), tNormalizedPhaseName) # 2
             if tIsCustomPhase {
@@ -592,7 +608,7 @@ ClassMethod ExecutePhases(
                     if (tKey = "") {
                         quit
                     }
-                    if $isobject(tResource.Processor) && tResource.IsInScope(tOnePhase) {
+                    if $isobject(tResource.Processor) && tResource.IsActive(tOnePhase) {
                         do tResource.Processor.SetParams(.pParams)
                         set tSC = $method(tResource.Processor,"OnBeforePhase",tOnePhase,.pParams)
                         $$$ThrowOnError(tSC)
@@ -618,13 +634,12 @@ ClassMethod ExecutePhases(
                         }
                         set tProcessor = tResource.Processor
                         // %IsA() only returns true if the class is the "primary" superclass, while %Extends() works for other superclasses (such as mixins).
-                        if $isobject(tProcessor) && tProcessor.%Extends("%IPM.ResourceProcessor.CustomPhaseMixin") && tResource.IsInScope(tOnePhase) {
+                        if $isobject(tProcessor) && tProcessor.%Extends("%IPM.ResourceProcessor.CustomPhaseMixin") && tResource.IsActive(tOnePhase) {
                             $$$ThrowOnError(tProcessor.OnCustomPhase(tOnePhase, .pParams))
                         }
                     }
                 } else {
                     // Lifecycle before / (phase) / after
-                    new $$$DeployedProjectInstalled
                     $$$ThrowOnError(tLifecycle.OnBeforePhase(tOnePhase,.pParams))
 
                     // Self-uninstall: Finalize history before Clean phase deletes IPM's own classes
@@ -678,7 +693,7 @@ ClassMethod ExecutePhases(
                     if (tKey = "") {
                         quit
                     }
-                    if $isobject(tResource.Processor) && tResource.IsInScope(tOnePhase) {
+                    if $isobject(tResource.Processor) && tResource.IsActive(tOnePhase) {
                         do tResource.Processor.SetParams(.pParams)
                         set tSC = $method(tResource.Processor,"OnAfterPhase",tOnePhase,.pParams)
                         $$$ThrowOnError(tSC)
@@ -951,8 +966,8 @@ Method BuildDependencyGraph(
                     set dep = moduleObj.Dependencies.GetAt(i)
                     set depModulePath = modulePath
 
-                    // Skip out-of-scope dependencies
-                    if '..HasScope(pPhases, dep.Scope) {
+                    // Skip out-of-scope dependencies. Only the root module's own dependencies take pPhases' scopes.
+                    if '..HasScope($select(currentDepth = 1: pPhases, 1: phases), dep.Scope) {
                         continue
                     } elseif (dep.Scope '= "") && ($listlength(modulePath) <= 1) {
                         set depModulePath = ""
@@ -1494,9 +1509,7 @@ Method %OnOpen() As %Status [ Private, ServerOnly = 1 ]
                 set ..Root = tDirectory
             }
         }
-        if ..Deployed,..DeveloperMode {
-            set ..DeveloperMode = 0
-        }
+        do ..SetLegacyMode()
     } catch e {
         set tSC = e.AsStatus()
     }
@@ -1725,6 +1738,9 @@ Method GetStudioProject(
             if (tResourceKey = "") {
                 quit
             }
+            if 'tResource.IsInMode() {
+                continue
+            }
 
             if (pDeployedCode '= "") {
                 if (tResource.Deploy '= "") && (tResource.Deploy '= pDeployedCode) {
@@ -1797,9 +1813,38 @@ Method %Compile(ByRef qstruct As %String) As %Status
     quit ..Lifecycle.Compile(.qstruct)
 }
 
+Method DeveloperModeGet() As %Boolean
+{
+    quit ..Mode = "dev"
+}
+
+Method DeveloperModeSet(value As %Boolean) As %Status
+{
+    if value {
+        set ..Mode = "dev"
+    } elseif ..Mode = "dev" {
+        set ..Mode = "prod"
+    }
+    quit $$$OK
+}
+
+/// Sets <property>Mode</property> for a row stored before modes existed.
+Method SetLegacyMode() [ Private ]
+{
+    if ..Mode = "" {
+        set ..Mode = $select(..LegacyDeveloperMode: "dev", 1: "prod")
+    }
+}
+
+Method %OnReload() As %Status [ Private, ServerOnly = 1 ]
+{
+    do ..SetLegacyMode()
+    quit $$$OK
+}
+
 Method IsLocked() As %Boolean
 {
-    quit '..DeveloperMode
+    quit ..Mode '= "dev"
 }
 
 Method Lock() As %Status
@@ -1964,7 +2009,7 @@ Storage Default
 <Value>SystemRequirements</Value>
 </Value>
 <Value name="20">
-<Value>DeveloperMode</Value>
+<Value>LegacyDeveloperMode</Value>
 </Value>
 <Value name="21">
 <Value>AfterInstallMessage</Value>
@@ -1995,6 +2040,9 @@ Storage Default
 </Value>
 <Value name="30">
 <Value>IncludeTests</Value>
+</Value>
+<Value name="31">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>^IPM.Storage.ModuleD</DataLocation>
