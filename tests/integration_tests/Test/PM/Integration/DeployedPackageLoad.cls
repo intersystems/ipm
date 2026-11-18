@@ -18,7 +18,7 @@ Method PackageAndReload(
 	module As %String)
 {
     set outDir = ##class(%File).ManagerDirectory() _ module _ "-" _ $job
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir("deployed-package-load", folder) _ " -dev"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir("deployed-package-load", folder) _ " -build"))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ module _ " -only -path " _ outDir))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ module))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ outDir _ ".tgz"))

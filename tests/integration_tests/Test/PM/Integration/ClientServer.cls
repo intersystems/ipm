@@ -15,7 +15,9 @@ Method TestEverything()
 		// Create a module
 		Quit:'$$$AssertStatusOK(..ReadXDataToModule(tOrigNS,"ServerModule",.tModule))
 		
-		// Register that module
+		// Register that module. Only a build-mode install can be published.
+		Set tModule.Mode = "build"
+		Do $$$AssertStatusOK(tModule.%Save())
 		Do $$$AssertStatusOK(tModule.Lifecycle.Publish())
 
 		// In client namespace:

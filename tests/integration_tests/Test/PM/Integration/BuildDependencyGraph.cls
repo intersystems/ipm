@@ -176,10 +176,10 @@ Method TestScopedDepExcludedWhenPhaseInactive()
     do $$$AssertTrue('$data(graph("scoped-d")), "scoped-d (verify-scoped) absent from graph when verify phase inactive.")
 }
 
-/// The same test-scoped transitive dependency DOES appear in the graph when BuildDependencyGraph
-/// is called with the test phase active, and its scope field in the graph entry equals "test".
+/// A dependency's own scoped dependencies stay out of the graph even with their phases active,
+/// because only the root module is the target of test or verify.
 /// Test data: build-dependency-graph/scoped-root; build with pPhases=$listbuild("test","verify").
-Method TestScopedDepIncludedWhenPhaseActive()
+Method TestNestedScopedDepExcludedWhenPhaseActive()
 {
     set mod = ##class(%IPM.Utils.Module).GetModuleObjectFromPath(..GetModuleDir(..#REPONAME, "scoped-root"), .found)
     do $$$AssertTrue(found, "Loaded scoped-root 1.0.0 module object.")
@@ -192,13 +192,8 @@ Method TestScopedDepIncludedWhenPhaseActive()
     set $listbuild(,,,,scopeB) = graph("scoped-b")
     do $$$AssertEquals(scopeB, "", "scoped-b scope is empty (non-scoped).")
 
-    do $$$AssertTrue($data(graph("scoped-c")), "scoped-c in graph when test phase active.")
-    set $listbuild(,,,,scopeC) = graph("scoped-c")
-    do $$$AssertEquals(scopeC, "test", "scoped-c scope is 'test'.")
-
-    do $$$AssertTrue($data(graph("scoped-d")), "scoped-d in graph when verify phase active.")
-    set $listbuild(,,,,scopeD) = graph("scoped-d")
-    do $$$AssertEquals(scopeD, "verify", "scoped-d scope is 'verify'.")
+    do $$$AssertTrue('$data(graph("scoped-c")), "scoped-c (test-scoped dependency of scoped-b) absent with the test phase active.")
+    do $$$AssertTrue('$data(graph("scoped-d")), "scoped-d (verify-scoped dependency of scoped-b) absent with the verify phase active.")
 }
 
 /// When two dependencies share a common sub-dependency but one requires it with Scope="test"
@@ -222,23 +217,19 @@ Method TestScopedDepIncompatibleVersionNoConflictOutsidePhase()
     do $$$AssertEquals(version, "1.0.0", "loop-c resolved at 1.0.0 via loop-a; scoped-b's test dep excluded.")
 }
 
-/// The same scenario where one module has a test-scoped dependency at an incompatible version
-/// DOES produce a conflict error when the test phase is active, because both constraints
-/// are included in the cumulative version expression.
+/// The same scenario with the test phase active still has no conflict, because scoped-b's
+/// test-scoped dependency belongs to a dependency, not the root module.
 /// Test data: scoped-root 2.0.0 requires loop-a ^1.0.0 (prod) and scoped-b ^3.0.0 (prod);
 /// loop-a requires loop-c ^1.0.0; scoped-b 3.0.0 test-requires loop-c ^2.0.0.
-/// With test phase: ^1.0.0 AND ^2.0.0 is an empty range → conflict.
-/// NOTE: loop-a uses a RANGE dep (^1.0.0) rather than exact (1.0.0) so that the range
-/// intersection detects incompatibility — exact-vs-range has a known Intersect edge case.
-Method TestScopedDepIncompatibleVersionConflictsWhenPhaseActive()
+Method TestNestedScopedDepNoConflictWhenPhaseActive()
 {
     set mod = ##class(%IPM.Utils.Module).GetModuleObjectFromPath(..GetModuleDir(..#REPONAME, "scoped-root", "2.0.0"), .found)
     do $$$AssertTrue(found, "Loaded scoped-root 2.0.0 module object.")
 
-    // With test phase: scoped-b's loop-c ^2.0.0 and loop-b's loop-c 1.0.0 both active → conflict
     set sc = mod.BuildDependencyGraph(.graph, , , , $listbuild("test"))
-    do $$$AssertStatusNotOK(sc, "BuildDependencyGraph() fails when test phase activates conflicting scoped dep.")
-    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "loop-c", "Error message names loop-c as the conflict.")
+    do $$$AssertStatusOK(sc, "BuildDependencyGraph() succeeds with the test phase active.")
+    set $listbuild(, , version) = graph("loop-c")
+    do $$$AssertEquals(version, "1.0.0", "loop-c resolved at 1.0.0 via loop-a; scoped-b's test dep excluded.")
 }
 
 /// When a scoped dependency is included, its own production sub-dependencies are transitively

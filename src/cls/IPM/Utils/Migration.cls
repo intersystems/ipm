@@ -40,6 +40,10 @@ ClassMethod RunAll(verbose As %Boolean = 1) As %Status
 /// SQL rather than <method>%Save</method>, so LastUpdated stays and a row that fails validation cannot stop the upgrade.
 ClassMethod MigrateModes(verbose As %Boolean = 1)
 {
+    // Nothing to migrate in a namespace that cannot see the module table
+    if '$system.SQL.Schema.TableExists("%IPM_Storage.ModuleItem") {
+        return
+    }
     set result = ##class(%SQL.Statement).%ExecDirect(, "update %IPM_Storage.ModuleItem set Mode = case when LegacyDeveloperMode = 1 then 'dev' else 'prod' end where Mode is null")
     $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
     if verbose && (result.%ROWCOUNT > 0) {
