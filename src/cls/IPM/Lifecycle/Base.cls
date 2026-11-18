@@ -1476,7 +1476,7 @@ Method CheckPackageable(
             quit
         }
         // %Export reports a dependency that is not installed
-        if ##class(%IPM.Storage.Module).NameExists(name) && (..ModuleMode(name) = "prod") {
+        if ##class(%IPM.Storage.Module).NameExists(name) && (..GetModuleMode(name) = "prod") {
             set message = "Dependency " _ name _ " is installed in prod mode and cannot be exported. Reinstall it with -build -force."
             $$$ThrowStatus($$$ERROR($$$GeneralError, message))
         }
@@ -1484,7 +1484,7 @@ Method CheckPackageable(
 }
 
 /// Returns the stored mode of installed module moduleName, cached in modes.
-Method ModuleMode(
+Method GetModuleMode(
 	moduleName As %String,
 	ByRef modes) As %String
 {
@@ -1901,7 +1901,7 @@ Method %MakeDeployed(ByRef pParams) As %Status
             set tModuleKey = $order(tResourceArray(tModuleKey))
             quit:(tModuleKey="")
             // A recursive deploy reaches dependencies, and only those in build mode are deployed
-            if ..ModuleMode(tModuleKey, .moduleModes) '= "build" {
+            if ..GetModuleMode(tModuleKey, .moduleModes) '= "build" {
                 continue
             }
             set tResourceKey = ""
@@ -1916,7 +1916,7 @@ Method %MakeDeployed(ByRef pParams) As %Status
                 }
 
                 // A child not active in its module's mode was never loaded
-                if '##class(%IPM.General.Mode).Includes($get(tResourceArray(tModuleKey, tResourceKey, "Mode")), ..ModuleMode(tModuleKey, .moduleModes)) {
+                if '##class(%IPM.General.Mode).Includes($get(tResourceArray(tModuleKey, tResourceKey, "Mode")), "build") {
                     continue
                 }
 
@@ -2110,13 +2110,12 @@ Method ExportSingleModule(
 
         // Namespace content ships only if active, since an inactive item was never loaded.
         // Path resources and processors that copy from the module root ship whatever their mode.
+        // A child with no Mode may have no source module, so it must not reach GetModuleMode.
         set childModes = $get(pResourceArray(tFullResourceName,"Mode"))
-        if (childModes '= "") && ($extract(tFullResourceName) '= "/") {
-            set processor = $get(pResourceArray(tFullResourceName,"Processor"))
-            set fromRoot = $isobject(processor) && $parameter(processor, "EXPORTSFROMROOT")
-            if 'fromRoot && '##class(%IPM.General.Mode).Includes(childModes, ..ModuleMode(tSrcModule, .moduleModes)) {
-                continue
-            }
+        set processor = $get(pResourceArray(tFullResourceName,"Processor"))
+        set fromRoot = ($extract(tFullResourceName) = "/") || ($isobject(processor) && $parameter(processor, "EXPORTSFROMROOT"))
+        if (childModes '= "") && 'fromRoot && '##class(%IPM.General.Mode).Includes(childModes, ..GetModuleMode(tSrcModule, .moduleModes)) {
+            continue
         }
 
         set tName = $piece(tFullResourceName,".",1,*-1)

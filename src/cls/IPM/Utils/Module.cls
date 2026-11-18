@@ -1227,7 +1227,6 @@ ClassMethod LoadNewModule(
         if pMode '= "" {
             set mode = pMode
         } else {
-            set request("Name") = $select(foundNewModuleObj: newModuleObj.Name, 1: "")
             set request("FromRepository") = 0
             set request("Force") = +$get(params("Force"))
             set request("Mode") = $get(params("Mode"))
@@ -1323,7 +1322,7 @@ ClassMethod LoadNewModule(
         if $get(params("CreateLockFile"), 0) && '$data(params("LockFileModule")){
             set params("LockFileModule") = tModule.Name
         }
-        do ..LoadDependencies(tModule, , .params, mode)
+        do ..LoadDependencies(tModule, , .params)
 
         set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList)
         $$$ThrowOnError(tSC)

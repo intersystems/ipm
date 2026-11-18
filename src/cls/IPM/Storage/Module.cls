@@ -1865,7 +1865,7 @@ Method IsLocked() As %Boolean
 Method Lock() As %Status
 {
     if '..IsLocked() {
-        set ..DeveloperMode = 0
+        set ..Mode = "prod"
     }
     quit $$$OK
 }

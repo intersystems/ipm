@@ -6,7 +6,7 @@ Class %IPM.General.Mode
 /// Returns the mode for one install or throws the error that stops it.
 /// installed is the installed module or "" for a fresh install. request describes the install:
 ///   request("Name")           the module name for messages when nothing is installed
-///   request("Mode")           the mode the user asked for (-dev, -build, -prod, or -DMode), or ""
+///   request("Mode")           the mode the user asked for (-dev, -build, -prod, or -DMode), or "". Ignored for a dependency.
 ///   request("ParentMode")     the parent's stored mode for a dependency, or "" for a top-level install
 ///   request("Force")          1 with -force
 ///   request("FromRepository") 1 when the module comes from a repository, 0 for load <dir>
@@ -25,7 +25,7 @@ ClassMethod Choose(
     set storedMode = ""
     if $isobject(installed) {
         set moduleName = installed.Name
-        set storedMode = $zconvert(installed.Mode, "L")
+        set storedMode = installed.Mode
     }
 
     set requestedMode = $zconvert($get(request("Mode")), "L")
@@ -41,9 +41,13 @@ ClassMethod Choose(
     set repository = $get(request("Repository"))
 
     set isTopLevel = (parentMode = "")
+    // Only a top-level install takes the requested mode
+    if 'isTopLevel {
+        set requestedMode = ""
+    }
 
-    // Step 1: Validate top-level requested mode
-    if isTopLevel && (requestedMode '= "") {
+    // Step 1: Validate requested mode
+    if requestedMode '= "" {
         do ..Validate(requestedMode)
     }
 
@@ -69,37 +73,23 @@ ClassMethod Choose(
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 
-    // Step 5: Determine the result
-    set result = ""
-
-    // Requested mode wins (for top-level only)
-    if isTopLevel && (requestedMode '= "") {
-        set result = requestedMode
-    }
-
-    // Dependency mode upgrade guard
+    // Step 5: Dependency upgrade guard
     if 'isTopLevel && (storedMode = "dev") && upgrade && fromRepository && 'force {
         set msg = "Dependency " _ moduleName _ " is installed in dev mode and cannot be upgraded from a repository. Load the newer version from its working copy first, or use -force."
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 
-    // Stored mode for existing install
-    if (result = "") && (storedMode '= "") {
-        set result = storedMode
+    // Step 6: Requested mode, then stored mode, then inherited for a fresh dependency, then prod
+    if requestedMode '= "" {
+        return requestedMode
     }
-
-    // Fresh dependency inherits from parent
-    if (result = "") && 'isTopLevel {
-        set isLocalSnapshot = (snapshot && workingCopy && 'readOnly)
-        set result = ..Inherit(parentMode, isLocalSnapshot)
+    if storedMode '= "" {
+        return storedMode
     }
-
-    // Fresh top-level defaults to prod
-    if (result = "") {
-        set result = "prod"
+    if 'isTopLevel {
+        return ..Inherit(parentMode, snapshot && workingCopy && 'readOnly)
     }
-
-    return result
+    return "prod"
 }
 
 /// Returns 1 if installing versionString over installed replaces what is installed: another version, or a snapshot from a repository that is not a working copy.
@@ -122,24 +112,23 @@ ClassMethod IsUpgrade(
 /// isLocalSnapshot is 1 for a snapshot loaded from a filesystem repository that is not read-only.
 ClassMethod Inherit(parentMode As %String, isLocalSnapshot As %Boolean) As %String
 {
-    set parentModeLower = $zconvert(parentMode, "L")
-    if parentModeLower = "build" {
+    if parentMode = "build" {
         return "build"
     }
-    if (parentModeLower = "dev") && isLocalSnapshot {
+    if (parentMode = "dev") && isLocalSnapshot {
         return "dev"
     }
     return "prod"
 }
 
-/// Returns 1 if modes, a comma-separated list, includes mode. An empty list includes every mode.
+/// Returns 1 if modes, a comma-separated list in any case, includes mode, a stored lowercase mode. An empty list includes every mode.
 ClassMethod Includes(modes As %String, mode As %String) As %Boolean
 {
     if modes = "" {
         return 1
     }
     set modeList = $listfromstring(##class(%IPM.DataType.ModeList).Normalize(modes))
-    return ''$listfind(modeList, $zconvert(mode, "L"))
+    return ''$listfind(modeList, mode)
 }
 
 /// Returns 1 if installing module creates resource mappings to the namespace's routine database.
@@ -151,7 +140,7 @@ ClassMethod ShouldMap(
     if $get(params("NoMapping")) {
         return 0
     }
-    return ($zconvert(module.Mode, "L") = "build") || ''$get(params("Map"))
+    return module.IsBuild() || ''$get(params("Map"))
 }
 
 /// Returns 1 if mode is dev, build, or prod, in any case.

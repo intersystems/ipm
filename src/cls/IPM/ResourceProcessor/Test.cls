@@ -91,7 +91,7 @@ Method TestsShouldRun(
 }
 
 /// Returns whether the unit test package has any classes, or the unit test class exists.
-Method TestsPresent() As %Boolean
+Method AreTestsLoaded() As %Boolean
 {
     if (..Package '= "") {
         set prefix = ..Package _ "."
@@ -128,7 +128,7 @@ Method OnPhase(
 
             // On a dev install the version on disk is the authority, so the tests stay. Elsewhere they stay only
             // if they were present before this phase loads them. Deleting the rest keeps package from exporting them.
-            set keepTests = ..ResourceReference.Module.IsDev() || ..TestsPresent()
+            set keepTests = ..ResourceReference.Module.IsDev() || ..AreTestsLoaded()
 
             // Ensure unit tests and related classes are loaded.
             set tUnitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)

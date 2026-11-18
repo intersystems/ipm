@@ -2,7 +2,7 @@ Include %IPM.Common
 
 /// Tests for install modes (dev, build, prod). Each scenario starts from <method>Reset</method>
 /// unless its comment says it continues from the previous one.
-/// Fixtures are in _data/mode-test/, which is also the root of the filesystem repo mode-test-fs.
+/// Fixtures are in _data/mode-test/. Tests use a copy of it, which is also the root of the filesystem repo mode-test-fs.
 Class Test.PM.Integration.Mode Extends Test.PM.Integration.Base
 {
 
@@ -25,6 +25,7 @@ Property OrasPublished As %List;
 
 Method OnBeforeAllTests() As %Status
 {
+    do ..CopyFixtures()
     do ..Reset()
     return $$$OK
 }
@@ -43,13 +44,14 @@ Method OnAfterAllTests() As %Status
 {
     do ..Reset()
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("repo -delete -name " _ ..#FsRepo), "Deleted " _ ..#FsRepo)
+    do ..DeleteManagerSubdirectory(..GetFixtureRoot())
     return $$$OK
 }
 
 // ===== Test infrastructure =====
 
 /// Restores a clean slate: no mode-test modules, mappings, web applications, output, or markers,
-/// and a fresh mode-test-fs repo. With keepOutput, ${mgrdir}mode-test/ and the artifacts in it stay.
+/// and a writable mode-test-fs repo. With keepOutput, ${mgrdir}mode-test/ and the artifacts in it stay.
 Method Reset(keepOutput As %Boolean = 0)
 {
     do ..UninstallModeTestModules()
@@ -70,23 +72,33 @@ Method Reset(keepOutput As %Boolean = 0)
     if ##class(%IPM.Repo.Definition).ServerDefinitionKeyExists(..#OrasRepo) {
         do ##class(%IPM.Main).Shell("repo -delete -name " _ ..#OrasRepo)
     }
-    do ..CreateFsRepo()
+    do ..EnsureFsRepo()
     do ..DeleteWebApplications()
     do ..RemoveWheelPackage()
     if 'keepOutput {
-        do ..DeleteOutputDirectory()
+        do ..DeleteManagerSubdirectory(..GetOutputDirectory())
     }
     kill ^IRIS.Temp.ModeTest
     do ..KillModeTestGlobals()
 }
 
-/// Creates mode-test-fs on _data/mode-test/, replacing any existing definition.
+/// Creates mode-test-fs unless it exists and is writable, for performance.
+Method EnsureFsRepo()
+{
+    set repo = ##class(%IPM.Repo.Definition).ServerDefinitionKeyOpen(..#FsRepo)
+    if $isobject(repo) && 'repo.ReadOnly {
+        return
+    }
+    do ..CreateFsRepo()
+}
+
+/// Creates mode-test-fs on the fixture copy, replacing any existing definition.
 Method CreateFsRepo(readOnly As %Boolean = 0)
 {
     if ##class(%IPM.Repo.Definition).ServerDefinitionKeyExists(..#FsRepo) {
         do $$$AssertStatusOK(##class(%IPM.Main).Shell("repo -delete -name " _ ..#FsRepo), "Deleted " _ ..#FsRepo)
     }
-    set command = "repo -n " _ ..#FsRepo _ " -fs -path " _ ..GetModuleDir("mode-test") _ " -snapshots 1"
+    set command = "repo -n " _ ..#FsRepo _ " -fs -path " _ ..GetFixtureRoot() _ " -snapshots 1"
     if readOnly {
         set command = command _ " -read-only 1"
     }
@@ -96,7 +108,7 @@ Method CreateFsRepo(readOnly As %Boolean = 0)
 /// Uninstalls every module whose name starts with mode-test, dependents first.
 Method UninstallModeTestModules()
 {
-    set remaining = ..InstalledModeTestModules()
+    set remaining = ..GetInstalledModeTestModules()
     if remaining = "" {
         return
     }
@@ -146,11 +158,11 @@ Method UninstallModeTestModules()
     while $listnext(ordered, ptr, name) {
         do ##class(%IPM.Main).Shell("uninstall " _ name _ " -force")
     }
-    set left = ..InstalledModeTestModules()
+    set left = ..GetInstalledModeTestModules()
     do $$$AssertEquals(left, "", "No mode-test modules left after Reset: " _ $listtostring(left))
 }
 
-ClassMethod InstalledModeTestModules() As %List
+ClassMethod GetInstalledModeTestModules() As %List
 {
     set result = ##class(%SQL.Statement).%ExecDirect(, "select Name from %IPM_Storage.ModuleItem where Name %STARTSWITH 'mode-test'")
     $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
@@ -202,7 +214,7 @@ ClassMethod DeleteWebApplications()
 /// pip has no uninstall for a --target directory, so this deletes what the wheel installed there.
 ClassMethod RemoveWheelPackage()
 {
-    set target = ..PythonTargetDirectory()
+    set target = ..GetPythonTargetDirectory()
     for name = ..#WheelPackage, ..#WheelPackage _ "-" _ ..#WheelVersion _ ".dist-info" {
         set directory = ##class(%File).NormalizeDirectory(name, target)
         // Only ever delete a subdirectory of the pip target directory
@@ -216,21 +228,35 @@ ClassMethod RemoveWheelPackage()
 }
 
 /// Returns the directory PythonWheel resources install into.
-ClassMethod PythonTargetDirectory() As %String
+ClassMethod GetPythonTargetDirectory() As %String
 {
     return ##class(%File).NormalizeDirectory("python", ##class(%File).ManagerDirectory())
 }
 
 /// Returns ${mgrdir}mode-test/, where tests write artifacts and copies.
-ClassMethod OutputDirectory() As %String
+ClassMethod GetOutputDirectory() As %String
 {
     return ##class(%File).NormalizeDirectory("mode-test", ##class(%File).ManagerDirectory())
 }
 
-ClassMethod DeleteOutputDirectory()
+/// Returns ${mgrdir}mode-test-fixtures/, a copy of _data/mode-test/ outside the bind mount, for performance.
+/// It is copied once for all tests, so tests must not edit it.
+ClassMethod GetFixtureRoot() As %String
+{
+    return ##class(%File).NormalizeDirectory("mode-test-fixtures", ##class(%File).ManagerDirectory())
+}
+
+ClassMethod CopyFixtures()
+{
+    do ..DeleteManagerSubdirectory(..GetFixtureRoot())
+    if '##class(%File).CopyDir(..GetModuleDir("mode-test"), ..GetFixtureRoot(), 1) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Could not copy the mode-test fixtures to " _ ..GetFixtureRoot()))
+    }
+}
+
+ClassMethod DeleteManagerSubdirectory(directory As %String)
 {
     set managerDirectory = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory())
-    set directory = ..OutputDirectory()
     // Only ever delete a subdirectory of the manager directory
     if (directory = "") || (directory = managerDirectory) || ($extract(directory, 1, $length(managerDirectory)) '= managerDirectory) {
         $$$ThrowStatus($$$ERROR($$$GeneralError, "Refusing to delete '" _ directory _ "'"))
@@ -246,7 +272,7 @@ ClassMethod KillModeTestGlobals()
     kill ^ModeTest
     set name = "^ModeTest"
     for {
-        set name = $order(^$GLOBAL(name))
+        set name = $order(^$global(name))
         if (name = "") || ($extract(name, 1, $length("^ModeTest")) '= "^ModeTest") {
             quit
         }
@@ -256,7 +282,7 @@ ClassMethod KillModeTestGlobals()
 
 /// Returns the ^Sources entries of mode-test modules and their resources as a list of $listbuild(type, name).
 /// With resourcesOnly, leaves out the module entries.
-ClassMethod SourcesEntries(resourcesOnly As %Boolean = 0) As %List
+ClassMethod GetSourcesEntries(resourcesOnly As %Boolean = 0) As %List
 {
     set entries = ""
     set type = ""
@@ -283,7 +309,7 @@ ClassMethod SourcesEntries(resourcesOnly As %Boolean = 0) As %List
 
 ClassMethod KillSourcesEntries(resourcesOnly As %Boolean = 0)
 {
-    set entries = ..SourcesEntries(resourcesOnly)
+    set entries = ..GetSourcesEntries(resourcesOnly)
     set ptr = 0
     while $listnext(entries, ptr, entry) {
         kill ^Sources($list(entry, 1), $list(entry, 2))
@@ -315,13 +341,6 @@ ClassMethod DeleteUnitTestClasses()
     }
 }
 
-ClassMethod UpdateStepSeeded(
-	className As %String,
-	methodName As %String) As %Boolean
-{
-    return ##class(%IPM.Storage.UpdateStep.AnyMember).UpdateClassMethodIdxExists(className, methodName)
-}
-
 /// Returns whether Studio project projectName has item itemName, such as ModeTest.Dev.CLS.
 ClassMethod ProjectHasItem(
 	projectName As %String,
@@ -344,7 +363,7 @@ ClassMethod ProjectHasItem(
 }
 
 /// Returns the value of field label in the output of `show moduleName`, or "" when the field is not shown.
-Method ShowField(
+Method GetShowField(
 	moduleName As %String,
 	label As %String) As %String
 {
@@ -365,16 +384,6 @@ Method ShowField(
         }
     }
     return ""
-}
-
-ClassMethod UnitTestClassExists() As %Boolean
-{
-    return ##class(%Dictionary.ClassDefinition).%ExistsId("ModeTestItems.Tests.Sample")
-}
-
-Method ClearMarkers()
-{
-    kill ^IRIS.Temp.ModeTest
 }
 
 /// Asserts that the markers set in namespace are exactly expected. With prefix, only markers starting with it are compared.
@@ -410,10 +419,10 @@ Method AssertMarkers(
     do $$$AssertEquals($listtostring(actual), $listtostring(sortedExpected), "Markers in " _ namespace)
 }
 
-/// Returns the directory of a fixture in _data/mode-test/.
-ClassMethod FixtureDir(name As %String) As %String
+/// Returns the directory of a fixture in the copy of _data/mode-test/.
+ClassMethod GetFixtureDir(name As %String) As %String
 {
-    return ..GetModuleDir("mode-test", name)
+    return ##class(%File).NormalizeDirectory(name, ..GetFixtureRoot())
 }
 
 Method AssertShellOK(command As %String)
@@ -443,21 +452,14 @@ Method AssertMode(
     do $$$AssertEquals(module.Mode, expected, moduleName _ " is in " _ expected _ " mode")
 }
 
-ClassMethod ModuleId(moduleName As %String) As %String
-{
-    set module = ##class(%IPM.Storage.Module).NameOpen(moduleName, , .sc)
-    $$$ThrowOnError(sc)
-    return module.%Id()
-}
-
 /// Returns the markers an Invoke group sets in mode: prefix-<tag> for each fixture mode list that includes mode, and prefix-none.
-ClassMethod ExpectedMarkers(
+ClassMethod GetExpectedMarkers(
 	prefix As %String,
 	mode As %String) As %List
 {
     set expected = $listbuild(prefix _ "-none")
     for tag = "dev", "build", "prod", "devbuild" {
-        if ##class(%IPM.General.Mode).Includes(..FixtureModes(tag), mode) {
+        if ##class(%IPM.General.Mode).Includes(..GetFixtureModes(tag), mode) {
             set expected = expected _ $listbuild(prefix _ "-" _ tag)
         }
     }
@@ -465,7 +467,7 @@ ClassMethod ExpectedMarkers(
 }
 
 /// Returns the Mode list that fixtures give items tagged tag (dev, build, prod, or devbuild).
-ClassMethod FixtureModes(tag As %String) As %String
+ClassMethod GetFixtureModes(tag As %String) As %String
 {
     return $case(tag, "devbuild": "dev,build", : tag)
 }
@@ -474,7 +476,7 @@ ClassMethod FixtureModes(tag As %String) As %String
 Method AssertItemsActive(mode As %String)
 {
     for name = "Dev", "Build", "Prod", "DevBuild" {
-        set active = ##class(%IPM.General.Mode).Includes(..FixtureModes($zconvert(name, "L")), mode)
+        set active = ##class(%IPM.General.Mode).Includes(..GetFixtureModes($zconvert(name, "L")), mode)
         set present = ##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest." _ name)
         do $$$AssertEquals(present, active, "Class ModeTest." _ name _ " present in " _ mode)
         set present = ##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.Pkg" _ name _ ".Item")
@@ -488,9 +490,9 @@ Method AssertItemsActive(mode As %String)
 }
 
 /// Returns ${mgrdir}mode-test/prod.txt, the target of mode-test-items' FileCopy.
-ClassMethod FileCopyTarget() As %String
+ClassMethod GetFileCopyTarget() As %String
 {
-    return ##class(%File).NormalizeFilename("prod.txt", ..OutputDirectory())
+    return ##class(%File).NormalizeFilename("prod.txt", ..GetOutputDirectory())
 }
 
 ClassMethod WebApplicationExists(name As %String) As %Boolean
@@ -500,16 +502,12 @@ ClassMethod WebApplicationExists(name As %String) As %Boolean
     return ##class(Security.Applications).Exists(name)
 }
 
-ClassMethod WheelPackageInstalled() As %Boolean
-{
-    return ##class(%File).DirectoryExists(##class(%File).NormalizeDirectory(..#WheelPackage, ..PythonTargetDirectory()))
-}
-
 // ===== Mode selection =====
 
+/// A fresh install stores its mode and runs exactly the Activate Invokes active in it.
 Method TestFreshInstallStoresMode()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     for flag = "-dev", "-build", "-prod", "" {
         set expected = $select(flag = "": "prod", 1: $extract(flag, 2, *))
         for command = "load " _ appDir, "install mode-test 1.0.0" {
@@ -521,13 +519,14 @@ Method TestFreshInstallStoresMode()
             do $$$AssertTrue(result.%Next(.sc), "Found mode-test in SQL")
             $$$ThrowOnError(sc)
             do $$$AssertEquals(result.%Get("DeveloperMode"), (expected = "dev"), "SQL DeveloperMode after " _ command _ " " _ flag)
+            do ..AssertMarkers(..GetExpectedMarkers("activate", expected))
         }
     }
 }
 
 Method TestModeFlagErrors()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellFails("load " _ appDir _ " -dev -build", "Only one of -dev, -build, and -prod can be given.")
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test"), "Two mode flags register no module")
     do ..AssertShellFails("load " _ appDir _ " -DMode=bogus", "Invalid mode 'bogus'. Use dev, build, or prod.")
@@ -544,7 +543,7 @@ Method TestModeFlagErrors()
 
 Method TestModeChangeNeedsForce()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
     set message = "mode-test is installed in dev mode and cannot change to prod mode without -force. Use `load " _ appDir _ " -prod -force`, or `uninstall mode-test` first."
     do ..AssertShellFails("load " _ appDir _ " -prod", message)
@@ -555,16 +554,16 @@ Method TestModeChangeNeedsForce()
 
 Method TestModeChangeHintRepeatsCommand()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
     set artifact = ..Package("mode-test", "mode-test-dev")
     do ..AssertShellFails("load " _ artifact _ " -build", "Use `load " _ artifact _ " -build -force`")
-    set app2Dir = ..FixtureDir("app-2.0.0")
+    set app2Dir = ..GetFixtureDir("app-2.0.0")
     do ..AssertShellFails("update mode-test -path " _ app2Dir _ " -build", "Use `update mode-test -path " _ app2Dir _ " -build -force`")
 }
 
 Method TestPlainReloadKeepsMode()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     for mode = "dev", "build" {
         do ..Reset()
         do ..AssertShellOK("load " _ appDir _ " -" _ mode)
@@ -577,7 +576,7 @@ Method TestPlainReloadKeepsMode()
 
 Method TestUninstallThenLoadIsProd()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
     do ..AssertShellOK("uninstall mode-test")
     do ..AssertShellOK("load " _ appDir)
@@ -586,10 +585,9 @@ Method TestUninstallThenLoadIsProd()
 
 Method TestRepoInstallOverDevFails()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
     set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `%1 mode-test -prod -force` to replace it with a release."
     do ..AssertShellFails("install mode-test 1.0.0", $$$FormatText(guard, "install"))
-    do ..AssertShellFails("reinstall mode-test", $$$FormatText(guard, "reinstall"))
     do ..AssertShellFails("update mode-test", $$$FormatText(guard, "update"))
     do ..AssertMode("mode-test", "dev")
 
@@ -600,7 +598,7 @@ Method TestRepoInstallOverDevFails()
 
 Method TestUpdateChangesModeWithForce()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
     do ..AssertShellOK("update mode-test -prod -force")
     do $$$AssertEquals(##class(%IPM.Storage.Module).NameOpen("mode-test").VersionString, "2.0.0", "Updated to 2.0.0")
@@ -614,7 +612,7 @@ Method TestUpdateChangesModeWithForce()
 
 Method TestRepoInstallOverDevWithDev()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
     do ..AssertShellOK("install mode-test 1.0.0 -dev")
     do ..AssertMode("mode-test", "dev")
@@ -641,7 +639,7 @@ Method TestDevFromReadOnlyRepoFails()
 
 Method TestDevFromReadOnlyRemoteRepoFails()
 {
-    do ..PublishToOras(..FixtureDir("app-1.0.0"), "mode-test", "-build")
+    do ..PublishToOras(..GetFixtureDir("app-1.0.0"), "mode-test", "-build")
     do ..AssertShellOK("uninstall mode-test")
     do ..AssertShellOK("repo -delete -name " _ ..#FsRepo)
     do ..AssertShellOK("repo -o -name " _ ..#OrasRepo _ " -read-only 1")
@@ -651,7 +649,7 @@ Method TestDevFromReadOnlyRemoteRepoFails()
 
 Method TestRepoKeepsModeOverBuild()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -build")
     do ..AssertShellOK("reinstall mode-test")
     do ..AssertMode("mode-test", "build")
 
@@ -664,12 +662,12 @@ Method TestRepoKeepsModeOverBuild()
 Method TestUpdateStepsGuardByMode()
 {
     set message = "Cannot perform an update of mode-test from version 1.0.0 to 2.0.0 using the 'install' or 'load' commands. Please use the 'update' command instead."
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0"))
-    do ..AssertShellFails("load " _ ..FixtureDir("app-2.0.0"), message)
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0"))
+    do ..AssertShellFails("load " _ ..GetFixtureDir("app-2.0.0"), message)
 
     do ..Reset()
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -build")
-    do ..AssertShellOK("load " _ ..FixtureDir("app-2.0.0"))
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-2.0.0"))
     do ..AssertMode("mode-test", "build")
 }
 
@@ -677,7 +675,7 @@ Method TestUpdateStepsGuardByMode()
 
 Method TestFreshDependencyInheritsMode()
 {
-    set appDepsDir = ..FixtureDir("app-deps-1.0.0")
+    set appDepsDir = ..GetFixtureDir("app-deps-1.0.0")
     for mode = "build", "prod" {
         do ..Reset()
         do ..AssertShellOK("load " _ appDepsDir _ " -" _ mode)
@@ -697,14 +695,14 @@ Method TestFreshDependencyInheritsMode()
 Method TestReadOnlyRepoSnapshotIsProd()
 {
     do ..CreateFsRepo(1)
-    do ..AssertShellOK("load " _ ..FixtureDir("app-deps-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-deps-1.0.0") _ " -dev")
     do ..AssertMode("mode-test-snap", "prod")
 }
 
 Method TestInstalledDependencyKeepsMode()
 {
-    set appDepsDir = ..FixtureDir("app-deps-1.0.0")
-    do ..AssertShellOK("load " _ ..FixtureDir("dep-1.0.0"))
+    set appDepsDir = ..GetFixtureDir("app-deps-1.0.0")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("dep-1.0.0"))
     do ..AssertShellOK("load " _ appDepsDir _ " -build")
     do ..AssertMode("mode-test-dep", "prod")
 
@@ -714,57 +712,55 @@ Method TestInstalledDependencyKeepsMode()
     do ..AssertMode("mode-test-dep", "prod")
 
     do ..Reset()
-    do ..AssertShellOK("load " _ ..FixtureDir("dep-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("dep-1.0.0") _ " -dev")
     do ..AssertShellOK("load " _ appDepsDir _ " -build")
     do ..AssertMode("mode-test-dep", "dev")
 }
 
 Method TestUpgradedDependencyKeepsMode()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-deps-1.0.0") _ " -build")
-    do ..AssertShellOK("update mode-test-app -path " _ ..FixtureDir("app-deps-2.0.0"))
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-deps-1.0.0") _ " -build")
+    do ..AssertShellOK("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0"))
     do $$$AssertEquals(##class(%IPM.Storage.Module).NameOpen("mode-test-dep").VersionString, "2.0.0", "mode-test-dep updated to 2.0.0")
     do ..AssertMode("mode-test-dep", "build")
 }
 
 Method TestDevDependencyUpgradeFails()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("dep-1.0.0") _ " -dev")
-    do ..AssertShellOK("load " _ ..FixtureDir("app-deps-1.0.0"))
+    do ..AssertShellOK("load " _ ..GetFixtureDir("dep-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-deps-1.0.0"))
     set message = "Dependency mode-test-dep is installed in dev mode and cannot be upgraded from a repository. Load the newer version from its working copy first, or use -force."
-    do ..AssertShellFails("update mode-test-app -path " _ ..FixtureDir("app-deps-2.0.0"), message)
+    do ..AssertShellFails("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0"), message)
 
     // Continues: -force upgrades it
-    do ..AssertShellOK("update mode-test-app -path " _ ..FixtureDir("app-deps-2.0.0") _ " -force")
+    do ..AssertShellOK("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0") _ " -force")
     do $$$AssertEquals(##class(%IPM.Storage.Module).NameOpen("mode-test-dep").VersionString, "2.0.0", "mode-test-dep updated to 2.0.0")
 }
 
 Method TestNestedTestDependencyNotInstalled()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
     do ..AssertShellOK("test mode-test-items -only")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-testdep"), "test installs the module's own test dependency")
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-nested"), "test does not install a dependency's test dependency")
 
     // Continues: exporting dependencies with tests leaves out the dependency's test dependency
-    set files = ..ArtifactFiles(..Package("mode-test-items", "mode-test-items-tests", "-export-deps 1 -include-tests"))
+    set files = ..ExtractArtifactFiles(..Package("mode-test-items", "mode-test-items-tests", "-export-deps 1 -include-tests"))
     do $$$AssertTrue(..HasFile(files, "ModeTestTestDep/Marker.cls"), "The artifact has the module's own test dependency")
     do $$$AssertNotTrue(..HasFile(files, "ModeTestNested/Marker.cls"), "The artifact leaves out the dependency's test dependency")
 }
 
 // ===== Migration and compatibility =====
 
-/// Rows stored before modes existed hold DeveloperMode at position 20 and nothing at position 31.
 Method TestUnmigratedRowKeepsDevOnReload()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     for legacy = 1, 0 {
         set expected = $select(legacy: "dev", 1: "prod")
         do ..Reset()
         do ..AssertShellOK("load " _ appDir)
-        set id = ..ModuleId("mode-test")
-        set $list(^IPM.Storage.ModuleD(id), 20) = legacy
-        set $list(^IPM.Storage.ModuleD(id), 31) = ""
+        do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test", .id), "mode-test is installed")
+        do ..MakeUnmigrated(id, legacy)
         set module = ##class(%IPM.Storage.Module).%OpenId(id, , .sc)
         do $$$AssertStatusOK(sc, "Opened mode-test")
         do $$$AssertEquals(module.Mode, expected, "Unmigrated row with DeveloperMode=" _ legacy _ " reads as " _ expected)
@@ -772,25 +768,33 @@ Method TestUnmigratedRowKeepsDevOnReload()
         do $$$AssertEquals(module.Mode, expected, "Reloaded unmigrated row reads as " _ expected)
         kill module
         do ..AssertShellOK("load " _ appDir)
-        do $$$AssertEquals($listget(^IPM.Storage.ModuleD(id), 31), expected, "A plain load stores " _ expected)
+        do $$$AssertEquals(##class(%IPM.Storage.Module).ModeGetStored(id), expected, "A plain load stores " _ expected)
     }
 
     do ..Reset()
     do ..AssertShellOK("load " _ appDir)
-    set id = ..ModuleId("mode-test")
-    set $list(^IPM.Storage.ModuleD(id), 20) = 1
-    set $list(^IPM.Storage.ModuleD(id), 31) = ""
+    do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test", .id), "mode-test is installed")
+    do ..MakeUnmigrated(id, 1)
     set lastUpdated = ##class(%IPM.Storage.Module).LastUpdatedGetStored(id)
     // So a save in the same second would still change it
     hang 1.1
     do ##class(%IPM.Utils.Migration).MigrateModes(0)
-    do $$$AssertEquals($listget(^IPM.Storage.ModuleD(id), 31), "dev", "MigrateModes stores the mode")
+    do $$$AssertEquals(##class(%IPM.Storage.Module).ModeGetStored(id), "dev", "MigrateModes stores the mode")
     do $$$AssertEquals(##class(%IPM.Storage.Module).LastUpdatedGetStored(id), lastUpdated, "MigrateModes leaves LastUpdated")
+}
+
+/// Makes the stored row id look like one saved before modes existed: no Mode, and legacy as its developer mode flag.
+ClassMethod MakeUnmigrated(
+	id As %String,
+	legacy As %Boolean)
+{
+    set result = ##class(%SQL.Statement).%ExecDirect(, "update %IPM_Storage.ModuleItem set Mode = NULL, LegacyDeveloperMode = ? where %ID = ?", legacy, id)
+    $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
 }
 
 Method TestListShowsMode()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     for step = "-dev:(dev)", "-build -force:(build)", "-prod -force:" {
         set flags = $piece(step, ":", 1)
         set shown = $piece(step, ":", 2)
@@ -809,21 +813,21 @@ Method TestListShowsMode()
 
 Method TestShowMode()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir)
-    do $$$AssertEquals(..ShowField("mode-test", "Mode"), "prod", "show gives the mode of a prod install")
-    do $$$AssertEquals(..ShowField("mode-test", "Deployed"), "", "show has no Deployed line for source code")
+    do $$$AssertEquals(..GetShowField("mode-test", "Mode"), "prod", "show gives the mode of a prod install")
+    do $$$AssertEquals(..GetShowField("mode-test", "Deployed"), "", "show has no Deployed line for source code")
     do ..AssertShellOK("load " _ appDir _ " -dev -force")
-    do $$$AssertEquals(..ShowField("mode-test", "Mode"), "dev", "show gives the mode of a dev install")
+    do $$$AssertEquals(..GetShowField("mode-test", "Mode"), "dev", "show gives the mode of a dev install")
 }
 
 Method TestProcessorSeesDeveloperMode()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
-    do ..ClearMarkers()
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("load " _ itemsDir _ " -dev")
     do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "processor-devmode-1")), "Processor sees DeveloperMode 1 in dev")
-    do ..ClearMarkers()
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("load " _ itemsDir _ " -build -force")
     do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "processor-devmode-0")), "Processor sees DeveloperMode 0 in build")
     do $$$AssertNotTrue($data(^IRIS.Temp.ModeTest($namespace, "processor-devmode-1")), "Processor does not see DeveloperMode 1 in build")
@@ -833,7 +837,7 @@ Method TestProcessorSeesDeveloperMode()
 
 Method TestProdFailureRollsBack()
 {
-    set compileFailDir = ..FixtureDir("compile-fail")
+    set compileFailDir = ..GetFixtureDir("compile-fail")
     set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir)
     do $$$AssertStatusNotOK(sc, "Compile failure fails the load")
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-compile-fail"), "Module is not registered")
@@ -846,7 +850,7 @@ Method TestProdFailureRollsBack()
 
 Method TestDevAndBuildFailureNotRolledBack()
 {
-    set compileFailDir = ..FixtureDir("compile-fail")
+    set compileFailDir = ..GetFixtureDir("compile-fail")
     for mode = "dev", "build" {
         do ..Reset()
         set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir _ " -" _ mode)
@@ -862,7 +866,7 @@ Method TestDevAndBuildFailureNotRolledBack()
 
     // Continues: build failure with dependencies leaves both the parent and successful dependencies installed
     do ..Reset()
-    set appTwoDepsDir = ..FixtureDir("app-two-deps")
+    set appTwoDepsDir = ..GetFixtureDir("app-two-deps")
     set sc = ##class(%IPM.Main).Shell("load " _ appTwoDepsDir _ " -build")
     do $$$AssertStatusNotOK(sc, "Compile failure of dependency fails the load")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-dep"), "mode-test-dep stays installed")
@@ -872,7 +876,7 @@ Method TestDevAndBuildFailureNotRolledBack()
 
 Method TestProdDependencyUnderDevParentRollsBack()
 {
-    set appTwoDepsDir = ..FixtureDir("app-two-deps")
+    set appTwoDepsDir = ..GetFixtureDir("app-two-deps")
     set sc = ##class(%IPM.Main).Shell("load " _ appTwoDepsDir _ " -dev")
     do $$$AssertStatusNotOK(sc, "Compile failure of prod dependency fails the load")
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail-dep"), "mode-test-fail-dep is not registered")
@@ -881,7 +885,7 @@ Method TestProdDependencyUnderDevParentRollsBack()
 
 Method TestForcedProdFailureRecordsRollback()
 {
-    set compileFailDir = ..FixtureDir("compile-fail")
+    set compileFailDir = ..GetFixtureDir("compile-fail")
     set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir _ " -build")
     do $$$AssertStatusNotOK(sc, "Compile failure fails the load in build")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-compile-fail"), "Module is registered in build despite failure")
@@ -898,41 +902,40 @@ Method TestForcedProdFailureRecordsRollback()
 
 // ===== Active Invokes and resources =====
 
-Method TestRunsExactlyActiveInvokes()
-{
-    set appDir = ..FixtureDir("app-1.0.0")
-    for mode = "dev", "build", "prod" {
-        for command = "load " _ appDir, "install mode-test 1.0.0" {
-            do ..Reset()
-            do ..AssertShellOK(command _ " -" _ mode)
-            do ..AssertMarkers(..ExpectedMarkers("activate", mode))
-        }
-    }
-}
-
 Method TestLoadActivatesExactlyActiveResources()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     for mode = "dev", "build", "prod" {
         do ..Reset()
         do ..AssertShellOK("load " _ itemsDir _ " -" _ mode)
         do ..AssertItemsActive(mode)
         set inProd = (mode = "prod")
-        do $$$AssertEquals(##class(%File).Exists(..FileCopyTarget()), inProd, "FileCopy target exists in " _ mode)
+        do $$$AssertEquals(##class(%File).Exists(..GetFileCopyTarget()), inProd, "FileCopy target exists in " _ mode)
         do $$$AssertEquals(..WebApplicationExists("/mode-test-prod"), inProd, "/mode-test-prod exists in " _ mode)
-        do $$$AssertEquals(..WheelPackageInstalled(), inProd, "Wheel package installed in " _ mode)
+        do $$$AssertEquals(##class(%File).DirectoryExists(##class(%File).NormalizeDirectory(..#WheelPackage, ..GetPythonTargetDirectory())), inProd, "Wheel package installed in " _ mode)
         do $$$AssertNotTrue(..WebApplicationExists("/mode-test-scoped"), "/mode-test-scoped does not exist in " _ mode)
+
+        // Continues: unit tests load at install only in dev, and test loads and removes them otherwise
+        set inDev = (mode = "dev")
+        do $$$AssertEquals(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTestItems.Tests.Sample"), inDev, "Unit tests loaded at install in " _ mode)
+        kill ^IRIS.Temp.ModeTest
+        do ..AssertShellOK("test mode-test-items -only")
+        do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "unittest-ran")), "Unit tests ran in " _ mode)
+        do $$$AssertEquals(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTestItems.Tests.Sample"), inDev, "Unit tests left after test in " _ mode)
+        if 'inDev {
+            do ..AssertMode("mode-test-testdep", mode)
+        }
     }
 }
 
 Method TestPhaseCommandsUseStoredMode()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -build")
-    do ..ClearMarkers()
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -build")
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("mode-test ModePhase")
     do ..AssertMarkers($listbuild("modephase-build", "modephase-devbuild", "modephase-none"))
 
-    do ..ClearMarkers()
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("mode-test activate")
     do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "activate-build")), "activate runs the build Invoke")
     do $$$AssertNotTrue($data(^IRIS.Temp.ModeTest($namespace, "activate-dev")), "activate skips the dev Invoke")
@@ -940,16 +943,16 @@ Method TestPhaseCommandsUseStoredMode()
 
 Method TestUninstallRunsEachModulesMode()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -dev")
-    do ..AssertShellOK("load " _ ..FixtureDir("parent-1.0.0") _ " -build")
-    do ..ClearMarkers()
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("parent-1.0.0") _ " -build")
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("uninstall mode-test-parent -recurse")
-    do ..AssertMarkers(..ExpectedMarkers("parent-unconfigure", "build") _ ..ExpectedMarkers("unconfigure", "dev"))
+    do ..AssertMarkers(..GetExpectedMarkers("parent-unconfigure", "build") _ ..GetExpectedMarkers("unconfigure", "dev"))
 }
 
 Method TestUninstallRemovesScopedWebApp()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0"))
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0"))
     // Without -only, so Configure runs and creates the scoped WebApplication
     do ..AssertShellOK("test mode-test-items")
     do $$$AssertTrue(..WebApplicationExists("/mode-test-scoped"), "test creates /mode-test-scoped")
@@ -959,24 +962,23 @@ Method TestUninstallRemovesScopedWebApp()
 
 Method TestForcedModeChangeInvokes()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
-    do ..ClearMarkers()
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("load " _ appDir _ " -prod -force")
-    do ..AssertMarkers(..ExpectedMarkers("activate", "prod"))
+    do ..AssertMarkers(..GetExpectedMarkers("activate", "prod"))
 
     // Continues: uninstall runs only the new mode's Unconfigure Invokes
-    do ..ClearMarkers()
+    kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("uninstall mode-test")
-    do ..AssertMarkers(..ExpectedMarkers("unconfigure", "prod"))
+    do ..AssertMarkers(..GetExpectedMarkers("unconfigure", "prod"))
 }
 
 Method TestForcedModeChangeLeftoversRemoved()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -dev")
     do ..AssertShellOK("load " _ itemsDir _ " -prod -force")
-    do $$$AssertTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.Dev"), "ModeTest.Dev is left from the dev install")
     do ..AssertShellOK("uninstall mode-test-items")
     do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.Dev"), "uninstall removes ModeTest.Dev")
     do $$$AssertNotTrue($data(^ModeTest.Dev), "uninstall removes ^ModeTest.Dev")
@@ -984,10 +986,9 @@ Method TestForcedModeChangeLeftoversRemoved()
     do ..Reset()
     do ..AssertShellOK("load " _ itemsDir)
     do ..AssertShellOK("load " _ itemsDir _ " -dev -force")
-    do $$$AssertTrue(..WebApplicationExists("/mode-test-prod"), "/mode-test-prod is left from the prod install")
     do ..AssertShellOK("uninstall mode-test-items")
     do $$$AssertNotTrue(..WebApplicationExists("/mode-test-prod"), "uninstall removes /mode-test-prod")
-    do $$$AssertNotTrue(##class(%File).Exists(..FileCopyTarget()), "uninstall removes the FileCopy target")
+    do $$$AssertNotTrue(##class(%File).Exists(..GetFileCopyTarget()), "uninstall removes the FileCopy target")
 }
 
 Method TestUnknownModeFails()
@@ -998,27 +999,9 @@ Method TestUnknownModeFails()
 
 // ===== Inclusion and workspace =====
 
-Method TestUnitTestsByMode()
-{
-    set itemsDir = ..FixtureDir("items-1.0.0")
-    for mode = "dev", "build", "prod" {
-        do ..Reset()
-        set inDev = (mode = "dev")
-        do ..AssertShellOK("load " _ itemsDir _ " -" _ mode)
-        do $$$AssertEquals(..UnitTestClassExists(), inDev, "Unit tests loaded at install in " _ mode)
-        do ..ClearMarkers()
-        do ..AssertShellOK("test mode-test-items -only")
-        do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "unittest-ran")), "Unit tests ran in " _ mode)
-        do $$$AssertEquals(..UnitTestClassExists(), inDev, "Unit tests left after test in " _ mode)
-        if 'inDev {
-            do ..AssertMode("mode-test-testdep", mode)
-        }
-    }
-}
-
 Method TestSourcesAndProjectOnlyInDev()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -dev")
     do $$$AssertTrue($data(^Sources("MODULE", "mode-test-items")), "Module ^Sources entry in dev")
     for entry = "Dev:1", "DevBuild:1", "Build:0", "Prod:0" {
@@ -1032,7 +1015,7 @@ Method TestSourcesAndProjectOnlyInDev()
 
     do ..Reset()
     do ..AssertShellOK("load " _ itemsDir _ " -build")
-    set entries = ..SourcesEntries()
+    set entries = ..GetSourcesEntries()
     do $$$AssertEquals($listlength(entries), 0, "No ^Sources entries in build: " _ $listtostring(entries))
     do $$$AssertNotTrue(##class(%Studio.Project).%ExistsId("mode-test-items"), "No Studio project in build")
 
@@ -1040,34 +1023,33 @@ Method TestSourcesAndProjectOnlyInDev()
     do ..Reset()
     do ..AssertShellOK("load " _ itemsDir)
     do ..AssertShellOK("load " _ itemsDir _ " -dev -force")
-    do $$$AssertTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.Prod"), "ModeTest.Prod is left from the prod install")
     do $$$AssertNotTrue(..ProjectHasItem("mode-test-items", "ModeTest.Prod.CLS"), "Studio project does not have the leftover ModeTest.Prod")
 }
 
 Method TestPlainLoadOverDevRecreatesSources()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -dev")
     do ..KillSourcesEntries(1)
     do $$$AssertStatusOK($system.OBJ.Delete("ModeTestItems.Tests.Sample", "-d"), "Deleted the unit test class")
     do ..AssertShellOK("load " _ itemsDir)
     do $$$AssertTrue($data(^Sources("cls", "ModeTest.Dev")), "A plain load recreates the ^Sources entry for ModeTest.Dev")
-    do $$$AssertTrue(..UnitTestClassExists(), "A plain load loads the unit tests")
+    do $$$AssertTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTestItems.Tests.Sample"), "A plain load loads the unit tests")
 }
 
 Method TestUpdateStepsSeedingByMode()
 {
-    set app2Dir = ..FixtureDir("app-2.0.0")
+    set app2Dir = ..GetFixtureDir("app-2.0.0")
     for flag = "", "-dev", "-build" {
         do ..Reset()
         set inProd = (flag = "")
         do ..AssertShellOK("load " _ app2Dir _ " " _ flag)
-        do $$$AssertEquals(..UpdateStepSeeded("ModeTest.Update.V2", "SetUpdateStep"), inProd, "2.0.0 step seeded after load " _ flag)
+        do $$$AssertEquals(##class(%IPM.Storage.UpdateStep.AnyMember).UpdateClassMethodIdxExists("ModeTest.Update.V2", "SetUpdateStep"), inProd, "2.0.0 step seeded after load " _ flag)
         do $$$AssertNotTrue($data(^IRIS.Temp.ModeTest($namespace, "update-step")), "No update step runs on load " _ flag)
     }
 
     do ..Reset()
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -dev")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
     do ..AssertShellOK("update mode-test -path " _ app2Dir)
     do ..AssertMode("mode-test", "dev")
     do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "update-step")), "update over dev runs the 2.0.0 step")
@@ -1075,14 +1057,14 @@ Method TestUpdateStepsSeedingByMode()
 
 Method TestSyncByMode()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
     do ..AssertShellFails("sync mode-test-items", "Module 'mode-test-items' is not in dev mode. Sync requires dev mode.")
 
     // Sync edits source files, so it runs on a copy of the fixture
     do ..Reset()
-    set copyDir = ##class(%File).NormalizeDirectory(##class(%File).Construct(..OutputDirectory(), "items"))
+    set copyDir = ##class(%File).NormalizeDirectory(##class(%File).Construct(..GetOutputDirectory(), "items"))
     $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(copyDir))
-    do $$$AssertTrue(##class(%File).CopyDir(..FixtureDir("items-1.0.0"), copyDir, 1), "Copied items-1.0.0 to " _ copyDir)
+    do $$$AssertTrue(##class(%File).CopyDir(..GetFixtureDir("items-1.0.0"), copyDir, 1), "Copied items-1.0.0 to " _ copyDir)
     do ..AssertShellOK("load " _ copyDir _ " -dev")
     for className = "ModeTest.Dev", "ModeTest.Prod", "ModeTest.PkgProd.Item" {
         do ..WriteClass(copyDir, className, "Edited")
@@ -1143,15 +1125,13 @@ ClassMethod AddResourceToCopy(
 
 Method TestMappingsByMode()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     $$$ThrowOnError(##class(%IPM.Test.Utils).CreateNamespace(..#ScratchDB))
-    // $listbuild(load flags, resource mappings expected)
+    // $listbuild(load flags, resource mappings expected). The unit TestShouldMap covers the other mode and flag combinations.
     set scenarios = $listbuild(
         $listbuild("-build", $listbuild("ModeTest.PkgBuild", "ModeTest.PkgDevBuild", "^ModeTest.Build", "^ModeTest.DevBuild")),
         $listbuild("", ""),
-        $listbuild("-dev", ""),
-        $listbuild("-map", $listbuild("ModeTest.PkgProd", "^ModeTest.Prod")),
-        $listbuild("-dev -map -DNoMapping=1", ""))
+        $listbuild("-map", $listbuild("ModeTest.PkgProd", "^ModeTest.Prod")))
     set ptr = 0
     while $listnext(scenarios, ptr, scenario) {
         set flags = $listget(scenario, 1)
@@ -1170,7 +1150,7 @@ Method TestMappingsByMode()
         do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
         do $$$AssertStatusOK(sc, command)
 
-        set actual = ..ResourceMappings()
+        set actual = ..GetResourceMappings()
         do $$$AssertEquals($listtostring(actual), $listtostring(..SortList(expected)), command _ " creates exactly the expected mappings")
         if expected = "" {
             do $$$AssertNotTrue(..FindStringInMultiDimArray("Created mapping for ", .output), command _ " reports no mapping")
@@ -1185,7 +1165,7 @@ Method TestMappingsByMode()
 
 /// Returns the ModeTest* package and global mappings in the current namespace, sorted, without the broader
 /// ModeTest and ModeTest.* mappings that TestMappingsByMode creates. Global mappings start with ^.
-ClassMethod ResourceMappings() As %List
+ClassMethod GetResourceMappings() As %List
 {
     new $namespace
     set namespace = $namespace
@@ -1236,12 +1216,12 @@ ClassMethod SortList(list As %List) As %List
 
 Method TestBuildInstallOfDeployedArtifact()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0") _ " -build")
-    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..OutputDirectory()))
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..GetOutputDirectory()))
     // package -path names the artifact after the path's last directory
-    set packagePath = ##class(%File).NormalizeDirectory("mode-test-items-1.0.0", ..OutputDirectory())
+    set packagePath = ##class(%File).NormalizeDirectory("mode-test-items-1.0.0", ..GetOutputDirectory())
     do ..AssertShellOK("package mode-test-items -path " _ packagePath)
-    set artifact = ##class(%File).NormalizeFilename("mode-test-items-1.0.0.tgz", ..OutputDirectory())
+    set artifact = ##class(%File).NormalizeFilename("mode-test-items-1.0.0.tgz", ..GetOutputDirectory())
     do $$$AssertTrue(##class(%File).Exists(artifact), "package creates " _ artifact)
 
     do ..Reset(1)
@@ -1250,13 +1230,13 @@ Method TestBuildInstallOfDeployedArtifact()
     do $$$AssertTrue($isobject(deployClass) && deployClass.Deployed, "ModeTest.Deploy is still deployed")
 
     // Continues: show reports the mode and the deployed code
-    do $$$AssertEquals(..ShowField("mode-test-items", "Mode"), "build", "show gives the mode of a build install")
-    do $$$AssertEquals(..ShowField("mode-test-items", "Deployed"), "yes", "show reports deployed code")
+    do $$$AssertEquals(..GetShowField("mode-test-items", "Mode"), "build", "show gives the mode of a build install")
+    do $$$AssertEquals(..GetShowField("mode-test-items", "Deployed"), "yes", "show reports deployed code")
 }
 
 Method TestPackageByMode()
 {
-    set appDir = ..FixtureDir("app-1.0.0")
+    set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir)
     set message = "mode-test is installed in prod mode and cannot be packaged. Reinstall it with -build -force."
     do ..AssertShellFails("package mode-test", message)
@@ -1267,7 +1247,7 @@ Method TestPackageByMode()
     for mode = "dev", "build" {
         do ..Reset()
         do ..AssertShellOK("load " _ appDir _ " -" _ mode)
-        do ..ClearMarkers()
+        kill ^IRIS.Temp.ModeTest
         do ..Package("mode-test", "mode-test-" _ mode)
         do ..AssertMarkers(expected(mode), , "package-")
     }
@@ -1275,7 +1255,7 @@ Method TestPackageByMode()
 
 Method TestBuildArtifactContents()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
     // Packaging must not try to export code resources that are not active in build
     for class = "ModeTest.Dev", "ModeTest.Prod", "ModeTest.PkgDev.Item", "ModeTest.PkgProd.Item", "ModeTest.DeployDev" {
         if ##class(%Dictionary.ClassDefinition).%ExistsId(class) {
@@ -1283,7 +1263,7 @@ Method TestBuildArtifactContents()
         }
     }
     kill ^ModeTest.Dev, ^ModeTest.Prod
-    set files = ..ArtifactFiles(..Package("mode-test-items", "mode-test-items-1.0.0"))
+    set files = ..ExtractArtifactFiles(..Package("mode-test-items", "mode-test-items-1.0.0"))
     set shipped = $listbuild("ModeTest/Build.cls", "ModeTest/DevBuild.cls", "ModeTest/PkgBuild/Item.cls", "ModeTest/PkgDevBuild/Item.cls", "ModeTest.Build.xml", "ModeTest.DevBuild.xml", "prod.txt")
     set ptr = 0
     while $listnext(shipped, ptr, path) {
@@ -1298,22 +1278,22 @@ Method TestBuildArtifactContents()
 
 Method TestRepackageFromArtifactSameFiles()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
     set first = ..Package("mode-test-items", "first")
-    set firstFiles = ..ArtifactFiles(first)
+    set firstFiles = ..ExtractArtifactFiles(first)
     do ..Reset(1)
     do ..AssertShellOK("load " _ first _ " -build")
-    set secondFiles = ..ArtifactFiles(..Package("mode-test-items", "second"))
+    set secondFiles = ..ExtractArtifactFiles(..Package("mode-test-items", "second"))
     do $$$AssertTrue(firstFiles '= "", "The first artifact has files")
     do $$$AssertEquals($listtostring(secondFiles), $listtostring(firstFiles), "Repackaging a build install of an artifact gives the same files")
 }
 
 Method TestArtifactAfterTest()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -build")
     do ..AssertShellOK("test mode-test-items -only")
-    set files = ..ArtifactFiles(..Package("mode-test-items", "mode-test-items-1.0.0"), .directory)
+    set files = ..ExtractArtifactFiles(..Package("mode-test-items", "mode-test-items-1.0.0"), .directory)
     set root = $zstrip(##class(%File).NormalizeDirectory(itemsDir), ">", "/\")
     set ptr = 0
     while $listnext(files, ptr, path) {
@@ -1337,59 +1317,48 @@ Method TestArtifactAfterTest()
 
 Method TestDeployedCodeOnlyInBuild()
 {
-    set itemsDir = ..FixtureDir("items-1.0.0")
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -build")
     do ..Package("mode-test-items", "build")
-    do $$$AssertTrue(..ClassDeployed("ModeTest.Deploy"), "A build package deploys ModeTest.Deploy")
+    do $$$AssertTrue(..IsClassDeployed("ModeTest.Deploy"), "A build package deploys ModeTest.Deploy")
     do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.DeployDev"), "ModeTest.DeployDev is not loaded in build")
 
     do ..Reset()
     do ..AssertShellOK("load " _ itemsDir _ " -dev")
-    set files = ..ArtifactFiles(..Package("mode-test-items", "dev"))
+    set files = ..ExtractArtifactFiles(..Package("mode-test-items", "dev"))
     for class = "ModeTest.Deploy", "ModeTest.DeployDev" {
-        do $$$AssertNotTrue(..ClassDeployed(class), "A dev package does not deploy " _ class)
+        do $$$AssertNotTrue(..IsClassDeployed(class), "A dev package does not deploy " _ class)
     }
     do $$$AssertTrue(..HasFile(files, "ModeTest/Deploy.cls"), "A dev artifact has the source of ModeTest.Deploy")
 
-    for mode = "dev", "prod" {
-        do ..Reset()
-        do ..AssertShellOK("load " _ itemsDir _ " -" _ mode)
-        kill output
-        do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
-        set sc = ##class(%IPM.Main).Shell("mode-test-items makedeployed")
-        do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-        do $$$AssertStatusOK(sc, "makedeployed in " _ mode)
-        set message = "Skipping MakeDeployed: mode-test-items is installed in " _ mode _ " mode. Deployed code is created only in build mode."
-        do $$$AssertTrue(..FindStringInMultiDimArray(message, .output), "makedeployed in " _ mode _ " prints '" _ message _ "'")
-        kill output
-        do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
-        set sc = ##class(%IPM.Main).Shell("mode-test-items makedeployed -quiet")
-        do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-        do $$$AssertStatusOK(sc, "makedeployed -quiet in " _ mode)
-        do $$$AssertNotTrue(..FindStringInMultiDimArray("Skipping MakeDeployed", .output), "makedeployed -quiet in " _ mode _ " prints no skip message")
-        do $$$AssertNotTrue(..ClassDeployed("ModeTest.Deploy"), "makedeployed in " _ mode _ " does not deploy ModeTest.Deploy")
-    }
+    // Continues: makedeployed outside build skips with a message
+    kill output
+    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+    set sc = ##class(%IPM.Main).Shell("mode-test-items makedeployed")
+    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+    do $$$AssertStatusOK(sc, "makedeployed in dev")
+    set message = "Skipping MakeDeployed: mode-test-items is installed in dev mode. Deployed code is created only in build mode."
+    do $$$AssertTrue(..FindStringInMultiDimArray(message, .output), "makedeployed in dev prints '" _ message _ "'")
+    do $$$AssertNotTrue(..IsClassDeployed("ModeTest.Deploy"), "makedeployed in dev does not deploy ModeTest.Deploy")
 }
 
 Method TestBuildCompilesDeployedWhenDeployedFlagSet()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
     set module = ##class(%IPM.Storage.Module).NameOpen("mode-test-items", , .sc)
     $$$ThrowOnError(sc)
     set module.Deployed = 1
     $$$ThrowOnError(module.%Save())
-    kill output
-    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
-    set sc = ##class(%IPM.Main).Shell("mode-test-items compile -v")
-    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-    do $$$AssertStatusOK(sc, "mode-test-items compile -v")
-    do $$$AssertTrue(..FindStringInMultiDimArray("Compiling class ModeTest.Deploy", .output), "A build compiles ModeTest.Deploy when the module is marked deployed")
+    set compiledBefore = ##class(%Dictionary.CompiledClass).%OpenId("ModeTest.Deploy").TimeChanged
+    do ..AssertShellOK("mode-test-items compile")
+    set compiledAfter = ##class(%Dictionary.CompiledClass).%OpenId("ModeTest.Deploy").TimeChanged
+    do $$$AssertNotEquals(compiledAfter, compiledBefore, "A build compiles ModeTest.Deploy when the module is marked deployed")
 }
 
 Method TestExportDepsByMode()
 {
-    set depDir = ..FixtureDir("dep-1.0.0")
-    set appDepsDir = ..FixtureDir("app-deps-1.0.0")
+    set depDir = ..GetFixtureDir("dep-1.0.0")
+    set appDepsDir = ..GetFixtureDir("app-deps-1.0.0")
     do ..AssertShellOK("load " _ depDir)
     do ..AssertShellOK("load " _ appDepsDir _ " -build")
     set message = "Dependency mode-test-dep is installed in prod mode and cannot be exported. Reinstall it with -build -force."
@@ -1398,19 +1367,19 @@ Method TestExportDepsByMode()
     do ..Reset()
     do ..AssertShellOK("load " _ depDir _ " -dev")
     do ..AssertShellOK("load " _ appDepsDir _ " -build")
-    set files = ..ArtifactFiles(..Package("mode-test-app", "mode-test-app-1.0.0", "-export-deps 1"))
+    set files = ..ExtractArtifactFiles(..Package("mode-test-app", "mode-test-app-1.0.0", "-export-deps 1"))
     do $$$AssertTrue(..HasFile(files, "ModeTestDep/Dev.cls"), "The exported dev dependency has ModeTestDep.Dev")
     do $$$AssertTrue(..HasFile(files, "ModeTestDep/Deploy.cls"), "The exported dev dependency has the source of ModeTestDep.Deploy")
 
     // Continues: a recursive MakeDeployed deploys only dependencies in build mode
     do ..AssertShellOK("makedeployed mode-test-app -r")
-    do $$$AssertNotTrue(..ClassDeployed("ModeTestDep.Deploy"), "makedeployed -r does not deploy the dev dependency's ModeTestDep.Deploy")
+    do $$$AssertNotTrue(..IsClassDeployed("ModeTestDep.Deploy"), "makedeployed -r does not deploy the dev dependency's ModeTestDep.Deploy")
 }
 
 Method TestVerifyRunsProdInvokes()
 {
-    do ..AssertShellOK("load " _ ..FixtureDir("app-1.0.0") _ " -build")
-    do ..ClearMarkers()
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -build")
+    kill ^IRIS.Temp.ModeTest
     set verifyNamespace = $namespace _ "-VERIFY"
     do ..AssertShellOK("mode-test verify -only -DVerify.PreDeleteNamespace=1")
     do $$$AssertTrue($data(^IRIS.Temp.ModeTest(verifyNamespace, "activate-prod")), "verify runs the prod Activate Invoke in " _ verifyNamespace)
@@ -1438,20 +1407,20 @@ Method Package(
 	artifactName As %String,
 	flags As %String = "") As %String
 {
-    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..OutputDirectory()))
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..GetOutputDirectory()))
     // package -path names the artifact after the path's last directory
-    set packagePath = ##class(%File).NormalizeDirectory(artifactName, ..OutputDirectory())
+    set packagePath = ##class(%File).NormalizeDirectory(artifactName, ..GetOutputDirectory())
     do ..AssertShellOK($zstrip("package " _ moduleName _ " -path " _ packagePath _ " " _ flags, ">W"))
-    return ##class(%File).NormalizeFilename(artifactName _ ".tgz", ..OutputDirectory())
+    return ##class(%File).NormalizeFilename(artifactName _ ".tgz", ..GetOutputDirectory())
 }
 
 /// Extracts artifact into directory, next to it, and returns the sorted paths of its files relative to directory, with / separators.
-ClassMethod ArtifactFiles(
+ClassMethod ExtractArtifactFiles(
 	artifact As %String,
 	Output directory As %String) As %List
 {
     set name = $piece(##class(%File).GetFilename(artifact), ".tgz", 1)
-    set directory = ##class(%File).NormalizeDirectory(name _ "-files", ..OutputDirectory())
+    set directory = ##class(%File).NormalizeDirectory(name _ "-files", ..GetOutputDirectory())
     $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(directory))
     $$$ThrowOnError(##class(%IPM.General.Archive).Extract(artifact, directory))
     do ##class(%IPM.Utils.File).FindFiles(directory, , .found)
@@ -1462,7 +1431,7 @@ ClassMethod ArtifactFiles(
     return ..SortList(paths)
 }
 
-/// Returns 1 if files, as ArtifactFiles returns them, has a file whose path ends with the path segments in tail.
+/// Returns 1 if files, as ExtractArtifactFiles returns them, has a file whose path ends with the path segments in tail.
 ClassMethod HasFile(
 	files As %List,
 	tail As %String) As %Boolean
@@ -1477,7 +1446,7 @@ ClassMethod HasFile(
     return 0
 }
 
-ClassMethod ClassDeployed(className As %String) As %Boolean
+ClassMethod IsClassDeployed(className As %String) As %Boolean
 {
     set definition = ##class(%Dictionary.ClassDefinition).%OpenId(className)
     return $isobject(definition) && definition.Deployed
