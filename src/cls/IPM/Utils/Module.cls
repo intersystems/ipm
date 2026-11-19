@@ -119,7 +119,6 @@ ClassMethod LoadModuleReference(
         set request("Repository") = pServerName
         set request("Snapshot") = tModRef.Version.IsSnapshot()
         set request("Upgrade") = ##class(%IPM.General.Mode).IsUpgrade(installed, tModRef.VersionString, request("InPlace"))
-        set request("Command") = $get(pParams("CommandName"), $get(pParams("cmd"), "install")) _ " " _ pModuleName
         set mode = ##class(%IPM.General.Mode).Choose(installed, .request)
 
         // Ensure requested versions match those required by other modules in the namespace, excluding versions currently being installed
@@ -1230,7 +1229,6 @@ ClassMethod LoadNewModule(
             set request("FromRepository") = 0
             set request("Force") = +$get(params("Force"))
             set request("Mode") = $get(params("Mode"))
-            set request("Command") = $get(params("CommandText"), "load " _ pDirectory)
             set mode = ##class(%IPM.General.Mode).Choose(moduleCurrent, .request)
         }
 

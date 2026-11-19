@@ -70,8 +70,8 @@ ClassMethod Run(
         }
 
         // Step 3: Build reverse index (relPath -> owning resource + processor).
-        kill reverseIndex, unsupportedResources
-        do ..SyncBuildReverseIndex(module, orderedResourceList, .reverseIndex, .unsupportedResources, .allFiles)
+        kill reverseIndex, unsupportedResources, inactiveResources
+        do ..SyncBuildReverseIndex(module, orderedResourceList, .reverseIndex, .unsupportedResources, .inactiveResources, .allFiles)
 
         if verbose {
             // Top-level keys of reverseIndex are the tracked relPaths (subnodes are children).
@@ -102,7 +102,7 @@ ClassMethod Run(
                 do ..SyncCommitModuleXml(module, moduleXmlPath, moduleXmlRelPath)
             }
             // preloadResources is deliberately undefined: nothing was routed, so nothing to warn about.
-            do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .preloadResources)
+            do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .inactiveResources, .preloadResources)
             quit
         }
 
@@ -196,7 +196,7 @@ ClassMethod Run(
             write !, "  ", ##class(%IPM.General.Sync.Output).CountNodes(.testPaths), " test file(s) synced without running tests; they will run on the next sync with -test."
         }
 
-        do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .preloadResources)
+        do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .inactiveResources, .preloadResources)
 
         // File sync is committed and reported. Mark success before running tests so a fatal
         // test failure below is reported as a test failure, not a sync error, in the summary.
@@ -254,9 +254,11 @@ ClassMethod SyncCheckModuleXml(
 /// Used by SyncRoutePathSet to map changed files back to their owning resource processors.
 /// Skips resources whose processor does not support sync — those are collected in
 /// unsupportedResources(resourceName)="" for informational display.
-ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResourceList As %ListOfObjects, ByRef reverseIndex, Output unsupportedResources, ByRef allFiles) [ Private ]
+/// Resources not active in the module's mode are skipped too. Those whose processor supports
+/// sync are collected in inactiveResources(resourceName)="", since their edits are not synced.
+ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResourceList As %ListOfObjects, ByRef reverseIndex, Output unsupportedResources, Output inactiveResources, ByRef allFiles) [ Private ]
 {
-    kill unsupportedResources
+    kill unsupportedResources, inactiveResources
     // docToResource maps server document names (e.g. "SyncTest.SuperClass.CLS") to the
     // resource that owns them. This lets us map relPath → owner in O(1) below.
     kill docToResource
@@ -271,6 +273,9 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
         // Record an inactive resource's files so they stay out of the index
         // even where another resource's directory scan reaches them.
         if 'resource.IsInMode() {
+            if resource.Processor.SupportsSync() {
+                set inactiveResources(resource.Name) = ""
+            }
             kill childArr
             // A resource whose contents can't be resolved has no known files to keep out
             if $$$ISERR(resource.ResolveChildren(.childArr)) {

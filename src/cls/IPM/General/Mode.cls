@@ -14,7 +14,6 @@ Class %IPM.General.Mode
 ///   request("ReadOnly")       1 when that repository is read-only
 ///   request("Snapshot")       1 when the version being installed is a snapshot
 ///   request("Upgrade")        1 when an installed dependency is being replaced, as IsUpgrade() decides
-///   request("Command")        the command for error messages, such as "load /path/to/mymod" or "install mymod"
 ///   request("Repository")     the repository name for the read-only message
 ///   request("PermitDowngrade") 1 when downgrades are permitted
 ClassMethod Choose(
@@ -36,7 +35,6 @@ ClassMethod Choose(
     set readOnly = $get(request("ReadOnly"))
     set snapshot = $get(request("Snapshot"))
     set upgrade = $get(request("Upgrade"))
-    set command = $get(request("Command"))
     set permitDowngrade = $get(request("PermitDowngrade"))
     set repository = $get(request("Repository"))
 
@@ -55,7 +53,7 @@ ClassMethod Choose(
     if isTopLevel && (storedMode = "dev") && fromRepository && 'force && 'permitDowngrade && (moduleName '= $$$IPMModuleName) {
         // Exemption: requested dev from a repository that loads in place
         if '(requestedMode = "dev" && inPlace) {
-            set msg = moduleName _ " is installed in dev mode and cannot be replaced from a repository without -force. Use `" _ command _ " -prod -force` to replace it."
+            set msg = moduleName _ " is installed in dev mode and cannot be replaced from a repository without -force. -force keeps what dev mode installed, so uninstall " _ moduleName _ " first for a clean replacement."
             $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
         }
     }
@@ -69,7 +67,7 @@ ClassMethod Choose(
 
     // Step 4: Mode-change check
     if (requestedMode '= "") && (storedMode '= "") && (storedMode '= requestedMode) && 'force {
-        set msg = moduleName _ " is installed in " _ storedMode _ " mode and cannot change to " _ requestedMode _ " mode without -force. Use `" _ command _ " -" _ requestedMode _ " -force` or `uninstall " _ moduleName _ "`."
+        set msg = moduleName _ " is installed in " _ storedMode _ " mode and cannot change to " _ requestedMode _ " mode without -force. -force keeps what " _ storedMode _ " mode installed, so uninstall " _ moduleName _ " first for a clean switch."
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 

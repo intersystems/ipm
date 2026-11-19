@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Export generator="IRIS" version="26">
-  <Document name="mode-test-compile-fail.ZPM">
+  <Document name="mode-test-fail.ZPM">
     <Module>
-      <Name>mode-test-compile-fail</Name>
+      <Name>mode-test-fail</Name>
       <Version>1.0.0</Version>
       <Packaging>module</Packaging>
       <SourcesRoot>src</SourcesRoot>

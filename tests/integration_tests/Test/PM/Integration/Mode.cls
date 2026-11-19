@@ -545,20 +545,11 @@ Method TestModeChangeNeedsForce()
 {
     set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
-    set message = "mode-test is installed in dev mode and cannot change to prod mode without -force. Use `load " _ appDir _ " -prod -force` or `uninstall mode-test`."
+    set message = "mode-test is installed in dev mode and cannot change to prod mode without -force."
     do ..AssertShellFails("load " _ appDir _ " -prod", message)
     do ..AssertMode("mode-test", "dev")
     do ..AssertShellOK("load " _ appDir _ " -prod -force")
     do ..AssertMode("mode-test", "prod")
-}
-
-Method TestModeChangeHintRepeatsCommand()
-{
-    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
-    set artifact = ..Package("mode-test", "mode-test-dev")
-    do ..AssertShellFails("load " _ artifact _ " -build", "Use `load " _ artifact _ " -build -force`")
-    set app2Dir = ..GetFixtureDir("app-2.0.0")
-    do ..AssertShellFails("update mode-test -path " _ app2Dir _ " -build", "Use `update mode-test -path " _ app2Dir _ " -build -force`")
 }
 
 Method TestPlainReloadKeepsMode()
@@ -586,9 +577,9 @@ Method TestUninstallThenLoadIsProd()
 Method TestRepoInstallOverDevFails()
 {
     do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev")
-    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `%1 mode-test -prod -force` to replace it."
-    do ..AssertShellFails("install mode-test 1.0.0", $$$FormatText(guard, "install"))
-    do ..AssertShellFails("update mode-test", $$$FormatText(guard, "update"))
+    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force."
+    do ..AssertShellFails("install mode-test 1.0.0", guard)
+    do ..AssertShellFails("update mode-test", guard)
     do ..AssertMode("mode-test", "dev")
 
     // Continues: -prod -force replaces it
@@ -625,7 +616,7 @@ Method TestRepoInstallOverDevWithDev()
     do ..AssertShellOK("uninstall mode-test")
     do ..AssertShellOK("repo -delete -name " _ ..#FsRepo)
     do ..AssertShellOK("load " _ appDir _ " -dev")
-    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `install mode-test -prod -force` to replace it."
+    set guard = "mode-test is installed in dev mode and cannot be replaced from a repository without -force."
     do ..AssertShellFails("install mode-test 1.0.0 -dev", guard)
     do ..AssertMode("mode-test", "dev")
 }
@@ -840,7 +831,7 @@ Method TestProdFailureRollsBack()
     set compileFailDir = ..GetFixtureDir("compile-fail")
     set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir)
     do $$$AssertStatusNotOK(sc, "Compile failure fails the load")
-    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-compile-fail"), "Module is not registered")
+    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail"), "Module is not registered")
 
     set rs = ##class(%IPM.General.History).GetHistory(,,1)
     do $$$AssertTrue(rs.%Next(.sc), "History entry found")
@@ -855,8 +846,8 @@ Method TestDevAndBuildFailureNotRolledBack()
         do ..Reset()
         set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir _ " -" _ mode)
         do $$$AssertStatusNotOK(sc, "Compile failure fails the load in " _ mode)
-        do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-compile-fail"), "Module is registered in " _ mode)
-        do ..AssertMode("mode-test-compile-fail", mode)
+        do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail"), "Module is registered in " _ mode)
+        do ..AssertMode("mode-test-fail", mode)
 
         set rs = ##class(%IPM.General.History).GetHistory(,,1)
         do $$$AssertTrue(rs.%Next(.sc), "History entry found for " _ mode)
@@ -871,7 +862,7 @@ Method TestDevAndBuildFailureNotRolledBack()
     do $$$AssertStatusNotOK(sc, "Compile failure of dependency fails the load")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-dep"), "mode-test-dep stays installed")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-two"), "mode-test-two is registered despite failure")
-    do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail-dep"), "mode-test-fail-dep is registered despite compile failure")
+    do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail"), "mode-test-fail is registered despite compile failure")
 }
 
 Method TestProdDependencyUnderDevParentRollsBack()
@@ -879,7 +870,7 @@ Method TestProdDependencyUnderDevParentRollsBack()
     set appTwoDepsDir = ..GetFixtureDir("app-two-deps")
     set sc = ##class(%IPM.Main).Shell("load " _ appTwoDepsDir _ " -dev")
     do $$$AssertStatusNotOK(sc, "Compile failure of prod dependency fails the load")
-    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail-dep"), "mode-test-fail-dep is not registered")
+    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail"), "mode-test-fail is not registered")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-dep"), "mode-test-dep is registered")
 }
 
@@ -888,11 +879,11 @@ Method TestForcedProdFailureRecordsRollback()
     set compileFailDir = ..GetFixtureDir("compile-fail")
     set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir _ " -build")
     do $$$AssertStatusNotOK(sc, "Compile failure fails the load in build")
-    do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-compile-fail"), "Module is registered in build despite failure")
+    do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("mode-test-fail"), "Module is registered in build despite failure")
 
     set sc = ##class(%IPM.Main).Shell("load " _ compileFailDir _ " -prod -force")
     do $$$AssertStatusNotOK(sc, "Compile failure fails the load in prod with -force")
-    do ..AssertMode("mode-test-compile-fail", "build")
+    do ..AssertMode("mode-test-fail", "build")
 
     set rs = ##class(%IPM.General.History).GetHistory(,,1)
     do $$$AssertTrue(rs.%Next(.sc), "History entry found")
@@ -1072,11 +1063,39 @@ Method TestSyncByMode()
     // A new active class inside the inactive package ModeTest.PkgProd. Being new, it has no sync baseline.
     do ..WriteClass(copyDir, "ModeTest.PkgProd.Active")
     do ..AddResourceToCopy(copyDir, "ModeTest.PkgProd.Active.CLS")
-    do ..AssertShellOK("sync mode-test-items")
+    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+    set sc = ##class(%IPM.Main).Shell("sync mode-test-items")
+    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+    do $$$AssertStatusOK(sc, "sync mode-test-items")
     do $$$AssertTrue(##class(%Dictionary.MethodDefinition).%ExistsId("ModeTest.Dev||Edited"), "sync loads the edit to ModeTest.Dev")
     do $$$AssertTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.PkgProd.Active"), "sync loads the new active class inside ModeTest.PkgProd")
     do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.Prod"), "sync does not load ModeTest.Prod in dev")
     do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.PkgProd.Item"), "sync does not load ModeTest.PkgProd in dev")
+    do $$$AssertTrue(..OutputContains(.output, "not active in dev mode, so their files are not synced: ModeTest.Build.CLS, ModeTest.PkgBuild.PKG, ModeTest.PkgProd.PKG, ... (1 more)"), "sync names the inactive resources")
+
+    kill output
+    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+    set sc = ##class(%IPM.Main).Shell("sync mode-test-items")
+    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+    do $$$AssertStatusOK(sc, "sync mode-test-items again")
+    do $$$AssertTrue(..OutputContains(.output, "Nothing to sync"), "The second sync has nothing to sync")
+    do $$$AssertTrue(..OutputContains(.output, "not active in dev mode, so their files are not synced"), "sync names the inactive resources when there is nothing to sync")
+}
+
+/// Returns 1 if a line of the captured output contains text.
+ClassMethod OutputContains(
+	ByRef output,
+	text As %String) As %Boolean
+{
+    set index = ""
+    for {
+        set index = $order(output(index), 1, line)
+        quit:index=""
+        if line [ text {
+            return 1
+        }
+    }
+    return 0
 }
 
 /// Writes the source file of className in the items fixture at root, with a method named methodName if one is given.
@@ -1238,7 +1257,7 @@ Method TestPackageByMode()
 {
     set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir)
-    set message = "mode-test is installed in prod mode and cannot be packaged. Reinstall it with -build -force."
+    set message = "mode-test is installed in prod mode and cannot be packaged."
     do ..AssertShellFails("package mode-test", message)
     do ..AssertShellFails("publish mode-test", message)
 
@@ -1361,7 +1380,7 @@ Method TestExportDepsByMode()
     set appDepsDir = ..GetFixtureDir("app-deps-1.0.0")
     do ..AssertShellOK("load " _ depDir)
     do ..AssertShellOK("load " _ appDepsDir _ " -build")
-    set message = "Dependency mode-test-dep is installed in prod mode and cannot be exported. Reinstall it with -build -force."
+    set message = "Dependency mode-test-dep is installed in prod mode and cannot be exported."
     do ..AssertShellFails("package mode-test-app -export-deps 1", message)
 
     do ..Reset()

@@ -88,8 +88,8 @@ Method TestChooseTopLevel()
 
     // installed dev, Mode="build"
     set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build"), $listbuild("Command", "load /x")))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot change to build mode without -force. Use `load /x -build -force` or `uninstall mode-test`.")
+    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build")))
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot change to build mode without -force.")
 
     // the same with Force=1
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build"), $listbuild("Force", 1)))
@@ -112,12 +112,12 @@ Method TestChooseGuard()
     set installed = {"Name":"mode-test","Mode":"dev"}
 
     // no request
-    do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 1), $listbuild("Command", "install mode-test")))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `install mode-test -prod -force` to replace it.")
+    do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 1)))
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force.")
 
     // Mode="prod"
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("FromRepository", 1), $listbuild("Command", "install mode-test")))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `install mode-test -prod -force` to replace it.")
+    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("FromRepository", 1)))
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force.")
 
     // Mode="prod", Force=1
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("Force", 1), $listbuild("FromRepository", 1)))
@@ -128,8 +128,8 @@ Method TestChooseGuard()
     do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
 
     // Mode="dev", InPlace=0
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("InPlace", 0), $listbuild("FromRepository", 1), $listbuild("Command", "install mode-test")))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force. Use `install mode-test -prod -force` to replace it.")
+    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("InPlace", 0), $listbuild("FromRepository", 1)))
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force.")
 
     // PermitDowngrade=1
     do ..BuildRequest(.request, $listbuild($listbuild("PermitDowngrade", 1), $listbuild("FromRepository", 1)))

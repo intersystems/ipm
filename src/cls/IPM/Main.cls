@@ -182,9 +182,9 @@ This command is an alias for `module-action module-name publish`
 <modifier name="path" aliases="p" value="true" description="Location of local tarball containing the updated version of the module. Overrides 'version' parameter if present." />
 <modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
 <modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
-<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
-<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
-<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode, or replacing a dev-mode module from a repository." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not already installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database. Build mode always creates them." />
+<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode or replacing a module installed in dev mode." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon update, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 </command>
@@ -308,14 +308,14 @@ load C:\module\root\path -env C:\path\to\env1.json;C:\path\to\env2.json
 <modifier name="branch" aliases="b" dataAlias="Branch" value="true" description="The name of the branch in the repository" />
 <modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
 <modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
-<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
-<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not already installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database. Build mode always creates them." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;." />
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
-<modifier name="force" aliases="f" value="false" description="Allows the user to 1) load a newer version of an existing module without running update steps and 2) change an installed module's mode, or replace a dev-mode module from a repository." />
+<modifier name="force" aliases="f" value="false" description="Allows the user to 1) load a newer version of an existing module without running update steps and 2) change an installed module's mode or upgrade a dependency installed in dev mode." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon load, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
@@ -438,15 +438,15 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="prompt" aliases="p" description="Prompts user which version to install, if more then one found." />
 <modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
 <modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
-<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
-<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not already installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database. Build mode always creates them." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="keywords" aliases="k" value="true" description="Searches for modules matching some set of keywords." />
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
-<modifier name="force" aliases="f" value="false" description="Allows the user to 1) install a newer version of an existing module without running update steps and 2) change an installed module's mode, or replace a dev-mode module from a repository." />
+<modifier name="force" aliases="f" value="false" description="Allows the user to 1) install a newer version of an existing module without running update steps and 2) change an installed module's mode or replace a module installed in dev mode." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon install, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
@@ -479,9 +479,9 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <!-- Modifiers -->
 <modifier name="dev" description="Installs the module in dev mode, for developing it from this working copy." />
 <modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
-<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not installed." />
-<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database in dev and prod mode. Build mode always creates them." />
-<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode, or replacing a dev-mode module from a repository." />
+<modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not already installed." />
+<modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database. Build mode always creates them." />
+<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode or replacing a module installed in dev mode." />
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format. See wiki for details." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
@@ -2475,8 +2475,6 @@ ClassMethod LoadInternal(
         set tParams("Load") = 1
     }
     set tParams("Force") = tForce
-    // Mode errors repeat the command as typed, not the directory an archive or URL is extracted to
-    set tParams("CommandText") = $select($get(tParams("Update")): "update " _ $get(tParams("ModuleName")) _ " -path ", 1: "load ") _ tDirectoryName
     do ##class(%Net.URLParser).Decompose(tDirectoryName, .tComponents)
     if $get(tComponents("scheme")) [ "http" {
         set tDirectoryName=..LoadFromRepo(tDirectoryName,.tParams)
@@ -2645,8 +2643,6 @@ ClassMethod Install(
                     set tParams("cmd") = "install"
                     set tParams("Install") = 1
                 }
-                // The command named in mode errors. Reinstall runs as an install.
-                set tParams("CommandName") = $select($get(pCommandInfo) = "reinstall": "reinstall", 1: tParams("cmd"))
 				$$$ThrowOnError(log.SetSource(tResult.ServerName))
 				$$$ThrowOnError(log.SetVersion(tResult.Version))
                 $$$ThrowOnError(##class(%IPM.Utils.Module).LoadQualifiedReference(tResult, .tParams, , log))

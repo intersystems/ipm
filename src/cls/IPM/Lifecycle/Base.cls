@@ -1462,7 +1462,7 @@ Method CheckPackageable(
 	phaseList As %List = "")
 {
     if ..Module.IsProd() {
-        set message = ..Module.Name _ " is installed in prod mode and cannot be packaged. Reinstall it with -build -force."
+        set message = ..Module.Name _ " is installed in prod mode and cannot be packaged. Install it in build mode (-build)."
         $$$ThrowStatus($$$ERROR($$$GeneralError, message))
     }
     if 'exportDependencies {
@@ -1477,7 +1477,7 @@ Method CheckPackageable(
         }
         // Skip a dependency that is not installed, because %Export reports it
         if ##class(%IPM.Storage.Module).NameExists(name) && (..GetModuleMode(name) = "prod") {
-            set message = "Dependency " _ name _ " is installed in prod mode and cannot be exported. Reinstall it with -build -force."
+            set message = "Dependency " _ name _ " is installed in prod mode and cannot be exported. Install it in build mode (-build)."
             $$$ThrowStatus($$$ERROR($$$GeneralError, message))
         }
     }
