@@ -2,7 +2,8 @@ Include %IPM.Common
 
 /// Tests for install modes (dev, build, prod). Each scenario starts from Reset()
 /// unless its comment says it continues from the previous one.
-/// Fixtures are in _data/mode-test/. Tests use a copy of it, which is also the root of the filesystem repo mode-test-fs.
+/// Fixtures are in _data/mode-test/.
+/// Tests use a copy of it for performance, which is also the root of the filesystem repo mode-test-fs.
 Class Test.PM.Integration.Mode Extends Test.PM.Integration.Base
 {
 
@@ -50,11 +51,11 @@ Method OnAfterAllTests() As %Status
 
 // ===== Test infrastructure =====
 
-/// Removes the mode-test modules, mappings, web applications, output, and markers, and makes the mode-test-fs repo writable.
+/// Uninstalls every module except IPM, removes mappings, web applications, output, and markers, and makes the mode-test-fs repo writable.
 /// With keepOutput, ${mgrdir}mode-test/ and the artifacts in it stay.
 Method Reset(keepOutput As %Boolean = 0)
 {
-    do ..UninstallModeTestModules()
+    do ##class(%IPM.Main).Shell("uninstall -all -force")
     // Uninstall leaves these behind
     do ..KillSourcesEntries()
     do ..DeleteStudioProjects()
@@ -103,76 +104,6 @@ Method CreateFsRepo(readOnly As %Boolean = 0)
         set command = command _ " -read-only 1"
     }
     do $$$AssertStatusOK(##class(%IPM.Main).Shell(command), command)
-}
-
-/// Uninstalls every module whose name starts with mode-test, dependents first.
-Method UninstallModeTestModules()
-{
-    set remaining = ..GetInstalledModeTestModules()
-    if remaining = "" {
-        return
-    }
-
-    // dependsOn(module, dependency) for edges among the mode-test modules
-    set result = ##class(%SQL.Statement).%ExecDirect(, "select ModuleItem->Name ModName, Dependencies_Name DepName from %IPM_Storage.ModuleItem_Dependencies")
-    $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
-    while result.%Next(.sc) {
-        $$$ThrowOnError(sc)
-        set dependsOn(result.%Get("ModName"), result.%Get("DepName")) = ""
-    }
-    $$$ThrowOnError(sc)
-
-    set ordered = ""
-    while remaining '= "" {
-        set next = ""
-        set ptr = 0
-        while $listnext(remaining, ptr, candidate) {
-            set hasDependent = 0
-            set otherPtr = 0
-            while $listnext(remaining, otherPtr, other) {
-                if $data(dependsOn(other, candidate)) {
-                    set hasDependent = 1
-                    quit
-                }
-            }
-            if 'hasDependent {
-                set next = next _ $listbuild(candidate)
-            }
-        }
-        // A dependency cycle would leave nothing to pick, so take the rest in any order
-        if next = "" {
-            set next = remaining
-        }
-        set ordered = ordered _ next
-        set rest = ""
-        set ptr = 0
-        while $listnext(remaining, ptr, candidate) {
-            if '$listfind(next, candidate) {
-                set rest = rest _ $listbuild(candidate)
-            }
-        }
-        set remaining = rest
-    }
-
-    set ptr = 0
-    while $listnext(ordered, ptr, name) {
-        do ##class(%IPM.Main).Shell("uninstall " _ name _ " -force")
-    }
-    set left = ..GetInstalledModeTestModules()
-    do $$$AssertEquals(left, "", "No mode-test modules left after Reset: " _ $listtostring(left))
-}
-
-ClassMethod GetInstalledModeTestModules() As %List
-{
-    set result = ##class(%SQL.Statement).%ExecDirect(, "select Name from %IPM_Storage.ModuleItem where Name %STARTSWITH 'mode-test'")
-    $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
-    set names = ""
-    while result.%Next(.sc) {
-        $$$ThrowOnError(sc)
-        set names = names _ $listbuild(result.%Get("Name"))
-    }
-    $$$ThrowOnError(sc)
-    return names
 }
 
 /// Deletes package and global mappings for ModeTest* in the current namespace.
@@ -423,22 +354,6 @@ Method AssertMarkers(
 ClassMethod GetFixtureDir(name As %String) As %String
 {
     return ##class(%File).NormalizeDirectory(name, ..GetFixtureRoot())
-}
-
-Method AssertShellOK(command As %String)
-{
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell(command), command)
-}
-
-/// Asserts that command fails with an error containing expectedText.
-Method AssertShellFails(
-	command As %String,
-	expectedText As %String)
-{
-    set sc = ##class(%IPM.Main).Shell(command)
-    do $$$AssertStatusNotOK(sc, command _ " fails")
-    set text = $system.Status.GetErrorText(sc)
-    do $$$AssertTrue(text [ expectedText, "Error of " _ command _ " contains '" _ expectedText _ "': " _ text)
 }
 
 Method AssertMode(
@@ -796,7 +711,7 @@ Method TestListShowsMode()
         do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
         do $$$AssertStatusOK(sc, "list mode-test")
         for label = "(dev)", "(build)" {
-            set found = ..FindStringInMultiDimArray(label, .output)
+            set found = ..OutputContains(.output, label)
             do $$$AssertEquals(found, (label = shown), label _ " shown after load " _ flags)
         }
     }
@@ -1082,22 +997,6 @@ Method TestSyncByMode()
     do $$$AssertTrue(..OutputContains(.output, "not active in dev mode, so their files are not synced"), "sync names the inactive resources when there is nothing to sync")
 }
 
-/// Returns 1 if a line of the captured output contains text.
-ClassMethod OutputContains(
-	ByRef output,
-	text As %String) As %Boolean
-{
-    set index = ""
-    for {
-        set index = $order(output(index), 1, line)
-        quit:index=""
-        if line [ text {
-            return 1
-        }
-    }
-    return 0
-}
-
 /// Writes the source file of className in the items fixture at root, with a method named methodName if one is given.
 ClassMethod WriteClass(
 	root As %String,
@@ -1172,12 +1071,12 @@ Method TestMappingsByMode()
         set actual = ..GetResourceMappings()
         do $$$AssertEquals($listtostring(actual), $listtostring(..SortList(expected)), command _ " creates exactly the expected mappings")
         if expected = "" {
-            do $$$AssertNotTrue(..FindStringInMultiDimArray("Created mapping for ", .output), command _ " reports no mapping")
+            do $$$AssertNotTrue(..OutputContains(.output, "Created mapping for "), command _ " reports no mapping")
         }
         set namePtr = 0
         while $listnext(expected, namePtr, name) {
             set message = "Created mapping for " _ name _ " to database "
-            do $$$AssertTrue(..FindStringInMultiDimArray(message, .output), command _ " prints '" _ message _ "'")
+            do $$$AssertTrue(..OutputContains(.output, message), command _ " prints '" _ message _ "'")
         }
     }
 }
@@ -1357,7 +1256,7 @@ Method TestDeployedCodeOnlyInBuild()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "makedeployed in dev")
     set message = "Skipping MakeDeployed: mode-test-items is installed in dev mode. Deployed code is created only in build mode."
-    do $$$AssertTrue(..FindStringInMultiDimArray(message, .output), "makedeployed in dev prints '" _ message _ "'")
+    do $$$AssertTrue(..OutputContains(.output, message), "makedeployed in dev prints '" _ message _ "'")
     do $$$AssertNotTrue(..IsClassDeployed("ModeTest.Deploy"), "makedeployed in dev does not deploy ModeTest.Deploy")
 }
 

@@ -137,22 +137,39 @@ ClassMethod GetModuleDir(subfolders... As %String) As %String
   quit tModuleDir
 }
 
-/// Returns whether a substring is found in any element of a multi-dimensional array
-ClassMethod FindStringInMultiDimArray(
-	pString As %String,
-	ByRef pArray) As %Boolean
+/// Returns 1 if any line of the captured output, an array of lines, contains text.
+ClassMethod OutputContains(
+	ByRef output,
+	text As %String) As %Boolean
 {
-	set sub = ""
+	set index = ""
 	for {
-		set sub = $order(pArray(sub), 1, element)
-		if sub = "" {
+		set index = $order(output(index), 1, line)
+		if index = "" {
 			quit
 		}
-		if element [ pString {
+		if line [ text {
 			return 1
 		}
 	}
 	return 0
+}
+
+/// Asserts that the IPM shell command succeeds. The command is the assertion's label.
+Method AssertShellOK(command As %String)
+{
+	do $$$AssertStatusOK(##class(%IPM.Main).Shell(command), command)
+}
+
+/// Asserts that the IPM shell command fails with an error containing expectedText.
+Method AssertShellFails(
+	command As %String,
+	expectedText As %String)
+{
+	set sc = ##class(%IPM.Main).Shell(command)
+	do $$$AssertStatusNotOK(sc, command _ " fails")
+	set text = $system.Status.GetErrorText(sc)
+	do $$$AssertTrue(text [ expectedText, "Error of " _ command _ " contains '" _ expectedText _ "': " _ text)
 }
 
 /// Returns true if any configured repository offers the named module

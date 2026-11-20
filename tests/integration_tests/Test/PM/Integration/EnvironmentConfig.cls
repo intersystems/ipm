@@ -17,8 +17,8 @@ Method TestInstallTimeConfig()
     Set tSC = ##class(%IPM.Main).Shell($$$FormatText("install %1 -env %2;%3", packageName, envPath1, envPath2))
     Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     Do $$$AssertStatusOK(tSC, "Installed module with its dependency successfully")
-    Do $$$AssertTrue(..FindStringInMultiDimArray("Successfully acquired magic value: 1234", .output))
-    Do $$$AssertTrue(..FindStringInMultiDimArray("Successfully acquired magic value: 42", .output))
+    Do $$$AssertTrue(..OutputContains(.output, "Successfully acquired magic value: 1234"))
+    Do $$$AssertTrue(..OutputContains(.output, "Successfully acquired magic value: 42"))
 
     Set tSC = ##class(%IPM.Main).Shell("repo -delete-all")
     Do $$$AssertStatusOK(tSC, "Deleted all repos successfully")
@@ -35,21 +35,21 @@ Method TestPhaseConfig()
     Set tSC = ##class(%IPM.Main).Shell($$$FormatText("load %1 -env %2", packagePath, envPath))
     Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     Do $$$AssertStatusOK(tSC, "Loaded module successfully")
-    Do $$$AssertTrue(..FindStringInMultiDimArray("AfterCompile: xxx", .output))
+    Do $$$AssertTrue(..OutputContains(.output, "AfterCompile: xxx"))
 
     For template = "verify %1 -only -env %2", "%1 verify -only -env %2" {
         Do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
         Set tSC = ##class(%IPM.Main).Shell($$$FormatText(template, packageName, envPath))
         Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
         Do $$$AssertStatusOK(tSC, "Verified module successfully")
-        Do $$$AssertTrue(..FindStringInMultiDimArray("BeforeVerify: yyy", .output))
+        Do $$$AssertTrue(..OutputContains(.output, "BeforeVerify: yyy"))
     }
 
     Do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
     Set tSC = ##class(%IPM.Main).Shell($$$FormatText("%1 CustomPhase -env %2", packageName, envPath))
     Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     Do $$$AssertStatusOK(tSC, "Ran custom phase ""MyPhase"" successfully")
-    Do $$$AssertTrue(..FindStringInMultiDimArray("MyPhase: zzz", .output))
+    Do $$$AssertTrue(..OutputContains(.output, "MyPhase: zzz"))
 }
 
 }

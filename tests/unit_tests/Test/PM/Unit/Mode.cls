@@ -25,8 +25,8 @@ Method TestIncludes()
     do $$$AssertTrue(##class(%IPM.General.Mode).Includes("", "dev"))
     do $$$AssertTrue(##class(%IPM.General.Mode).Includes("dev,build", "build"))
     do $$$AssertTrue(##class(%IPM.General.Mode).Includes("Dev, BUILD", "build"))
-    set buildMatchesDev = ##class(%IPM.General.Mode).Includes("build", "dev")
-    do $$$AssertNotTrue(buildMatchesDev)
+    do $$$AssertNotTrue(##class(%IPM.General.Mode).Includes("build", "dev"))
+    do $$$AssertNotTrue(##class(%IPM.General.Mode).Includes("build,prod", "dev"))
 }
 
 Method TestInherit()
@@ -61,12 +61,11 @@ Method AssertChooseThrows(installed, ByRef request, expectedText As %String) [ P
         set text = $system.Status.GetErrorText(message)
         do $$$AssertTrue(text [ expectedText, "Expected '" _ expectedText _ "' in: " _ text)
     }
-    do $$$AssertTrue(thrown, "Expected Choose to throw")
+    do $$$AssertTrue(thrown, "Expected %IPM.General.Mode:Choose() to throw")
 }
 
 Method TestChooseTopLevel()
 {
-
     // fresh, no request
     kill request
     do ..BuildRequest(.request, "")

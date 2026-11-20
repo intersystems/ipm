@@ -58,28 +58,28 @@ Method TestCPFMerge()
     set sc = ..ShellWithQuiesceRetry("load -v " _ moduleDir)
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pLoadOutput)
     do $$$AssertStatusOK(sc, "Loaded module successfully")
-    do $$$AssertTrue(..FindStringInMultiDimArray("config-globals.cpf", .pLoadOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("actions.cpf", .pLoadOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("package-mapping.cpf", .pLoadOutput))
+    do $$$AssertTrue(..OutputContains(.pLoadOutput, "config-globals.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pLoadOutput, "actions.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pLoadOutput, "package-mapping.cpf"))
 
     // During MakeDeployed, only the actions.cpf file should be merged
     do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
     set sc = ..ShellWithQuiesceRetry("cpf-merge makedeployed -v -only")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pMakeDeployedOutput)
     do $$$AssertStatusOK(sc, "MakeDeployed executed successfully")
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("config-globals.cpf", .pMakeDeployedOutput))
-    do $$$AssertTrue(..FindStringInMultiDimArray("actions.cpf", .pMakeDeployedOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("package-mapping.cpf", .pMakeDeployedOutput))
+    do $$$AssertNotTrue(..OutputContains(.pMakeDeployedOutput, "config-globals.cpf"))
+    do $$$AssertTrue(..OutputContains(.pMakeDeployedOutput, "actions.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pMakeDeployedOutput, "package-mapping.cpf"))
 
     // During custom phase "MyPhase", only the package-mapping.cpf file should be merged. Also, the SayHello Invoke should be executed.
     do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
     set sc = ..ShellWithQuiesceRetry("cpf-merge myphase -v -only")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pMyPhaseOutput)
     do $$$AssertStatusOK(sc, "MyPhase executed successfully")
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("config-globals.cpf", .pMyPhaseOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("actions.cpf", .pMyPhaseOutput))
-    do $$$AssertTrue(..FindStringInMultiDimArray("package-mapping.cpf", .pMyPhaseOutput))
-    do $$$AssertTrue(..FindStringInMultiDimArray("Hello, World!", .pMyPhaseOutput))
+    do $$$AssertNotTrue(..OutputContains(.pMyPhaseOutput, "config-globals.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pMyPhaseOutput, "actions.cpf"))
+    do $$$AssertTrue(..OutputContains(.pMyPhaseOutput, "package-mapping.cpf"))
+    do $$$AssertTrue(..OutputContains(.pMyPhaseOutput, "Hello, World!"))
 
     // Verify the CPF files are merged correctly
     new $namespace
@@ -193,7 +193,7 @@ Method TestSystemExpressions()
     set sc = ..ShellWithQuiesceRetry("cpf-merge testsystemexpressions -v -only")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pOutput)
     do $$$AssertStatusOK(sc, "TestSystemExpressions phase executed successfully")
-    do $$$AssertTrue(..FindStringInMultiDimArray("system-expressions.cpf", .pOutput))
+    do $$$AssertTrue(..OutputContains(.pOutput, "system-expressions.cpf"))
 
     // Verify that system expressions were evaluated correctly
     new $namespace

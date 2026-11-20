@@ -126,7 +126,7 @@ Method TestBatchActivationSkipsWhenNoChanges()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     // Should report "No mapping found" and skip (no activation)
-    do $$$AssertTrue(..FindStringInMultiDimArray("No mapping found", .output), "Correctly skipped namespace with no mappings")
+    do $$$AssertTrue(..OutputContains(.output, "No mapping found"), "Correctly skipped namespace with no mappings")
 
     // Cleanup
     set sc = ##class(%IPM.Test.Utils).DeleteNamespace(ns)

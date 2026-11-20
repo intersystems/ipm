@@ -1,4 +1,4 @@
-Class Test.PM.Integration.Sync Extends %UnitTest.TestCase
+Class Test.PM.Integration.Sync Extends Test.PM.Integration.Base
 {
 
 Property TempDir As %String;
@@ -79,7 +79,7 @@ Method TestLoadSkipSyncStampsNoBaseline()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "First sync after load -skip-sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Baseline established"), "First sync establishes the baseline")
+    do $$$AssertTrue(..OutputContains(.output, "Baseline established"), "First sync establishes the baseline")
 
     do ..ReplaceInFile(..TempDir _ "src/cls/SyncTest/SuperClass.cls", """original""", """modified""")
     kill output2
@@ -87,7 +87,7 @@ Method TestLoadSkipSyncStampsNoBaseline()
     set sc2 = ##class(%IPM.Main).Shell("sync sync-test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie2, .output2)
     do $$$AssertStatusOK(sc2, "Second sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output2, "Sync complete"), "Second sync detects the edit")
+    do $$$AssertTrue(..OutputContains(.output2, "Sync complete"), "Second sync detects the edit")
 }
 
 /// Sync with no files changed on disk since the last load/sync reports nothing to do.
@@ -100,7 +100,7 @@ Method TestNoChangeIsNoOp()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync with no changes succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Nothing to sync"), "Reports nothing to sync")
+    do $$$AssertTrue(..OutputContains(.output, "Nothing to sync"), "Reports nothing to sync")
 }
 
 /// Simulates a module installed before this feature existed (zero FileHash baseline rows).
@@ -120,7 +120,7 @@ Method TestMigrationFromNoBaseline()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "First sync after baseline loss succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Baseline established"), "First sync self-heals by establishing a baseline")
+    do $$$AssertTrue(..OutputContains(.output, "Baseline established"), "First sync self-heals by establishing a baseline")
     do $$$AssertTrue(##class(%IPM.Storage.FileHash).HasBaseline("sync-test"), "Baseline rows now exist")
 
     // The edit made before the self-heal is captured in the new baseline (not retroactively
@@ -130,7 +130,7 @@ Method TestMigrationFromNoBaseline()
     set sc2 = ##class(%IPM.Main).Shell("sync sync-test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie2, .output2)
     do $$$AssertStatusOK(sc2, "Second sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output2, "Nothing to sync"), "Second sync finds no changes (baseline already reflects the modified file)")
+    do $$$AssertTrue(..OutputContains(.output2, "Nothing to sync"), "Second sync finds no changes (baseline already reflects the modified file)")
 
     // A genuinely new edit after the baseline is established is detected normally.
     do ..ReplaceInFile(filePath, """modified""", """modified again""")
@@ -139,7 +139,7 @@ Method TestMigrationFromNoBaseline()
     set sc3 = ##class(%IPM.Main).Shell("sync sync-test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie3, .output3)
     do $$$AssertStatusOK(sc3, "Third sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output3, "Sync complete"), "Third sync detects the post-baseline edit normally")
+    do $$$AssertTrue(..OutputContains(.output3, "Sync complete"), "Third sync detects the post-baseline edit normally")
 }
 
 /// A modified class file is detected and recompiled by sync.
@@ -153,7 +153,7 @@ Method TestModifiedClassRecompiles()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after class modification succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Sync complete"), "Reports sync complete")
+    do $$$AssertTrue(..OutputContains(.output, "Sync complete"), "Reports sync complete")
 }
 
 /// A modified XML-format class file is detected and recompiled by sync.
@@ -211,7 +211,7 @@ Method TestUntrackedFileIgnored()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync ignores untracked files")
-    do $$$AssertNotTrue(..FindInOutput(.output, "x.js"), "Untracked file not mentioned in sync output")
+    do $$$AssertNotTrue(..OutputContains(.output, "x.js"), "Untracked file not mentioned in sync output")
     do $$$AssertNotTrue(##class(%IPM.Storage.FileHash).ExistsByPath("sync-test", "node_modules/x.js"), "No FileHash row for untracked file")
 }
 
@@ -274,7 +274,7 @@ Method TestModuleXmlChangedWarning()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after module.xml change succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "module.xml changed"), "Warning about module.xml change is shown")
+    do $$$AssertTrue(..OutputContains(.output, "module.xml changed"), "Warning about module.xml change is shown")
 }
 
 
@@ -290,7 +290,7 @@ Method TestSyncTestFlag()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "Sync without RunTests loads but does not run tests")
-    do $$$AssertNotTrue(..FindInOutput(.output, "Test Results"), "No test results without RunTests flag")
+    do $$$AssertNotTrue(..OutputContains(.output, "Test Results"), "No test results without RunTests flag")
 
     // Modify again so the file shows as changed on the next sync
     do ..ReplaceInFile(filePath, "(modified).", "(modified again).")
@@ -301,8 +301,8 @@ Method TestSyncTestFlag()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "Sync with RunTests runs changed tests")
-    do $$$AssertTrue(..FindInOutput(.output, "Test Results"), "Test results shown with RunTests flag")
-    do $$$AssertTrue(..FindInOutput(.output, "SyncTest.Tests.Trivial begins"), "Changed test class actually ran, not just compiled")
+    do $$$AssertTrue(..OutputContains(.output, "Test Results"), "Test results shown with RunTests flag")
+    do $$$AssertTrue(..OutputContains(.output, "SyncTest.Tests.Trivial begins"), "Changed test class actually ran, not just compiled")
 }
 
 /// A sync without -test commits the changed test file's hash, so nothing would ever bring that edit
@@ -316,8 +316,8 @@ Method TestSyncWithoutTestFlagRunsTestsOnNextTestSync()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "Sync without -test succeeds")
-    do $$$AssertNotTrue(..FindInOutput(.output, "Test Results"), "No tests run without -test")
-    do $$$AssertTrue(..FindInOutput(.output, "will run on the next sync with -test"), "Sync says the test file it synced has not been tested yet")
+    do $$$AssertNotTrue(..OutputContains(.output, "Test Results"), "No tests run without -test")
+    do $$$AssertTrue(..OutputContains(.output, "will run on the next sync with -test"), "Sync says the test file it synced has not been tested yet")
 
     // No second edit: the flag alone has to bring the file back so its tests finally run.
     kill output
@@ -325,7 +325,7 @@ Method TestSyncWithoutTestFlagRunsTestsOnNextTestSync()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "Sync with -test succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "synced earlier without -test"), "Sync reports it is running tests deferred by the earlier sync")
+    do $$$AssertTrue(..OutputContains(.output, "synced earlier without -test"), "Sync reports it is running tests deferred by the earlier sync")
     do $$$AssertEquals(..CountInOutput(.output, "SyncTest.Tests.Trivial begins"), 1, "The deferred test ran exactly once")
 
     // Flag spent: the file must go quiet again rather than re-run on every later sync.
@@ -334,8 +334,8 @@ Method TestSyncWithoutTestFlagRunsTestsOnNextTestSync()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -test -verbose")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "A third sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Nothing to sync"), "Once its tests have run, the file is no longer forced into the change set")
-    do $$$AssertNotTrue(..FindInOutput(.output, "SyncTest.Tests.Trivial begins"), "The test does not re-run on every subsequent sync")
+    do $$$AssertTrue(..OutputContains(.output, "Nothing to sync"), "Once its tests have run, the file is no longer forced into the change set")
+    do $$$AssertNotTrue(..OutputContains(.output, "SyncTest.Tests.Trivial begins"), "The test does not re-run on every subsequent sync")
 }
 
 /// Editing an existing test class and adding a brand-new test class in the same resource,
@@ -365,8 +365,8 @@ Method TestSyncTestFlagBatchesMultipleChangedClasses()
     // executes that class — unlike a bare class-name substring, which also matches the
     // "Loading file .../Trivial.cls" and "Compiling class SyncTest.Tests.Trivial" lines
     // that show up regardless of whether the test itself ran.
-    do $$$AssertTrue(..FindInOutput(.output, "SyncTest.Tests.Trivial begins"), "Modified existing class actually ran, not just compiled")
-    do $$$AssertTrue(..FindInOutput(.output, "SyncTest.Tests.BatchedNew begins"), "New class in the same resource actually ran, not just compiled")
+    do $$$AssertTrue(..OutputContains(.output, "SyncTest.Tests.Trivial begins"), "Modified existing class actually ran, not just compiled")
+    do $$$AssertTrue(..OutputContains(.output, "SyncTest.Tests.BatchedNew begins"), "New class in the same resource actually ran, not just compiled")
 
     set testResultsCount = 0
     set lineKey = ""
@@ -394,8 +394,8 @@ Method TestSyncTestFlagOnlyRunsOwningResource()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync with RunTests succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "SyncTest.Tests.Trivial begins"), "Changed test in tests/unit actually ran, not just compiled")
-    do $$$AssertNotTrue(..FindInOutput(.output, "SyncTest2.Tests.Trivial2"), "Unrelated test in tests/unit2 was not run")
+    do $$$AssertTrue(..OutputContains(.output, "SyncTest.Tests.Trivial begins"), "Changed test in tests/unit actually ran, not just compiled")
+    do $$$AssertNotTrue(..OutputContains(.output, "SyncTest2.Tests.Trivial2"), "Unrelated test in tests/unit2 was not run")
 }
 
 /// Several <UnitTest> resources may share one directory and differ only by Package — a common
@@ -433,7 +433,7 @@ Method TestSyncTestFlagRunsOnceWhenResourcesShareDirectory()
     do $$$AssertStatusOK(sc, "Sync with RunTests succeeds when two resources share a test directory")
     do $$$AssertEquals(..CountInOutput(.output, "SyncTest.Tests.Trivial begins"), 1, "Changed test ran exactly once, not once per resource sharing the directory")
     do $$$AssertEquals(..CountInOutput(.output, "Test Results:"), 1, "One test run, so one Test Results block")
-    do $$$AssertNotTrue(..FindInOutput(.output, "SyncTest.More.Extra begins"), "Unchanged test in the other package's resource was not run")
+    do $$$AssertNotTrue(..OutputContains(.output, "SyncTest.More.Extra begins"), "Unchanged test in the other package's resource was not run")
 }
 
 /// Running sync with no module name syncs every module currently in development mode.
@@ -444,7 +444,7 @@ Method TestSyncAllDevModeModules()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync with no module name (sync-all) succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "[sync-test] Nothing to sync"), "sync-test specifically reports nothing to sync (no changes since baseline)")
+    do $$$AssertTrue(..OutputContains(.output, "[sync-test] Nothing to sync"), "sync-test specifically reports nothing to sync (no changes since baseline)")
 }
 
 /// Naked `sync` (no module name) must process modules most-dependent last: a dependency is
@@ -555,8 +555,8 @@ Method TestSyncWithDotSourcesRoot()
         do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
         do $$$AssertStatusOK(sc, "Sync of a '.'-SourcesRoot module succeeds")
-        do $$$AssertTrue(..FindInOutput(.output, "Updated: cls/SyncDotRoot/Top.cls"), "Reports the changed file as updated")
-        do $$$AssertNotTrue(..FindInOutput(.output, "no resource owns"), "Changed file routed to a resource")
+        do $$$AssertTrue(..OutputContains(.output, "Updated: cls/SyncDotRoot/Top.cls"), "Reports the changed file as updated")
+        do $$$AssertNotTrue(..OutputContains(.output, "no resource owns"), "Changed file routed to a resource")
 
         // Ground truth: the edit is live in the namespace, not merely reported.
         do $$$AssertEquals($classmethod("SyncDotRoot.Top", "Version"), "dot-modified", "Edit is compiled and live on the server")
@@ -568,7 +568,7 @@ Method TestSyncWithDotSourcesRoot()
         set sc2 = ##class(%IPM.Main).Shell("sync sync-dot-root")
         do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie2, .output2)
         do $$$AssertStatusOK(sc2, "Second sync succeeds")
-        do $$$AssertTrue(..FindInOutput(.output2, "Nothing to sync"), "Second sync finds no further changes")
+        do $$$AssertTrue(..OutputContains(.output2, "Nothing to sync"), "Second sync finds no further changes")
     } catch e {
         do $$$AssertStatusOK(e.AsStatus(), "No unexpected exception during '.'-SourcesRoot sync")
     }
@@ -617,7 +617,7 @@ Method TestModuleXmlAddsResourcePicksUpNewFile()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after module.xml adds a resource succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "module.xml changed"), "Warning about module.xml change is shown")
+    do $$$AssertTrue(..OutputContains(.output, "module.xml changed"), "Warning about module.xml change is shown")
     do $$$AssertTrue($$$comClassDefined("SyncTest.AddedByManifest"), "Newly-declared resource's class was loaded and compiled in the same sync call")
 }
 
@@ -692,8 +692,8 @@ Method TestRevertAfterFailedSyncReloads()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after the revert succeeds")
-    do $$$AssertNotTrue(..FindInOutput(.output, "Nothing to sync"), "Reverted file is not dismissed as unchanged")
-    do $$$AssertTrue(..FindInOutput(.output, "Updated: src/cls/SyncTest/SuperClass.cls"), "Reverted file is reported as updated")
+    do $$$AssertNotTrue(..OutputContains(.output, "Nothing to sync"), "Reverted file is not dismissed as unchanged")
+    do $$$AssertTrue(..OutputContains(.output, "Updated: src/cls/SyncTest/SuperClass.cls"), "Reverted file is reported as updated")
 
     // Ground truth: the class is compiled and live again, not left as the failed sync left it.
     do $$$AssertTrue($$$comClassDefined("SyncTest.SuperClass"), "Class is defined after the retry")
@@ -705,7 +705,7 @@ Method TestRevertAfterFailedSyncReloads()
     set sc2 = ##class(%IPM.Main).Shell("sync sync-test")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie2, .output2)
     do $$$AssertStatusOK(sc2, "Third sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output2, "Nothing to sync"), "Retried file is not re-reported once its sync committed")
+    do $$$AssertTrue(..OutputContains(.output2, "Nothing to sync"), "Retried file is not re-reported once its sync committed")
 }
 
 /// A failing test under -test must not flag the files this sync already committed. Tests run after
@@ -721,7 +721,7 @@ Method TestFailedTestDoesNotFlagSyncedFiles()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusNotOK(sc, "Sync reports failure when a changed test fails")
-    do $$$AssertTrue(..FindInOutput(.output, "Sync complete"), "The file sync itself completed and was committed before the tests ran")
+    do $$$AssertTrue(..OutputContains(.output, "Sync complete"), "The file sync itself completed and was committed before the tests ran")
 
     // The test class synced fine; only the test it contains failed. Nothing to redo.
     kill output2
@@ -729,8 +729,8 @@ Method TestFailedTestDoesNotFlagSyncedFiles()
     set sc2 = ##class(%IPM.Main).Shell("sync sync-test")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie2, .output2)
     do $$$AssertStatusOK(sc2, "Second sync succeeds")
-    do $$$AssertTrue(..FindInOutput(.output2, "Nothing to sync"), "Committed files are not retried because a test failed")
-    do $$$AssertNotTrue(..FindInOutput(.output2, "Retrying"), "No retry is reported for files that synced successfully")
+    do $$$AssertTrue(..OutputContains(.output2, "Nothing to sync"), "Committed files are not retried because a test failed")
+    do $$$AssertNotTrue(..OutputContains(.output2, "Retrying"), "No retry is reported for files that synced successfully")
 }
 
 /// Editing module.xml and a source class in the same operation must sync BOTH changes.
@@ -750,8 +750,8 @@ Method TestModuleXmlAndClassEditedTogether()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after co-editing module.xml and a class succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Sync complete"), "Sync reports changes (not 'Nothing to sync')")
-    do $$$AssertTrue(..FindInOutput(.output, "SuperClass.cls"), "SuperClass.cls appears in sync output as updated")
+    do $$$AssertTrue(..OutputContains(.output, "Sync complete"), "Sync reports changes (not 'Nothing to sync')")
+    do $$$AssertTrue(..OutputContains(.output, "SuperClass.cls"), "SuperClass.cls appears in sync output as updated")
 }
 
 /// A modified Preload resource is tracked, recompiled, and reported by sync.
@@ -772,8 +772,8 @@ Method TestModifiedPreloadClassRecompiles()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after preload class modification succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Sync complete"), "Reports sync complete (not 'Nothing to sync')")
-    do $$$AssertTrue(..FindInOutput(.output, "preload/cls/SyncBoot/Boot.cls"), "Preload file appears in sync output as updated")
+    do $$$AssertTrue(..OutputContains(.output, "Sync complete"), "Reports sync complete (not 'Nothing to sync')")
+    do $$$AssertTrue(..OutputContains(.output, "preload/cls/SyncBoot/Boot.cls"), "Preload file appears in sync output as updated")
     do $$$AssertEquals(##class(SyncBoot.Boot).GetValue(), "boot-modified", "Preload class reflects the edited value after sync")
 }
 
@@ -791,8 +791,8 @@ Method TestPreloadChangeWarnsBootstrapNotRerun()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after preload change succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "preload"), "Sync output mentions preload")
-    do $$$AssertTrue(..FindInOutput(.output, "Bootstrap"), "Warns that bootstrap was not re-run")
+    do $$$AssertTrue(..OutputContains(.output, "preload"), "Sync output mentions preload")
+    do $$$AssertTrue(..OutputContains(.output, "Bootstrap"), "Warns that bootstrap was not re-run")
 }
 
 /// Editing a non-preload file must not produce the preload bootstrap warning — the warning is
@@ -807,7 +807,7 @@ Method TestNonPreloadChangeDoesNotWarn()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after non-preload change succeeds")
-    do $$$AssertNotTrue(..FindInOutput(.output, "Bootstrap"), "No bootstrap warning when no preload file changed")
+    do $$$AssertNotTrue(..OutputContains(.output, "Bootstrap"), "No bootstrap warning when no preload file changed")
 }
 
 /// A .PKG resource must contribute its own directory to the sync scan set. SyncPkg.PKG declares
@@ -828,8 +828,8 @@ Method TestModifiedPackageMemberRecompiles()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after package member modification succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "Sync complete"), "Reports sync complete (not 'Nothing to sync')")
-    do $$$AssertTrue(..FindInOutput(.output, "src/pkgcls/SyncPkg/Alone.cls"), "Package member appears in sync output as updated")
+    do $$$AssertTrue(..OutputContains(.output, "Sync complete"), "Reports sync complete (not 'Nothing to sync')")
+    do $$$AssertTrue(..OutputContains(.output, "src/pkgcls/SyncPkg/Alone.cls"), "Package member appears in sync output as updated")
     do $$$AssertEquals(##class(SyncPkg.Alone).GetValue(), "pkg-modified", "Package member reflects the edited value after sync")
 }
 
@@ -857,7 +857,7 @@ Method TestNewPackageMemberIsPickedUp()
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
     do $$$AssertStatusOK(sc, "Sync after adding a package member succeeds")
-    do $$$AssertTrue(..FindInOutput(.output, "src/pkgcls/SyncPkg/Added.cls"), "New package member appears in sync output")
+    do $$$AssertTrue(..OutputContains(.output, "src/pkgcls/SyncPkg/Added.cls"), "New package member appears in sync output")
     do $$$AssertTrue($$$comClassDefined("SyncPkg.Added"), "New package member compiled into the namespace")
 }
 
@@ -872,16 +872,6 @@ Method TestDeletePackageMemberRemovesFromServer()
     set sc = ##class(%IPM.Main).Shell("sync sync-test -delete")
     do $$$AssertStatusOK(sc, "Sync with -delete succeeds")
     do $$$AssertNotTrue($$$comClassDefined("SyncPkg.Alone"), "Package member removed from server after -delete sync")
-}
-
-/// Returns the path to a fixture directory under _data/.
-/// Matches the convention from Test.PM.Integration.Base.GetModuleDir.
-ClassMethod GetModuleDir(subfolders... As %String) As %String
-{
-    set testRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
-    set testRoot = ##class(%File).GetDirectory(testRoot)
-    set moduleDir = ##class(%File).Construct(testRoot, "_data", subfolders...)
-    quit ##class(%File).NormalizeDirectory(moduleDir)
 }
 
 /// Read a file, replace oldStr with newStr, write back.
@@ -899,19 +889,6 @@ ClassMethod ReplaceInFile(filePath As %String, oldStr As %String, newStr As %Str
     $$$ThrowOnError(writeStream.LinkToFile(filePath))
     $$$ThrowOnError(writeStream.Write(content))
     $$$ThrowOnError(writeStream.%Save())
-}
-
-ClassMethod FindInOutput(ByRef output, searchString As %String) As %Boolean
-{
-    set sub = ""
-    for {
-        set sub = $order(output(sub), 1, line)
-        quit:sub=""
-        if line [ searchString {
-            return 1
-        }
-    }
-    return 0
 }
 
 /// Number of captured output lines containing searchString. Used where the count matters, not
