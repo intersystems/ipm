@@ -27,7 +27,7 @@ ClassMethod Run(
         set moduleName = module.Name
 
         if 'module.IsDev() {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Module '%1' is not in dev mode. Sync requires dev mode.", moduleName)))
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("%1 is installed in %2 mode, so it cannot be synced. Load it again with -dev -force to switch to dev mode and keep what %2 mode installed, or uninstall %1 first for a clean switch.", moduleName, module.Mode)))
         }
 
         set root = ##class(%File).NormalizeDirectory(module.Root)
@@ -70,8 +70,8 @@ ClassMethod Run(
         }
 
         // Step 3: Build reverse index (relPath -> owning resource + processor).
-        kill reverseIndex, unsupportedResources, inactiveResources
-        do ..SyncBuildReverseIndex(module, orderedResourceList, .reverseIndex, .unsupportedResources, .inactiveResources, .allFiles)
+        kill reverseIndex, unsupportedResources
+        do ..SyncBuildReverseIndex(module, orderedResourceList, .reverseIndex, .unsupportedResources, .allFiles)
 
         if verbose {
             // Top-level keys of reverseIndex are the tracked relPaths (subnodes are children).
@@ -102,7 +102,7 @@ ClassMethod Run(
                 do ..SyncCommitModuleXml(module, moduleXmlPath, moduleXmlRelPath)
             }
             // preloadResources is deliberately undefined: nothing was routed, so nothing to warn about.
-            do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .inactiveResources, .preloadResources)
+            do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .preloadResources)
             quit
         }
 
@@ -196,7 +196,7 @@ ClassMethod Run(
             write !, "  ", ##class(%IPM.General.Sync.Output).CountNodes(.testPaths), " test file(s) synced without running tests; they will run on the next sync with -test."
         }
 
-        do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .inactiveResources, .preloadResources)
+        do ##class(%IPM.General.Sync.Output).PrintTail(moduleName, verbose, moduleXmlChanged, syncStart, .unsupportedResources, .preloadResources)
 
         // File sync is committed and reported. Mark success before running tests so a fatal
         // test failure below is reported as a test failure, not a sync error, in the summary.
@@ -254,11 +254,9 @@ ClassMethod SyncCheckModuleXml(
 /// Used by SyncRoutePathSet to map changed files back to their owning resource processors.
 /// Skips resources whose processor does not support sync — those are collected in
 /// unsupportedResources(resourceName)="" for informational display.
-/// Resources not active in the module's mode are skipped too. Those whose processor supports
-/// sync are collected in inactiveResources(resourceName)="", since their edits are not synced.
-ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResourceList As %ListOfObjects, ByRef reverseIndex, Output unsupportedResources, Output inactiveResources, ByRef allFiles) [ Private ]
+ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResourceList As %ListOfObjects, ByRef reverseIndex, Output unsupportedResources, ByRef allFiles) [ Private ]
 {
-    kill unsupportedResources, inactiveResources
+    kill unsupportedResources
     // docToResource maps server document names (e.g. "SyncTest.SuperClass.CLS") to the
     // resource that owns them. This lets us map relPath → owner in O(1) below.
     kill docToResource
@@ -268,44 +266,6 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
         quit:key=""
 
         if '$isobject(resource.Processor) {
-            continue
-        }
-        // Record an inactive resource's files so they stay out of the index
-        // even where another resource's directory scan reaches them.
-        if 'resource.IsInMode() {
-            if resource.Processor.SupportsSync() {
-                set inactiveResources(resource.Name) = ""
-            }
-            kill childArr
-            // A resource whose contents can't be resolved has no known files to keep out
-            if $$$ISERR(resource.ResolveChildren(.childArr)) {
-                continue
-            }
-            set childName = ""
-            for {
-                set childName = $order(childArr(childName))
-                quit:childName=""
-                set relPath = $get(childArr(childName, "RelativePath"))
-                if relPath = "" {
-                    set relPath = resource.Processor.OnItemRelativePath(childName)
-                }
-                if relPath '= "" {
-                    set inactivePaths(##class(%IPM.Storage.FileHash).NormalizePath(relPath)) = ""
-                }
-            }
-            // A package that was never loaded resolves to no children, so keep out its directory too
-            set inactiveDir = ..SyncResourceDirectory(resource)
-            if inactiveDir '= "" {
-                set prefix = ##class(%IPM.Storage.FileHash).NormalizePath(inactiveDir _ "/")
-                set dirRelPath = prefix
-                for {
-                    set dirRelPath = $order(allFiles(dirRelPath))
-                    if (dirRelPath = "") || ($extract(dirRelPath, 1, $length(prefix)) '= prefix) {
-                        quit
-                    }
-                    set inactivePaths(dirRelPath) = ""
-                }
-            }
             continue
         }
 
@@ -353,7 +313,6 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
                 // from conventional prefix directories, so it is wrong for any resource with a
                 // custom Directory; SyncApplyDeletes prefers this value when present.
                 set reverseIndex(normalizedRelPath, "DocName") = childName
-                set claimedPaths(normalizedRelPath) = ""
             }
         }
 
@@ -374,15 +333,6 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
                     set reverseIndex(dirRelPath, "Resource") = resource
                 }
             }
-        }
-    }
-    set relPath = ""
-    for {
-        set relPath = $order(inactivePaths(relPath))
-        quit:relPath=""
-        // An active resource naming the file itself, such as a class inside an inactive package, keeps it
-        if '$data(claimedPaths(relPath)) {
-            kill reverseIndex(relPath)
         }
     }
 
@@ -417,21 +367,6 @@ ClassMethod SyncBuildReverseIndex(module As %IPM.Storage.Module, orderedResource
         // in extension case.
         set reverseIndex(relPath, "DocName") = $get(docToResource(canonicalDocName, "DocName"), docName)
     }
-}
-
-/// Returns the directory that holds every file of resource, relative to the module root, such as the directory of a path-style resource or of a package's member files.
-/// Returns "" when its files share a directory with other resources.
-ClassMethod SyncResourceDirectory(resource As %IPM.Storage.ResourceReference) As %String [ Private ]
-{
-    if $extract(resource.Name) = "/" {
-        return resource.Processor.GetSyncDirectory()
-    }
-    if $zconvert($piece(resource.Name, ".", *), "U") '= "PKG" {
-        return ""
-    }
-    // The processor maps a member name to its file, so a placeholder member gives the package's directory
-    set memberPath = resource.Processor.OnItemRelativePath($piece(resource.Name, ".", 1, *-1) _ ".Member.CLS")
-    return $piece(##class(%IPM.Storage.FileHash).NormalizePath(memberPath), "/", 1, *-1)
 }
 
 /// Collect the names of preloaded resources among a routed change set, so the caller can warn
@@ -768,7 +703,7 @@ ClassMethod SyncCompile(module As %IPM.Storage.Module, orderedResourceList As %L
             if 'resource.Processor.%IsA("%IPM.ResourceProcessor.AbstractCompilable") {
                 continue
             }
-            if 'resource.IsActive("Compile") {
+            if 'resource.IsInScope("Compile") {
                 continue
             }
             if resource.Processor.CompileFromProject {

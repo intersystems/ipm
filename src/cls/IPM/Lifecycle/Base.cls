@@ -1305,7 +1305,15 @@ Method %Export(
         }
 
         set tExportDependencies = $get(pParams("ExportDependencies"), ..#EXPORTDEPENDENCIES)
-        set phaseList = ..ExportPhaseList(.pParams)
+        set phaseList = ..PhaseList
+        if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
+            if '$listfind(phaseList, "Test") {
+                set phaseList = phaseList_$listbuild("Test")
+            }
+            if '$listfind(phaseList, "Verify") {
+                set phaseList = phaseList_$listbuild("Verify")
+            }
+        }
         set tSC = ..Module.GetResolvedReferences(.tResourceArray, tExportDependencies, phaseList, .pDependencyGraph)
         if $$$ISERR(tSC) {
             quit
@@ -1317,6 +1325,9 @@ Method %Export(
             for {
                 set tModuleName = $order(tResourceArray(tModuleName))
                 quit:(tModuleName="")
+                if tModuleName '= ..Module.Name {
+                    do ..CheckDependencyExportable(tModuleName, .moduleModes)
+                }
                 set tFullResourceName = ""
                 for {
                     set tFullResourceName = $order(tResourceArray(tModuleName, tFullResourceName))
@@ -1440,46 +1451,25 @@ Method ExportPythonDependencies(
     $$$ThrowOnError(sc)
 }
 
-/// Returns the phases whose scoped resources and dependencies are exported by %Export.
-Method ExportPhaseList(ByRef pParams) As %List
-{
-    set phaseList = ..PhaseList
-    if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
-        if '$listfind(phaseList, "Test") {
-            set phaseList = phaseList_$listbuild("Test")
-        }
-        if '$listfind(phaseList, "Verify") {
-            set phaseList = phaseList_$listbuild("Verify")
-        }
-    }
-    return phaseList
-}
-
-/// Throws if the module is installed in prod mode or if, with exportDependencies, a dependency in the graph for phaseList is installed in prod mode.
+/// Throws if the module is installed in prod mode.
 /// A prod install lacks its dev and build items, so its artifact would too.
-Method CheckPackageable(
-	exportDependencies As %Boolean,
-	phaseList As %List = "")
+Method CheckPackageable()
 {
     if ..Module.IsProd() {
-        set message = ..Module.Name _ " is installed in prod mode and cannot be packaged. Install it in build mode (-build)."
+        set message = ..Module.Name _ " is installed in prod mode, so it cannot be packaged. Load or install it again with -build -force to switch to build mode and keep what prod mode installed, or uninstall " _ ..Module.Name _ " first for a clean build."
         $$$ThrowStatus($$$ERROR($$$GeneralError, message))
     }
-    if 'exportDependencies {
-        return
-    }
-    $$$ThrowOnError(..Module.BuildDependencyGraph(.dependencyGraph, , , , phaseList))
-    set name = ""
-    for {
-        set name = $order(dependencyGraph(name))
-        if name = "" {
-            quit
-        }
-        // Skip a dependency that is not installed, because %Export reports it
-        if ##class(%IPM.Storage.Module).NameExists(name) && (..GetModuleMode(name) = "prod") {
-            set message = "Dependency " _ name _ " is installed in prod mode and cannot be exported. Install it in build mode (-build)."
-            $$$ThrowStatus($$$ERROR($$$GeneralError, message))
-        }
+}
+
+/// Throws if dependency moduleName is installed in prod mode, so it cannot be exported with its parent.
+/// modes caches stored modes, as in GetModuleMode().
+Method CheckDependencyExportable(
+	moduleName As %String,
+	ByRef modes)
+{
+    if ..GetModuleMode(moduleName, .modes) = "prod" {
+        set message = "Dependency " _ moduleName _ " is installed in prod mode, so it cannot be exported. Load or install it again with -build -force to switch to build mode, or package without -export-deps."
+        $$$ThrowStatus($$$ERROR($$$GeneralError, message))
     }
 }
 

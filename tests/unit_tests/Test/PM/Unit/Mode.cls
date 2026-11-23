@@ -88,7 +88,7 @@ Method TestChooseTopLevel()
     // installed dev, Mode="build"
     set installed = {"Name":"mode-test","Mode":"dev"}
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build")))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot change to build mode without -force.")
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode. Run the command again with -force to change it to build mode and keep what dev mode installed, or uninstall mode-test first for a clean switch.")
 
     // the same with Force=1
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build"), $listbuild("Force", 1)))
@@ -112,23 +112,19 @@ Method TestChooseGuard()
 
     // no request
     do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force.")
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode. Run the command again with -prod -force (or -build -force) to replace it and keep what dev mode installed, or uninstall mode-test first for a clean install.")
 
     // Mode="prod"
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force.")
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode. Run the command again with -prod -force (or -build -force) to replace it and keep what dev mode installed, or uninstall mode-test first for a clean install.")
 
     // Mode="prod", Force=1
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("Force", 1), $listbuild("FromRepository", 1)))
     do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
 
-    // Mode="dev", InPlace=1
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("InPlace", 1), $listbuild("FromRepository", 1)))
+    // Mode="dev"
+    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("FromRepository", 1)))
     do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
-
-    // Mode="dev", InPlace=0
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("InPlace", 0), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode and cannot be replaced from a repository without -force.")
 
     // PermitDowngrade=1
     do ..BuildRequest(.request, $listbuild($listbuild("PermitDowngrade", 1), $listbuild("FromRepository", 1)))
@@ -151,19 +147,19 @@ Method TestChooseReadOnly()
     // fresh, Mode="dev", ReadOnly=1
     set installed = {"Name":"mode-test"}
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 1), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
-    do ..AssertChooseThrows(installed, .request, "mode-test cannot be installed in dev mode from read-only repository ro.")
+    do ..AssertChooseThrows(installed, .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
 
     // nothing installed, the name comes from the request
     do ..BuildRequest(.request, $listbuild($listbuild("Name", "mode-test"), $listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 1), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
-    do ..AssertChooseThrows("", .request, "mode-test cannot be installed in dev mode from read-only repository ro.")
+    do ..AssertChooseThrows("", .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
 
     // a remote read-only repository, InPlace=0
     do ..BuildRequest(.request, $listbuild($listbuild("Name", "mode-test"), $listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 0), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
-    do ..AssertChooseThrows("", .request, "mode-test cannot be installed in dev mode from read-only repository ro.")
+    do ..AssertChooseThrows("", .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
 
-    // installed dev, no request, Force=1, ReadOnly=1
+    // installed dev, no request, Force=1, ReadOnly=1: only a requested dev mode is checked
     set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("Force", 1), $listbuild("ReadOnly", 1)))
+    do ..BuildRequest(.request, $listbuild($listbuild("Force", 1), $listbuild("FromRepository", 1), $listbuild("ReadOnly", 1)))
     do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
 }
 
@@ -198,7 +194,7 @@ Method TestChooseDependency()
     // installed dev, Upgrade=1
     set installed = {"Name":"mode-test","Mode":"dev"}
     do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 1), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode and cannot be upgraded by this install. Load the newer version from its working copy first or use -force.")
+    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode. Run the command again with -force to upgrade it and keep what dev mode installed, or load the newer version from mode-test's working copy first.")
 
     // the same with Force=1
     do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 1), $listbuild("Force", 1), $listbuild("FromRepository", 1)))

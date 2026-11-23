@@ -135,7 +135,7 @@ Method %Package(ByRef pParams) As %Status
 {
     set tSC = $$$OK
     try {
-        do ..CheckPackageable($get(pParams("ExportDependencies"), ..#EXPORTDEPENDENCIES), ..ExportPhaseList(.pParams))
+        do ..CheckPackageable()
         if ($get(pParams("ExportDependencies"), 0)) {
             set pParams("Recurse") = 1
         }

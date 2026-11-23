@@ -50,30 +50,27 @@ ClassMethod Choose(
     }
 
     // Step 2: Install-over-dev guard (top-level only)
-    if isTopLevel && (storedMode = "dev") && fromRepository && 'force && 'permitDowngrade && (moduleName '= $$$IPMModuleName) {
-        // Exemption: requested dev from a repository that loads in place
-        if '(requestedMode = "dev" && inPlace) {
-            set msg = moduleName _ " is installed in dev mode and cannot be replaced from a repository without -force. -force keeps what dev mode installed, so uninstall " _ moduleName _ " first for a clean replacement."
-            $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
-        }
+    if isTopLevel && (storedMode = "dev") && (requestedMode '= "dev") && fromRepository && 'force && 'permitDowngrade && (moduleName '= $$$IPMModuleName) {
+        set msg = moduleName _ " is installed in dev mode. Run the command again with -prod -force (or -build -force) to replace it and keep what dev mode installed, or uninstall " _ moduleName _ " first for a clean install."
+        $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 
     // Step 3: Read-only check
     // Only block a requested dev mode (not stored dev mode)
     if (requestedMode = "dev") && fromRepository && readOnly {
-        set msg = moduleName _ " cannot be installed in dev mode from read-only repository " _ repository _ "."
+        set msg = "Repository " _ repository _ " is read-only, so " _ moduleName _ " cannot be installed from it in dev mode. Run the command again with -prod or -build, or load " _ moduleName _ " from its working copy with -dev."
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 
     // Step 4: Mode-change check
     if (requestedMode '= "") && (storedMode '= "") && (storedMode '= requestedMode) && 'force {
-        set msg = moduleName _ " is installed in " _ storedMode _ " mode and cannot change to " _ requestedMode _ " mode without -force. -force keeps what " _ storedMode _ " mode installed, so uninstall " _ moduleName _ " first for a clean switch."
+        set msg = moduleName _ " is installed in " _ storedMode _ " mode. Run the command again with -force to change it to " _ requestedMode _ " mode and keep what " _ storedMode _ " mode installed, or uninstall " _ moduleName _ " first for a clean switch."
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 
     // Step 5: Dependency upgrade guard
-    if 'isTopLevel && (storedMode = "dev") && upgrade && fromRepository && 'force {
-        set msg = "Dependency " _ moduleName _ " is installed in dev mode and cannot be upgraded by this install. Load the newer version from its working copy first or use -force."
+    if 'isTopLevel && (storedMode = "dev") && upgrade && 'force {
+        set msg = "Dependency " _ moduleName _ " is installed in dev mode. Run the command again with -force to upgrade it and keep what dev mode installed, or load the newer version from " _ moduleName _ "'s working copy first."
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
 

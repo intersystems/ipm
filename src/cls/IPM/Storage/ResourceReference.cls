@@ -450,7 +450,7 @@ ClassMethod GetStatus(
         set pEditable = 'tRef.Module.IsLocked()
         set pSourceModuleName = tRef.Module.Name
         if tRef.Module.IsLocked() {
-            set pMessage = $$$FormatText("Module '%1' has not been loaded/installed in development mode, so its resources may not be modified.", tRef.Module.Name)
+            set pMessage = $$$FormatText("%1 is installed in %2 mode, so its resources cannot be edited. Load it again with -dev -force to switch to dev mode and keep what %2 mode installed, or uninstall %1 first for a clean switch.", tRef.Module.Name, tRef.Module.Mode)
         }
     } catch e {
         set tSC = e.AsStatus()

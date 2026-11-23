@@ -26,9 +26,8 @@ ClassMethod CountNodes(ByRef array) As %Integer [ Internal ]
 }
 
 /// Shared closing output for both pipeline exit paths (nothing-to-sync and full sync): the
-/// module.xml reload warning, the preload bootstrap warning, the unsupported-resource and
-/// inactive-resource notes, and the total-elapsed line. Kept in one place so the two branches
-/// can't drift apart.
+/// module.xml reload warning, the preload bootstrap warning, the unsupported-resource note, and
+/// the total-elapsed line. Kept in one place so the two branches can't drift apart.
 /// preloadResources is empty on the nothing-to-sync path, where no resource was routed.
 ClassMethod PrintTail(
     moduleName As %String,
@@ -36,7 +35,6 @@ ClassMethod PrintTail(
     moduleXmlChanged As %Boolean,
     syncStart As %Numeric,
     ByRef unsupportedResources,
-    ByRef inactiveResources,
     ByRef preloadResources) [ Internal ]
 {
     if moduleXmlChanged {
@@ -47,9 +45,6 @@ ClassMethod PrintTail(
     }
     if $data(unsupportedResources) {
         do ..PrintUnsupportedNote(moduleName, verbose, .unsupportedResources)
-    }
-    if $data(inactiveResources) {
-        do ..PrintInactiveNote(moduleName, .inactiveResources)
     }
     do ..Log(moduleName, "Sync done in "_$fnumber($zhorolog - syncStart, "", 2)_"s")
 }
@@ -81,43 +76,27 @@ ClassMethod PrintPreloadWarning(moduleName As %String, ByRef preloadResources) [
     do ##class(%IPM.General.Sync.Summary).AddWarning(moduleName, "Preload resource(s) changed and were synced: " _ names _ ". Bootstrap was not re-run; run `reload " _ moduleName _ "` if the change affects module loading.")
 }
 
-/// Note that resources not active in the module's mode are not synced. Always printed, because
-/// an edit to one of their files is otherwise indistinguishable from a successful sync.
-ClassMethod PrintInactiveNote(moduleName As %String, ByRef inactiveResources) [ Internal ]
-{
-    set count = ..CountNodes(.inactiveResources)
-    do ..Log(moduleName, count _ " resource(s) not active in dev mode, so their files are not synced: " _ ..FormatNames(.inactiveResources))
-}
-
 ClassMethod PrintUnsupportedNote(moduleName As %String, verbose As %Boolean, ByRef unsupportedResources) [ Internal ]
-{
-    set count = ..CountNodes(.unsupportedResources)
-    set names = ..FormatNames(.unsupportedResources)
-    if verbose {
-        do ..Log(moduleName, count_" resource(s) skipped (no sync support): "_names)
-        write !, "  Use `reload ", moduleName, "` to apply changes to those resources."
-    }
-    do ##class(%IPM.General.Sync.Summary).AddWarning(moduleName, count _ " resource(s) skipped (no sync support): " _ names _ ".")
-}
-
-/// Comma-separated top-level subscripts of array, cut to the first 3 followed by "... (N more)".
-ClassMethod FormatNames(ByRef array) As %String [ Private ]
 {
     set count = 0
     set names = ""
-    set name = ""
+    set resName = ""
     for {
-        set name = $order(array(name))
-        quit:name=""
+        set resName = $order(unsupportedResources(resName))
+        quit:resName=""
         set count = count + 1
         if count <= 3 {
-            set names = names _ $select(names="":"", 1:", ") _ name
+            set names = names _ $select(names="":"", 1:", ") _ resName
         }
     }
     if count > 3 {
         set names = names _ ", ... (" _ (count - 3) _ " more)"
     }
-    return names
+    if verbose {
+        do ..Log(moduleName, count_" resource(s) skipped (no sync support): "_names)
+        write !, "  Use `reload ", moduleName, "` to apply changes to those resources."
+    }
+    do ##class(%IPM.General.Sync.Summary).AddWarning(moduleName, count _ " resource(s) skipped (no sync support): " _ names _ ".")
 }
 
 }
