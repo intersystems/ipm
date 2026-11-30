@@ -67,13 +67,14 @@ Method InitializeLog(
 
     set ..TimeStampStart = $zdatetime($horolog,-2)
     set ..Command = fullCommand
-    if $get(commandInfo, "") = "load" {
+    if ($get(commandInfo, "") = "load") {
         set pathToLoad = $get(commandInfo("parameters","path"))
         set module = ##class(%IPM.Utils.Module).GetModuleObjectFromPath(pathToLoad, .found)
         if 'found {
             set moduleName = "module-not-found"
+        } else {
+            set moduleName = module.Name
         }
-
     } else {
         set moduleName = $get(commandInfo("parameters","module"), "module-not-parsed")
     }
