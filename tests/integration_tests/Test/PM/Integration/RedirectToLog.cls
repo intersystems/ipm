@@ -203,12 +203,12 @@ Method TestLineWithNewLineLoggedCleanly()
 {
     set log = ##class(%IPM.General.LogManager).%Get(.sc)
     $$$ThrowOnError(sc)
-    $$$ThrowOnError(..InitLog(log))
+    do ..InitLog(log)
     set txtPath = log.TxtFilePath
 
-    $$$ThrowOnError(##class(%IPM.General.LogManager).BeginChainedCaptureToLog(0))
+    do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(0)
     write "First line"_$char(13,10)_"Second line"
-    $$$ThrowOnError(##class(%IPM.General.LogManager).EndChainedCaptureToLog())
+    do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
     $$$ThrowOnError(log.Finalize())
 
     set firstLine = ..GetLineInFile(txtPath, "First line")
