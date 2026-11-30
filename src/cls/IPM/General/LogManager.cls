@@ -16,6 +16,9 @@ Property JSONFilePath As %String;
 /// Absolute path to the TXT log file
 Property TxtFilePath As %String;
 
+/// Maximum length of IRIS file names
+Parameter MaxFileLength = 255;
+
 /// Unix timestamp marking the start time of logging
 Property TimeStampStart As %String;
 
@@ -67,17 +70,7 @@ Method InitializeLog(
 
     set ..TimeStampStart = $zdatetime($horolog,-2)
     set ..Command = fullCommand
-    if ($get(commandInfo, "") = "load") {
-        set pathToLoad = $get(commandInfo("parameters","path"))
-        set module = ##class(%IPM.Utils.Module).GetModuleObjectFromPath(pathToLoad, .found)
-        if 'found {
-            set moduleName = "module-not-found"
-        } else {
-            set moduleName = module.Name
-        }
-    } else {
-        set moduleName = $get(commandInfo("parameters","module"), "module-not-parsed")
-    }
+    set normalizedCommandForLogFileName = $zconvert($translate(fullCommand, " ", "_"), "O", "URI")
 
     try {
         // Convert namespace to lowercase and replace % in namespace with _ so filepath is valid
@@ -92,8 +85,20 @@ Method InitializeLog(
         }
         $$$ThrowOnError(##class(%File).CreateDirectoryChain(logDir))
 
+        // Leave room for "_<timestamp>.jsonl" so the full file name fits within MaxFileLength
+        set maxCommandLength = ..#MaxFileLength - $length("_" _ ..TimeStampStart _ ".jsonl") - $length(logDir)
+        if ($length(normalizedCommandForLogFileName) >= maxCommandLength) {
+            set normalizedCommandForLogFileName = $extract(normalizedCommandForLogFileName, 1, maxCommandLength)
+            // Do not leave a partial %XX escape at the end
+            if $extract(normalizedCommandForLogFileName, *) = "%" {
+                set normalizedCommandForLogFileName = $extract(normalizedCommandForLogFileName, 1, *-1)
+            } elseif $extract(normalizedCommandForLogFileName, *-1) = "%" {
+                set normalizedCommandForLogFileName = $extract(normalizedCommandForLogFileName, 1, *-2)
+            }
+        }
+
         // Set file paths with timestamp
-        set baseFileName = $get(commandInfo, "command-not-parsed") _ "_" _ moduleName _ "_" _ ..TimeStampStart
+        set baseFileName = normalizedCommandForLogFileName _ "_" _ ..TimeStampStart
         set jsonFilePath = logDir _ baseFileName _ ".jsonl"
         set txtFilePath = logDir _ baseFileName _ ".txt"
 
@@ -103,7 +108,6 @@ Method InitializeLog(
         // Get IPM version. GetVersion() returns per-module info in versionInfo("zpm") as $lb(namespace, version).
         do ##class(%IPM.Main).GetVersion("zpm", .versionInfo)
         set ipmVersion = $listget($get(versionInfo("zpm")), 2, "IPM version not found")
-
 
         // Write TXT header
         set txtStream = ##class(%Stream.FileCharacter).%New()
