@@ -42,4 +42,18 @@ Method TestMissingDirectoryFails()
     do ##class(%IPM.Main).Shell("uninstall unit-test-dir-missing")
 }
 
+Method TestMiscasedPackageFails()
+{
+    set sc = ##class(%IPM.Main).Shell("load " _ ..GetModuleDir("unit-test-dir", "miscased"))
+    do $$$AssertStatusOK(sc, "Loaded unit-test-dir-miscased")
+
+    set sc = ##class(%IPM.Main).Shell("test unit-test-dir-miscased -only")
+    do $$$AssertStatusNotOK(sc, "test phase fails when the package differs from its classes only by case")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "Did you mean UnitTestDir.Miscased?", "error suggests the correctly cased package")
+
+    do ##class(%IPM.Main).Shell("uninstall unit-test-dir-miscased")
+    // The test phase loaded the test class and failed before the step that deletes it.
+    do $system.OBJ.Delete("UnitTestDir.Miscased.Sample", "-d")
+}
+
 }
