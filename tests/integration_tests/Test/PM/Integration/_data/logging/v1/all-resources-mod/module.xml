@@ -11,7 +11,7 @@
             <Resource Name="AllResources.INC" />
             <Resource Name="AllResources.MAC" />
             <Resource Name="AllResources.GBL" />
-            <Resource Name="AllResources.Msgs.LOC" />
+            <Resource Name="AllResources.Messages.LOC" />
         </Module>
     </Document>
 </Export>
