@@ -138,6 +138,12 @@ Method OnPhase(
                     // A test package with no classes is not an error in itself, so warn and skip it.
                     set nextClass = $order(^oddDEF(..Package _ "."))
                     if $extract(nextClass, 1, $length(..Package) + 1) '= (..Package _ ".") {
+                        // CompilePackage ignores case but the rest of IPM does not, so require an exact match.
+                        $$$ThrowOnError($system.OBJ.GetPackageList(.classes, ..Package))
+                        set firstClass = $order(classes(""))
+                        if firstClass '= "" {
+                            $$$ThrowStatus($$$ERROR($$$GeneralError, "No package " _ ..Package _ " found in " _ tUnitTestDir _ ". Did you mean " _ $piece(firstClass, ".", 1, $length(..Package, ".")) _ "?"))
+                        }
                         set suppressor = ""
                         write !, "WARNING: no test classes found for package ", ..Package, " in ", tUnitTestDir, ". Skipping."
                         quit
