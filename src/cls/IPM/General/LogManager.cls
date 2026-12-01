@@ -305,7 +305,11 @@ fwd(string) [priorIOHandler,isRedirectOn] public {
         }
     } catch ex {
         do ##class(%SYS.System).WriteToConsoleLog("Exception occurred when forwarding string '"_string_"' to the prior I/O handler or current device: "_ex.DisplayString())
-        do ##class(%SYS.System).WriteToConsoleLog("Restoring "_$zname_" as I/O handler and set I/O redirection switch to 'on'.")
+
+        use $io::("^"_$zname)
+        do ##class(%Device).ReDirectIO(isRedirectOn)
+
+        do ##class(%SYS.System).WriteToConsoleLog("Restored "_$zname_" as I/O handler and set I/O redirection switch to 'on'.")
     }
 
     use $io::("^"_$zname)
