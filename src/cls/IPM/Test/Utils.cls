@@ -26,13 +26,16 @@ ClassMethod CallWithQuiesceRetry(
 
 /// Creates the namespace, its database and its default web application, retrying once on
 /// a namespace activation failure (see <method>CallWithQuiesceRetry</method>).
-ClassMethod CreateNamespace(pNSName As %String) As %Status
+/// Pass pEnableEnsemble = 0 to skip interoperability, which is slow to enable, when the namespace does not need it.
+ClassMethod CreateNamespace(
+	pNSName As %String,
+	pEnableEnsemble As %Boolean = 1) As %Status
 {
-    return ..CallWithQuiesceRetry($classname(), "CreateNamespaceOnce", pNSName)
+    return ..CallWithQuiesceRetry($classname(), "CreateNamespaceOnce", pNSName, pEnableEnsemble)
 }
 
 /// Skips the steps whose results already exist, so it is safe to call again after a failure.
-ClassMethod CreateNamespaceOnce(pNSName As %String) As %Status [ Internal ]
+ClassMethod CreateNamespaceOnce(pNSName As %String, pEnableEnsemble As %Boolean = 1) As %Status [ Internal ]
 {
     new $namespace
     set tSC = $$$OK
@@ -101,9 +104,32 @@ ClassMethod CreateNamespaceOnce(pNSName As %String) As %Status [ Internal ]
         }
 
         // Ensemble-enable namespace
-        set tSC = ##class(%EnsembleMgr).EnableNamespace(pNSName)
-        if $$$ISERR(tSC) {
-            quit
+        if pEnableEnsemble {
+            // pFromInstall=1 (4th arg) suppresses HS-specific global mappings that would otherwise
+            // point ^IRIS.Msg and its subscripts at HSLIB (read-only) on IRIS for Health.
+            set tSC = ##class(%EnsembleMgr).EnableNamespace(pNSName,,,1)
+            if $$$ISERR(tSC) {
+                quit
+            }
+            // Map ^IRIS.Msg to the namespace's own database so LOC compilation can write message domains.
+            set tMsgProps("Database") = pNSName
+            for tMsgGlobal = "IRIS.Msg", "IRIS.MsgNames" {
+                if ##class(Config.MapGlobals).Exists(pNSName, tMsgGlobal) {
+                    set tSC = ##class(Config.MapGlobals).Modify(pNSName, tMsgGlobal, .tMsgProps)
+                } else {
+                    set tSC = ##class(Config.MapGlobals).Create(pNSName, tMsgGlobal, .tMsgProps)
+                }
+                if $$$ISERR(tSC) { quit }
+            }
+            if $$$ISERR(tSC) {
+                quit
+            }
+            set tSC = ##class(Config.CPF).Write()
+            if $$$ISERR(tSC) { quit }
+            set tSC = ##class(Config.Map).MoveToActive()
+            if $$$ISERR(tSC) { quit }
+            set tSC = ##class(Config.Namespaces).Load(pNSName)
+            if $$$ISERR(tSC) { quit }
         }
 
         // Create default web application
@@ -157,6 +183,10 @@ ClassMethod DeleteNamespace(pNSName As %String) As %Status
         set tEnsTempDB = pNSName_##class(%Library.EnsembleMgr).#TEMPSUFFIX
         for tOtherDB = tSecondaryDB,tEnsTempDB {
             set tSC = $$$OK
+            // Absent unless the namespace was ensemble-enabled
+            if '##class(Config.Databases).Exists(tOtherDB) {
+                continue
+            }
             set tDB = ##class(Config.Databases).Open(tOtherDB,,.tSC)
             if $isobject(tDB) {
                 // Delete database

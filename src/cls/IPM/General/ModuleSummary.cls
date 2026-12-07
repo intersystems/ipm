@@ -64,6 +64,8 @@ ClassMethod GetLines(
     do ..AddField(lines, "Root", module.Root)
     do ..AddField(lines, "Mode", module.Mode)
     do ..AddField(lines, "Deployed", $select(module.Deployed: "yes", 1: ""))
+    // Every other packaging value installs from source.
+    do ..AddField(lines, "Packaging", $select(module.Packaging = "database": "database", 1: ""))
     do ..AddField(lines, "Repository", module.Repository)
     do ..AddField(lines, "Last updated", module.LastUpdated)
 
