@@ -356,7 +356,8 @@ ClassMethod GetModuleObjectFromPath(
     // Binary so the XML parser decodes per the encoding declaration, not the process's default file translation table
     set stream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(stream.LinkToFile(modulePath))
-    return ..GetModuleObjectFromStream(##class(%IPM.StudioDocument.Module).TransformManifest(stream), .pFound)
+    set transformed = ##class(%IPM.StudioDocument.Module).TransformManifest(stream, ##class(%Stream.GlobalBinary).%New())
+    return ..GetModuleObjectFromStream(transformed, .pFound)
 }
 
 /// Given a stream, tries to correlate it to an instance of <class>%IPM.Storage.Module</class>.

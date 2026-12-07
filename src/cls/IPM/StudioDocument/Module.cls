@@ -513,13 +513,17 @@ XData ExternalXSL
 </xsl:stylesheet>
 }
 
-/// Returns the module manifest in <var>source</var> with InternalXSL applied, so elements such as
-/// <code>&lt;UnitTest&gt;</code> and <code>&lt;FileCopy&gt;</code> become resources as the module stores them.
-ClassMethod TransformManifest(source As %Stream.Object) As %Stream.GlobalCharacter
+/// Returns <var>source</var> with InternalXSL applied, so elements such as <code>&lt;UnitTest&gt;</code> become resources.
+/// The output is encoded bytes, so pass a binary <var>transformed</var> for the XML parser to decode them per the encoding declaration.
+ClassMethod TransformManifest(
+	source As %Stream.Object,
+	transformed As %Stream.Object = "") As %Stream.Object
 {
     set xsl = ##class(%Dictionary.CompiledXData).%OpenId(..%ClassName(1) _ "||InternalXSL").Data
-    set transformed = ##class(%Stream.GlobalCharacter).%New()
-    set transformed.LineTerminator = $char(10)
+    if '$isobject(transformed) {
+        set transformed = ##class(%Stream.GlobalCharacter).%New()
+        set transformed.LineTerminator = $char(10)
+    }
     $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStream(source, xsl, .transformed))
     return transformed
 }
