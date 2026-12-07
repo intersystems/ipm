@@ -1,0 +1,20 @@
+name: Release Guard
+# Releases created by the Release workflow use GITHUB_TOKEN, so they never start this workflow.
+# Only a release someone published by hand gets here.
+on:
+  release:
+    types:
+      - released
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject hand-published release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          echo "::error::Releases are published by the Release workflow, so $TAG has no installer assets and is not on pm.community. Delete the $TAG release and the $TAG tag, then run Actions > Release with version ${TAG#v}."
+          exit 1
