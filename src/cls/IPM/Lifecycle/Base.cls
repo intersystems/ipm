@@ -1077,6 +1077,11 @@ Method %Compile(ByRef pParams) As %Status
             set tResource = orderedResourceList.GetNext(.tKey)
             quit:tKey=""
 
+            // Nothing compiles a resource inactive in the module's mode, so a CompileAfter on it is already satisfied
+            if 'tResource.IsInMode() {
+                set tHandledMap(tResource.Name) = ""
+                continue
+            }
             set tHandled = 0
             if $isobject(tResource.Processor) && tResource.IsActive("Compile") {
                 do tResource.Processor.OnPhase("Compile",.pParams,.tHandled)
@@ -1305,14 +1310,16 @@ Method %Export(
         }
 
         set tExportDependencies = $get(pParams("ExportDependencies"), ..#EXPORTDEPENDENCIES)
-        set phaseList = ..PhaseList
+        // Scoped resources ship only with -include-tests, even when the running command is test or verify.
+        set phaseList = ""
+        set ptr = 0
+        while $listnext(..PhaseList, ptr, onePhase) {
+            if '$listfind($listbuild("test", "verify"), $$$lcase(onePhase)) {
+                set phaseList = phaseList _ $listbuild(onePhase)
+            }
+        }
         if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
-            if '$listfind(phaseList, "Test") {
-                set phaseList = phaseList_$listbuild("Test")
-            }
-            if '$listfind(phaseList, "Verify") {
-                set phaseList = phaseList_$listbuild("Verify")
-            }
+            set phaseList = phaseList _ $listbuild("Test", "Verify")
         }
         set tSC = ..Module.GetResolvedReferences(.tResourceArray, tExportDependencies, phaseList, .pDependencyGraph)
         if $$$ISERR(tSC) {
@@ -1599,13 +1606,23 @@ Method %Verify(ByRef pParams) As %Status
             }
         }
 
+        // The Verify phase works on the module installed in this namespace, so its resources load there.
+        // Its root stays the original module's, set only in memory.
+        set verifyModule = ..Module
+        if ($namespace '= tInitNS) && ##class(%IPM.Storage.Module).NameExists(..Module.Name) {
+            set verifyModule = ##class(%IPM.Storage.Module).NameOpen(..Module.Name, , .tSC)
+            $$$ThrowOnError(tSC)
+            set verifyModule.Root = ..Module.Root
+            set verifyModule.Lifecycle.PhaseList = ..PhaseList
+        }
+
         // Load dependencies scoped to the "Verify" phase that are not yet installed.
-        do ##class(%IPM.Utils.Module).LoadDependencies(..Module, ..PhaseList, .pParams, "prod")
+        do ##class(%IPM.Utils.Module).LoadDependencies(verifyModule, ..PhaseList, .pParams, "prod")
 
         // End suppression before resource processors run — each handles its own output.
         set suppressor = ""
 
-        set orderedResourceList = ..Module.GetOrderedResourceList()
+        set orderedResourceList = verifyModule.GetOrderedResourceList()
         set tKey = ""
         for {
             #dim tResource As %IPM.Storage.ResourceReference

@@ -112,14 +112,22 @@ Method TestChooseGuard()
 
     // no request
     do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode. Run the command again with -prod -force (or -build -force) to replace it and keep what dev mode installed, or uninstall mode-test first for a clean install.")
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode, and installing it from a repository replaces its working copy. Run the command again with -dev to stay in dev mode, with -force to switch to prod mode and keep what dev mode installed, or uninstall mode-test first for a clean install.")
 
     // Mode="prod"
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode. Run the command again with -prod -force (or -build -force) to replace it and keep what dev mode installed, or uninstall mode-test first for a clean install.")
+    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode, and installing it from a repository replaces its working copy. Run the command again with -dev to stay in dev mode, with -force to switch to prod mode and keep what dev mode installed, or uninstall mode-test first for a clean install.")
+
+    // Mode="build" names build as the mode -force switches to
+    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build"), $listbuild("FromRepository", 1)))
+    do ..AssertChooseThrows(installed, .request, "with -force to switch to build mode")
 
     // Mode="prod", Force=1
     do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("Force", 1), $listbuild("FromRepository", 1)))
+    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
+
+    // Force=1 alone switches to prod
+    do ..BuildRequest(.request, $listbuild($listbuild("Force", 1), $listbuild("FromRepository", 1)))
     do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
 
     // Mode="dev"
@@ -157,9 +165,9 @@ Method TestChooseReadOnly()
     do ..BuildRequest(.request, $listbuild($listbuild("Name", "mode-test"), $listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 0), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
     do ..AssertChooseThrows("", .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
 
-    // installed dev, no request, Force=1, ReadOnly=1: only a requested dev mode is checked
+    // installed dev, no request, PermitDowngrade=1, ReadOnly=1: only a requested dev mode is checked
     set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("Force", 1), $listbuild("FromRepository", 1), $listbuild("ReadOnly", 1)))
+    do ..BuildRequest(.request, $listbuild($listbuild("PermitDowngrade", 1), $listbuild("FromRepository", 1), $listbuild("ReadOnly", 1)))
     do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
 }
 
@@ -194,11 +202,11 @@ Method TestChooseDependency()
     // installed dev, Upgrade=1
     set installed = {"Name":"mode-test","Mode":"dev"}
     do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 1), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode. Run the command again with -force to upgrade it and keep what dev mode installed, or load the newer version from mode-test's working copy first.")
+    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode, so it cannot be upgraded. Load the newer version from mode-test's working copy first, or uninstall mode-test.")
 
-    // the same with Force=1
+    // the same with Force=1, which applies only to the module named on the command
     do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 1), $listbuild("Force", 1), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
+    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode, so it cannot be upgraded.")
 
     // installed dev, Upgrade=0
     do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 0), $listbuild("FromRepository", 1)))
@@ -300,6 +308,46 @@ Method TestShouldMap()
     set params("NoMapping") = 1
     set module.Mode = "build"
     do $$$AssertEquals(##class(%IPM.General.Mode).ShouldMap(module, .params), 0, "build with NoMapping does not map")
+}
+
+/// The manifest parse rejects an invalid Mode on a resource or Invoke. ValidateUnitTestModes() rejects any Mode on a unit test.
+Method TestManifestModes()
+{
+    set module = ..ModuleFromManifest("<Resource Name=""X.A.CLS"" Mode=""Dev, BUILD""/><Invoke Class=""X.A"" Method=""Run"" Mode=""prod""/><UnitTest Name=""/tests/"" Package=""X.Tests"" Phase=""test""/>")
+    try {
+        do module.ValidateUnitTestModes()
+        set thrown = 0
+    } catch ex {
+        set thrown = 1
+    }
+    do $$$AssertNotTrue(thrown, "Valid modes and a UnitTest without a Mode pass")
+
+    do ..AssertManifestThrows("<Resource Name=""X.A.CLS"" Mode=""dev,staging""/>", "with value dev,staging for element Resource")
+    do ..AssertManifestThrows("<Invoke Class=""X.A"" Method=""Run"" Mode=""deploy""/>", "with value deploy for element Invoke")
+    do ..AssertManifestThrows("<UnitTest Name=""/tests/"" Package=""X.Tests"" Phase=""test"" Mode=""prod""/>", "in module 'mode-test' cannot have a Mode.")
+}
+
+/// Returns module mode-test with <var>items</var> as its manifest's contents, transformed as a load transforms them.
+Method ModuleFromManifest(items As %String) As %IPM.Storage.Module [ Private ]
+{
+    set stream = ##class(%Stream.GlobalCharacter).%New()
+    do stream.Write("<?xml version=""1.0""?><Export generator=""IRIS"" version=""26""><Document name=""mode-test.ZPM""><Module><Name>mode-test</Name><Version>1.0.0</Version>" _ items _ "</Module></Document></Export>")
+    set module = ##class(%IPM.Utils.Module).GetModuleObjectFromStream(##class(%IPM.StudioDocument.Module).TransformManifest(stream), .found)
+    do $$$AssertTrue(found, "Manifest has a module")
+    return module
+}
+
+Method AssertManifestThrows(items As %String, expectedText As %String) [ Private ]
+{
+    set thrown = 0
+    try {
+        do ..ModuleFromManifest(items).ValidateUnitTestModes()
+    } catch ex {
+        set thrown = 1
+        set text = $system.Status.GetErrorText(ex.AsStatus())
+        do $$$AssertTrue(text [ expectedText, "Expected '" _ expectedText _ "' in: " _ text)
+    }
+    do $$$AssertTrue(thrown, "Expected a throw for " _ items)
 }
 
 }

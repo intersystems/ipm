@@ -341,6 +341,7 @@ ClassMethod IsReadOnlyRepository(name As %String) As %Boolean
 }
 
 /// Given a path to a module.xml file (directory), tries to correlate it to an instance of <class>%IPM.Storage.Module</class>.
+/// Elements such as <code>&lt;UnitTest&gt;</code> become resources, as they do when the module is loaded.
 /// Throws errors.
 ClassMethod GetModuleObjectFromPath(
 	pPath As %String,
@@ -355,7 +356,7 @@ ClassMethod GetModuleObjectFromPath(
     // Binary so the XML parser decodes per the encoding declaration, not the process's default file translation table
     set stream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(stream.LinkToFile(modulePath))
-    return ..GetModuleObjectFromStream(stream,.pFound)
+    return ..GetModuleObjectFromStream(##class(%IPM.StudioDocument.Module).TransformManifest(stream), .pFound)
 }
 
 /// Given a stream, tries to correlate it to an instance of <class>%IPM.Storage.Module</class>.
@@ -1231,6 +1232,9 @@ ClassMethod LoadNewModule(
             set request("Mode") = $get(params("Mode"))
             set mode = ##class(%IPM.General.Mode).Choose(moduleCurrent, .request)
         }
+        if $isobject(pLog) {
+            $$$ThrowOnError(pLog.SetMode(mode))
+        }
 
         set tUseTransactions = (mode = "prod") && '($get(params("NoTransaction"),0) || $get(params("NoJournal"),0))
 
@@ -1240,6 +1244,24 @@ ClassMethod LoadNewModule(
                 set msg = $$$FormatText("Cannot perform an update of %1 from version %2 to %3 using the 'install' or 'load' commands. Please use the 'update' command instead. If you are intentionally trying to bypass running update steps, please use the -force flag for 'install' or 'load'.", newModuleObj.Name, fromVersionString, toVersionString)
                 $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
             }
+        }
+
+        // The remaining refusals also come before the first write, because a dev or build install has no transaction to undo one
+        set tDisplayName = ..GetModuleDocumentName(pDirectory)
+        set tModuleName = $$$lcase(tDisplayName)
+        if foundNewModuleObj {
+            // Check that on an update command with -path flag, the module in the path matches the base module specified for update.
+            if (commandLineModuleName '= "") && (newModuleObj.Name '= commandLineModuleName) && (newModuleObj.ExternalName '= commandLineModuleName){
+              set msg = $$$FormatText("The specified path does not contain a module matching the specified module to update. Module in path = %1. Specified module = %2.",newModuleObj.Name,commandLineModuleName)
+              $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
+            }
+            do newModuleObj.ValidateUnitTestModes()
+            if $isobject(newModuleObj.SystemRequirements) {
+                $$$ThrowOnError(newModuleObj.SystemRequirements.CheckRequirements())
+            }
+        }
+        if $isobject(pLog) {
+            $$$ThrowOnError(pLog.SetName(tModuleName))
         }
 
         if ($get(params("NoJournal"),0) '= 0) {
@@ -1278,33 +1300,9 @@ ClassMethod LoadNewModule(
         set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList)
         $$$ThrowOnError(tSC)
 
-        set tFirstLoaded = $order(tLoadedList(""))
-        if (tFirstLoaded = "") {
-            $$$ThrowStatus($$$ERROR($$$GeneralError,"No module definition found."))
-        }
-        if ($order(tLoadedList(tFirstLoaded)) '= "") {
-            $$$ThrowStatus($$$ERROR($$$GeneralError,"module.xml contains multiple documents."))
-        }
-        set tFirstLoaded = $$$lcase(tFirstLoaded)
-        if ($piece(tFirstLoaded,".",*) '= "zpm") {
-            $$$ThrowStatus($$$ERROR($$$GeneralError,"No module definition found."))
-        }
-
-        set tDisplayName = $piece(tFirstLoaded, ".", 1, *-1)
-        set tModuleName = $$$lcase(tDisplayName)
-
-        if foundNewModuleObj {
-            // Check that on an update command with -path flag, the module in the path matches the base module specified for update.
-            if (commandLineModuleName '= "") && (newModuleObj.Name '= commandLineModuleName) && (newModuleObj.ExternalName '= commandLineModuleName){
-              set msg = $$$FormatText("The specified path does not contain a module matching the specified module to update. Module in path = %1. Specified module = %2.",newModuleObj.Name,commandLineModuleName)
-              $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
-            }
-        }
-
         set tModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName,,.tSC)
         $$$ThrowOnError(tSC)
 		if $isobject(pLog) {
-			$$$ThrowOnError(pLog.SetName(tModuleName))
 			$$$ThrowOnError(pLog.SetVersion(tModule.VersionString))
 		}
         set tModule.Repository = pRepository
@@ -1312,8 +1310,6 @@ ClassMethod LoadNewModule(
         set tModule.Deployed = 0
         set tModule.Root = pDirectory
         $$$ThrowOnError(tModule.%Save())
-
-        $$$ThrowOnError(##class(%IPM.Storage.Module).CheckSystemRequirements(tModuleName))
 
         kill params("ModuleName") // Ensure module name is not passed down to dependency loads
         // If lock file is to be created, add the module name to params so lock file is just created for base module and not any of the dependency modules loaded
@@ -1351,6 +1347,25 @@ ClassMethod LoadNewModule(
         }
     }
     quit tSC
+}
+
+/// Throws unless <var>directory</var>'s module.xml holds exactly one module document.
+/// Returns the module's name as the document writes it. Saves nothing.
+ClassMethod GetModuleDocumentName(directory As %String) As %String
+{
+    set file = ##class(%File).NormalizeFilename(##class(%File).Construct(directory, "module.xml"))
+    $$$ThrowOnError($system.OBJ.Load(file, "-d", , .loadedList, 1))
+    set first = $order(loadedList(""))
+    if (first = "") {
+        $$$ThrowStatus($$$ERROR($$$GeneralError,"No module definition found."))
+    }
+    if ($order(loadedList(first)) '= "") {
+        $$$ThrowStatus($$$ERROR($$$GeneralError,"module.xml contains multiple documents."))
+    }
+    if ($$$lcase($piece(first, ".", *)) '= "zpm") {
+        $$$ThrowStatus($$$ERROR($$$GeneralError,"No module definition found."))
+    }
+    return $piece(first, ".", 1, *-1)
 }
 
 /// Load dependencies of a module in a synchronous manner, one at a time, in the correct order.

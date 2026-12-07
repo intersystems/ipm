@@ -184,7 +184,7 @@ This command is an alias for `module-action module-name publish`
 <modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
 <modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not already installed." />
 <modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database. Build mode always creates them." />
-<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode or replacing a module installed in dev mode." />
+<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode or replacing a module installed in dev mode. Without a mode flag, the replacement installs in prod mode." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon update, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 </command>
@@ -315,7 +315,7 @@ load C:\module\root\path -env C:\path\to\env1.json;C:\path\to\env2.json
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;." />
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
-<modifier name="force" aliases="f" value="false" description="Allows the user to 1) load a newer version of an existing module without running update steps and 2) change an installed module's mode or upgrade a dependency installed in dev mode." />
+<modifier name="force" aliases="f" value="false" description="Allows the user to 1) load a newer version of an existing module without running update steps and 2) change an installed module's mode." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon load, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
@@ -446,7 +446,7 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
-<modifier name="force" aliases="f" value="false" description="Allows the user to 1) install a newer version of an existing module without running update steps and 2) change an installed module's mode or replace a module installed in dev mode." />
+<modifier name="force" aliases="f" value="false" description="Allows the user to 1) install a newer version of an existing module without running update steps and 2) change an installed module's mode or replace a module installed in dev mode. Without a mode flag, the replacement installs in prod mode." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon install, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In dev mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
@@ -481,7 +481,7 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="build" description="Installs the module in build mode, for packaging or publishing it." />
 <modifier name="prod" description="Installs the module in prod mode, to run it. This is the default for a module that is not already installed." />
 <modifier name="map" dataAlias="Map" dataValue="1" description="Creates mappings to the default routine database. Build mode always creates them." />
-<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode or replacing a module installed in dev mode." />
+<modifier name="force" aliases="f" value="false" description="Allows changing an installed module's mode or replacing a module installed in dev mode. Without a mode flag, the replacement installs in prod mode." />
 <modifier name="env" aliases="e" dataAlias="EnvFiles" value="true" description="Semicolon separated paths to the environment files in json format. See wiki for details." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
@@ -1759,6 +1759,10 @@ ClassMethod ProcessDefaultModifiers(ByRef pCommandInfo) [ Internal ]
         }
         write !
     } elseif shouldSet {
+        // A saved mode would make every install that names another mode need -force
+        if $data(pCommandInfo("data", "Mode")) {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "The mode cannot be a default modifier. Pass -dev, -build, or -prod to each command instead."))
+        }
         merge dataArray = pCommandInfo("data")
         do ..SetNamespaceDefaultModifiers(.dataArray)
         write !, "Successfully updated default modifiers!", !
@@ -2685,7 +2689,7 @@ ClassMethod Install(
 	$$$ThrowOnError(log.Finalize($$$OK))
 }
 
-/// Sets pCommandInfo("data","Mode") from -dev, -build, or -prod. With none of them, a -DMode value stays.
+/// Sets pCommandInfo("data","Mode") from -dev, -build, or -prod.
 ClassMethod ApplyModeFlags(ByRef pCommandInfo) [ Private ]
 {
     set given = ""

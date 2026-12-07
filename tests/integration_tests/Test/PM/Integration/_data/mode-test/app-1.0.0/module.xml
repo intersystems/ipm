@@ -7,6 +7,7 @@
       <Packaging>module</Packaging>
       <SourcesRoot>src</SourcesRoot>
       <Resource Name="ModeTest.Marker.CLS"/>
+      <Resource Name="ModeTest.VerifyHelper.CLS" Scope="verify"/>
       <Invoke Class="ModeTest.Marker" Method="Set" Phase="Activate" Mode="dev">
         <Arg>activate-dev</Arg>
       </Invoke>

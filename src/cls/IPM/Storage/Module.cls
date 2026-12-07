@@ -341,23 +341,21 @@ Method HaveToDeploy() As %Boolean
     quit ''deploy
 }
 
-ClassMethod CheckSystemRequirements(pModuleName As %String) As %Status
+/// Throws if a unit test has a Mode. Parsing the manifest already rejects any other invalid Mode.
+Method ValidateUnitTestModes()
 {
-    set tSC = $$$OK
-    try {
-        set pModuleName = $$$lcase(pModuleName)
-        set tModule = ..NameOpen(pModuleName,,.tSC)
-        if '$isobject(tModule) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Module '"_pModuleName_"' not found."))
+    set key = ""
+    for {
+        set resource = ..Resources.GetNext(.key)
+        quit:key=""
+        // Only an explicit ProcessorClass can name a test processor, and resolving the default would need a lifecycle
+        continue:(resource.Mode = "")||(resource.ProcessorClass = "")
+        set processorClass = resource.ResolvedProcessorClass()
+        if $$$comClassDefined(processorClass) && $classmethod(processorClass, "%Extends", "%IPM.ResourceProcessor.Test") {
+            set msg = $$$FormatText("UnitTest '%1' in module '%2' cannot have a Mode. Unit tests load at install only in dev mode, and the test command loads them in every mode.", resource.Name, ..Name)
+            $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
         }
-        $$$ThrowOnError(tSC)
-        if ($isobject(tModule.SystemRequirements)) {
-            $$$ThrowOnError(tModule.SystemRequirements.CheckRequirements())
-        }
-    } catch ex {
-        set tSC = ex.AsStatus()
     }
-    return tSC
 }
 
 Method WriteAfterInstallMessage()
@@ -460,10 +458,6 @@ ClassMethod ExecutePhases(
 {
     set tSC = $$$OK
     try {
-        // -DMode cannot change the stored mode, but an invalid value still fails
-        if $get(pParams("Mode")) '= "" {
-            do ##class(%IPM.General.Mode).Validate(pParams("Mode"))
-        }
         set tVerbose = $get(pParams("Verbose"),0)
         set tModule = ..NameOpen(pModuleName,,.tSC)
         if '$isobject(tModule) {

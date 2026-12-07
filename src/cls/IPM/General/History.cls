@@ -25,7 +25,7 @@ Trigger PreventSQLUpdates [ Event = UPDATE, Foreach = row/object ]
 /// Get history records in the current namespace
 Query Records(
 	ascend As %Boolean,
-	limit As %Integer) As %Query(CONTAINID = 1, ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String") [ SqlProc ]
+	limit As %Integer) As %Query(CONTAINID = 1, ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String,Mode:%String") [ SqlProc ]
 {
 }
 
@@ -66,7 +66,8 @@ ClassMethod RecordsFetch(
                 qHandle.%Get("UserName"),
                 qHandle.%Get("Success"),
                 qHandle.%Get("Committed"),
-                qHandle.%Get("CommandString")
+                qHandle.%Get("CommandString"),
+                qHandle.%Get("Mode")
             )
             set AtEnd = 0
         } else {
@@ -243,7 +244,7 @@ ClassMethod DeleteHistoryGlobally(
 /// @API.Query
 Query GlobalRecords(
 	ascend As %Boolean,
-	limit As %Integer) As %Query(ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String") [ SqlProc ]
+	limit As %Integer) As %Query(ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String,Mode:%String") [ SqlProc ]
 {
 }
 
@@ -354,6 +355,7 @@ ClassMethod ShowColumns(
         $listbuild("Time", $$$Yellow),
         $listbuild("Success", $$$Default),
         $listbuild("Committed", $$$Cyan),
+        $listbuild("Mode", $$$Magenta),
         $listbuild("CommandString", $$$Red),
         $listbuild("Source", $$$Default)
     )
@@ -587,6 +589,9 @@ Storage Default
 </Value>
 <Value name="15">
 <Value>Finalized</Value>
+</Value>
+<Value name="16">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>^IPM.General.HistoryD</DataLocation>

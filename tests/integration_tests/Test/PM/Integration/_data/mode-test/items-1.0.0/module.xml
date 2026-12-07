@@ -6,7 +6,10 @@
       <Version>1.0.0</Version>
       <Packaging>module</Packaging>
       <SourcesRoot>src</SourcesRoot>
-      <Resource Name="ModeTestItems.Marker.CLS"/>
+      <Resource Name="ModeTestItems.Marker.CLS" CompileAfter="ModeTest.Dev.CLS"/>
+      <Resource Name="ModeTest.Nest.PKG"/>
+      <Resource Name="ModeTest.Nest.Sub.PKG" Mode="prod"/>
+      <Resource Name="ModeTest.Nest.Other.CLS" Mode="prod"/>
       <Resource Name="ModeTest.Dev.CLS" Mode="dev"/>
       <Resource Name="ModeTest.Build.CLS" Mode="build"/>
       <Resource Name="ModeTest.Prod.CLS" Mode="prod"/>

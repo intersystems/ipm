@@ -309,7 +309,6 @@ Method OnResolveChildren(ByRef pResourceArray) As %Status
         set tResourceInfo("Generated") = 0
         set tResourceInfo("Preload") = 0
         set tResourceInfo("Scope") = ..Phase
-        set tResourceInfo("Mode") = ..ResourceReference.Mode
         set tResourceInfo("Deploy") = 0
         set tResourceInfo("Processor") = $this
         set tResourceInfo("UnitTest") = 1

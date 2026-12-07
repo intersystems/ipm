@@ -383,6 +383,13 @@ Method AssertItemsActive(mode As %String)
     do $$$AssertTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.Deploy"), "Class ModeTest.Deploy present in " _ mode)
     set present = ##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.DeployDev")
     do $$$AssertEquals(present, (mode = "dev"), "Class ModeTest.DeployDev present in " _ mode)
+
+    // ModeTest.Nest.PKG loads its directory without the prod-only resources nested in it
+    do $$$AssertTrue(##class(%Dictionary.CompiledClass).%ExistsId("ModeTest.Nest.Outer"), "Class ModeTest.Nest.Outer compiled in " _ mode)
+    for class = "ModeTest.Nest.Sub.Item", "ModeTest.Nest.Other" {
+        set present = ##class(%Dictionary.ClassDefinition).%ExistsId(class)
+        do $$$AssertEquals(present, (mode = "prod"), "Class " _ class _ " present in " _ mode)
+    }
 }
 
 /// Returns ${mgrdir}mode-test/prod.txt, the target of mode-test-items' FileCopy.
@@ -426,14 +433,13 @@ Method TestFreshInstallStoresMode()
 
 Method TestModeFlagErrors()
 {
-    set appDir = ..GetFixtureDir("app-1.0.0")
-    do ..AssertShellFails("load " _ appDir _ " -dev -build", "Only one of -dev, -build, and -prod can be given.")
+    do ..AssertShellFails("load " _ ..GetFixtureDir("app-1.0.0") _ " -dev -build", "Only one of -dev, -build, and -prod can be given.")
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test"), "Two mode flags register no module")
-    do ..AssertShellFails("load " _ appDir _ " -DMode=bogus", "Invalid mode 'bogus'")
-    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test"), "An invalid mode registers no module")
+}
 
-    do ..AssertShellOK("load " _ appDir _ " -DMode=build")
-    do ..AssertMode("mode-test", "build")
+Method TestDefaultModifierModeRefused()
+{
+    do ..AssertShellFails("default-modifiers -set -DMode=build", "The mode cannot be a default modifier.")
 }
 
 Method TestModeChangeNeedsForce()
@@ -472,7 +478,7 @@ Method TestRepoInstallOverDev()
     set appDir = ..GetFixtureDir("app-1.0.0")
     do ..AssertShellOK("load " _ appDir _ " -dev")
     for command = "install mode-test 1.0.0", "reinstall mode-test", "update mode-test", "install mode-test 1.0.0 -prod" {
-        do ..AssertShellFails(command, "Run the command again with -prod -force")
+        do ..AssertShellFails(command, "with -force to switch to prod mode")
     }
     do ..AssertMode("mode-test", "dev")
 
@@ -580,12 +586,12 @@ Method TestDevDependencyUpgradeFails()
 {
     do ..AssertShellOK("load " _ ..GetFixtureDir("dep-1.0.0") _ " -dev")
     do ..AssertShellOK("load " _ ..GetFixtureDir("app-deps-1.0.0"))
-    set message = "Dependency mode-test-dep is installed in dev mode. Run the command again with -force to upgrade it"
+    set message = "Dependency mode-test-dep is installed in dev mode, so it cannot be upgraded."
     do ..AssertShellFails("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0"), message)
 
-    // Continues: -force upgrades it
-    do ..AssertShellOK("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0") _ " -force")
-    do $$$AssertEquals(##class(%IPM.Storage.Module).NameOpen("mode-test-dep").VersionString, "2.0.0", "mode-test-dep updated to 2.0.0")
+    // Continues: -force on the parent does not reach the dependency
+    do ..AssertShellFails("update mode-test-app -path " _ ..GetFixtureDir("app-deps-2.0.0") _ " -force", message)
+    do $$$AssertEquals(##class(%IPM.Storage.Module).NameOpen("mode-test-dep").VersionString, "1.0.0", "mode-test-dep stays at 1.0.0")
 }
 
 Method TestNestedTestDependencyNotInstalled()
@@ -675,6 +681,16 @@ Method TestProcessorSeesDeveloperMode()
 }
 
 // ===== Transactions and history by mode =====
+
+Method TestHistoryRecordsMode()
+{
+    do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -build")
+    set filter("Package") = "mode-test"
+    set rs = ##class(%IPM.General.History).GetHistory(.filter, , 1)
+    do $$$AssertTrue(rs.%Next(.sc), "History entry found")
+    $$$ThrowOnError(sc)
+    do $$$AssertEquals(rs.%Get("Mode"), "build", "History records the mode")
+}
 
 Method TestProdFailureRollsBack()
 {
@@ -767,13 +783,6 @@ Method TestPhaseCommandsUseStoredMode()
     kill ^IRIS.Temp.ModeTest
     do ..AssertShellOK("mode-test ModePhase")
     do ..AssertMarkers(..GetExpectedMarkers("modephase", "build"))
-
-    // -DMode is validated but cannot change the mode a phase command runs in
-    do ..AssertShellFails("mode-test activate -DMode=bogus", "Invalid mode 'bogus'")
-    kill ^IRIS.Temp.ModeTest
-    do ..AssertShellOK("mode-test activate -DMode=dev")
-    do ..AssertMarkers(..GetExpectedMarkers("activate", "build"), , "activate-")
-    do ..AssertMode("mode-test", "build")
 }
 
 Method TestUninstallRunsEachModulesMode()
@@ -814,8 +823,16 @@ Method TestForcedModeChangeLeftoversRemoved()
 
 Method TestUnknownModeFails()
 {
-    do ..AssertShellFails("load " _ ..GetModuleDir("mode-test-bad", "invoke"), "deploy")
     do ..AssertShellFails("load " _ ..GetModuleDir("mode-test-bad", "resource"), "staging")
+    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-bad-resource"), "Nothing is installed")
+}
+
+/// Without a transaction, a dev or build install that fails a check must fail before it writes anything.
+Method TestSystemRequirementsFailBeforeWrite()
+{
+    do ..AssertShellFails("load " _ ..GetModuleDir("mode-test-bad", "sysreq") _ " -build", "9999.1")
+    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("mode-test-bad-sysreq"), "Nothing is installed")
+    do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTestBad.SysReq"), "No class is loaded")
 }
 
 // ===== Inclusion and workspace =====
@@ -929,9 +946,9 @@ Method TestMappingsByMode()
     $$$ThrowOnError(##class(%IPM.Test.Utils).CreateNamespace(..#ScratchDB))
     // $listbuild(load flags, resource mappings expected). The unit TestShouldMap covers the other mode and flag combinations.
     set scenarios = $listbuild(
-        $listbuild("-build", $listbuild("ModeTest.PkgBuild", "ModeTest.PkgDevBuild", "^ModeTest.Build", "^ModeTest.DevBuild")),
+        $listbuild("-build", $listbuild("ModeTest.Nest", "ModeTest.PkgBuild", "ModeTest.PkgDevBuild", "^ModeTest.Build", "^ModeTest.DevBuild")),
         $listbuild("", ""),
-        $listbuild("-map", $listbuild("ModeTest.PkgProd", "^ModeTest.Prod")))
+        $listbuild("-map", $listbuild("ModeTest.Nest", "ModeTest.PkgProd", "^ModeTest.Prod")))
     set ptr = 0
     while $listnext(scenarios, ptr, scenario) {
         set flags = $listget(scenario, 1)
@@ -1178,14 +1195,23 @@ Method TestExportDepsByMode()
     do $$$AssertNotTrue(..IsClassDeployed("ModeTestDep.Deploy"), "makedeployed -r does not deploy the dev dependency's ModeTestDep.Deploy")
 }
 
-Method TestVerifyRunsProdInvokes()
+/// A full verify packages the module without its verify-scoped class, then installs it in prod mode
+/// in the VERIFY namespace and loads that class there.
+Method TestVerifyInstallsProdWithScopedResource()
 {
     do ..AssertShellOK("load " _ ..GetFixtureDir("app-1.0.0") _ " -build")
     kill ^IRIS.Temp.ModeTest
     set verifyNamespace = $namespace _ "-VERIFY"
-    do ..AssertShellOK("mode-test verify -only -DVerify.PreDeleteNamespace=1")
+    do ..AssertShellOK("mode-test verify -DVerify.PreDeleteNamespace=1")
     do $$$AssertTrue($data(^IRIS.Temp.ModeTest(verifyNamespace, "activate-prod")), "verify runs the prod Activate Invoke in " _ verifyNamespace)
     do $$$AssertNotTrue($data(^IRIS.Temp.ModeTest(verifyNamespace, "activate-build")), "verify skips the build Activate Invoke in " _ verifyNamespace)
+    do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTest.VerifyHelper"), "The verify-scoped class stays out of " _ $namespace)
+    new $namespace
+    set namespace = $namespace
+    set $namespace = verifyNamespace
+    set loaded = ##class(%Dictionary.CompiledClass).%ExistsId("ModeTest.VerifyHelper")
+    set $namespace = namespace
+    do $$$AssertTrue(loaded, "The verify-scoped class compiles in " _ verifyNamespace)
     do $$$AssertStatusOK(##class(%IPM.Utils.Build).DeleteNamespace(verifyNamespace), "Deleted " _ verifyNamespace)
 }
 
