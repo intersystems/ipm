@@ -152,8 +152,8 @@ Method WriteLogLine(
     set sc = $$$OK
     try {
         if (..Verbose || writeToTerminal) {
-            set color = $select($$$Error: $$$Red, $$$Warning: $$$Yellow, $$$Info: $$$Default, $$$Trace: $$$Magenta, 1: $$$Default)
-            write !, $$$FormattedLine(color, message)
+            set color = $case(level, $$$Error: $$$Red, $$$Warning: $$$Yellow, $$$Info: $$$Default, $$$Trace: $$$Magenta, 1: $$$Default)
+            write !, $$$FormattedLine(color, $case(level, $$$Info: "", 1: level_": ")_message)
         }
 
         if '..Initialized {
