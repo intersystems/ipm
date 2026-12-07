@@ -12,9 +12,6 @@ on:
       - v0.7.x
       - v0.9.x
       - v0.10.x
-  release:
-    types:
-      - released
 
 jobs:
   images:
@@ -27,18 +24,21 @@ jobs:
       images: ${{ needs.images.outputs.images }}
       main: ${{ needs.images.outputs.main }}
       version: ${{ steps.version.outputs.number }}
+      last-release: ${{ steps.version.outputs.last-release }}
     steps:
-      - uses: actions/checkout@master
-      - run: git fetch --depth=1 origin +refs/tags/*:refs/tags/*
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test version-base.sh
+        run: bash .github/scripts/test-version-base.sh
       - name: Setup version
         id: version
         run: |
-          VERSION=`grep -oPm1 "(?<=<Version>)[^<]+" module.xml | cut -d- -f1`
-          git tag -l | cat
-          [ $GITHUB_EVENT_NAME == 'release' ] && VERSION=${{ github.event.release.tag_name }} && VERSION=${VERSION/v/}
+          VERSION=$(bash .github/scripts/version-base.sh)
           [ $GITHUB_EVENT_NAME == 'push' ] && VERSION+=-beta && VERSION+=.$(($(git tag -l "v$VERSION.*" | sort -nt. -k4 2>/dev/null | tail -1 | cut -d. -f4)+1))
           [ $GITHUB_EVENT_NAME == 'pull_request' ] && VERSION+=-dev.${{ github.event.pull_request.number }} && VERSION+=.$(($(git tag -l "v$VERSION.*" | sort -nt. -k4 2>/dev/null | tail -1 | cut -d. -f5)+1))
           echo number=${VERSION} >> $GITHUB_OUTPUT
+          echo "last-release=$(bash .github/scripts/version-base.sh --last-release)" >> "$GITHUB_OUTPUT"
 
   build:
     timeout-minutes: 60
@@ -168,10 +168,15 @@ jobs:
           docker stop $CONTAINER
       - name: Clean install current version and test new one.
         timeout-minutes: 30
+        env:
+          LAST_RELEASE: ${{ needs.prepare.outputs.last-release }}
         run: |
           curl http://localhost:52773/registry/packages/-/all | jq
           curl http://localhost:52773/registry/packages/zpm/ | jq
-          wget https://pm.community.intersystems.com/packages/zpm/latest/installer -O /tmp/zpm.xml
+          # Start from this branch's own release line. On a maintenance branch, latest can be a newer minor.
+          FROM=${LAST_RELEASE:-latest}
+          echo "Upgrade test starts from IPM $FROM"
+          wget -q --tries=3 https://pm.community.intersystems.com/packages/zpm/"$FROM"/installer -O /tmp/zpm.xml
           CONTAINER=$(docker run --network zpm --rm -d -v /tmp/zpm.xml:/home/irisowner/zpm.xml ${{ steps.image.outputs.name }} ${{ steps.image.outputs.flags }})
           docker cp . $CONTAINER:/home/irisowner/zpm/
           echo `docker exec -i --user root $CONTAINER chmod -R 777 /home/irisowner/zpm/`
@@ -269,92 +274,16 @@ jobs:
       - prepare
       - build
     steps:
-      - uses: actions/checkout@master
-        if: github.event_name == 'release'
-        with:
-          ref: main
       - uses: actions/download-artifact@v4
         with:
           name: zpm-${{ needs.prepare.outputs.version }}
       - name: Create Beta Release
-        id: create_release
-        uses: actions/create-release@v1
         if: github.event_name == 'push'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ needs.prepare.outputs.version }}
-          release_name: v${{ needs.prepare.outputs.version }}
-          prerelease: ${{ github.event_name != 'release' }}
-      - name: Upload Beta Release Asset (versioned)
-        uses: actions/upload-release-asset@v1
-        if: github.event_name == 'push'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: zpm-${{ needs.prepare.outputs.version }}.xml
-          asset_name: zpm-${{ needs.prepare.outputs.version }}.xml
-          asset_content_type: text/xml
-      - name: Upload Beta Release Asset (versionless)
-        uses: actions/upload-release-asset@v1
-        if: github.event_name == 'push'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: zpm-${{ needs.prepare.outputs.version }}.xml
-          asset_name: zpm.xml
-          asset_content_type: text/xml
-      - name: Publish release
-        if: github.event_name == 'release'
-        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          sed -i -E "s/<Version>(.*)<\/Version>/<Version>${VERSION}<\/Version>/" module.xml
-          cat module.xml
-          CONTAINER=$(docker run -d --rm -v $(pwd):/home/irisowner/zpm/ containers.intersystems.com/intersystems/${{ needs.prepare.outputs.main }} --check-caps false)
-          sleep 5; docker exec $CONTAINER /usr/irissys/dev/Cloud/ICM/waitReady.sh
-          docker exec -i $CONTAINER iris session iris -UUSER << EOF
-            set sc=##class(%SYSTEM.OBJ).Load("/home/irisowner/zpm/preload/cls/IPM/Installer.cls","ck")
-            set sc=##class(IPM.Installer).setup("/home/irisowner/zpm/",3)
-            zpm "repo -r -name registry -url ""https://pm.community.intersystems.com/"" -username ${{ secrets.REGISTRY_USERNAME }} -password ${{ secrets.REGISTRY_PASSWORD }}":1
-            zpm "publish zpm -v -export-python-deps":1
-            halt
-          EOF
-          docker stop $CONTAINER
-      - name: Upload Public Release Asset (versioned)
-        uses: actions/upload-release-asset@v1
-        if: github.event_name == 'release'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: zpm-${{ needs.prepare.outputs.version }}.xml
-          asset_name: zpm-${{ needs.prepare.outputs.version }}.xml
-          asset_content_type: text/xml
-      - name: Upload Public Release Asset (versionless)
-        uses: actions/upload-release-asset@v1
-        if: github.event_name == 'release'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: zpm-${{ needs.prepare.outputs.version }}.xml
-          asset_name: zpm.xml
-          asset_content_type: text/xml
-      - name: Bump Release number
-        if: github.event_name == 'release'
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          NEXT_VERSION=`echo $VERSION | awk -F. '/[0-9]+\./{$NF++;print}' OFS=.`
-          [ $NEXT_VERSION != $VERSION ] && (
-            sed -i -E "s/<Version>(.*)<\/Version>/<Version>${NEXT_VERSION/v/}-SNAPSHOT<\/Version>/" module.xml
-            cat module.xml
-            git config --global user.name 'ProjectBot'
-            git config --global user.email 'bot@users.noreply.github.com'
-            git add module.xml
-            git commit -m 'auto bump version with release'
-            git push
-          )
+          cp "zpm-$VERSION.xml" zpm.xml
+          gh release create "v$VERSION" "zpm-$VERSION.xml" zpm.xml \
+            --target "$GITHUB_SHA" --title "v$VERSION" --prerelease --notes ""
