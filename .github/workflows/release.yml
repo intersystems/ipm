@@ -1,0 +1,209 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, as X.Y.Z without a leading v. Releases the head of the branch chosen above."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  checks: read
+
+concurrency:
+  group: release
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  images:
+    uses: ./.github/workflows/images.yml
+
+  prepare:
+    runs-on: ubuntu-latest
+    needs: images
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      main: ${{ needs.images.outputs.main }}
+      latest: ${{ steps.check.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check version
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$VERSION' must be X.Y.Z, with no leading v or suffix."
+            exit 1
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+            echo "::error::Tag v$VERSION already exists."
+            exit 1
+          fi
+          BASE=$(bash .github/scripts/version-base.sh)
+          if [ "$BASE" != "$VERSION" ]; then
+            echo "::error::module.xml at $GITHUB_REF_NAME is for $BASE, not $VERSION."
+            exit 1
+          fi
+          if ! grep -qF "## [$VERSION]" <(grep '^## \[' CHANGELOG.md); then
+            echo "::error::CHANGELOG.md has no '## [$VERSION]' heading."
+            exit 1
+          fi
+          # Only the highest stable version becomes GitHub's latest, so a maintenance release doesn't take it.
+          HIGHEST=$( (echo "$VERSION"; git tag -l 'v[0-9]*' | { grep -v -- - || true; } | sed 's/^v//') | sort -V | tail -1)
+          LATEST=false
+          [ "$HIGHEST" = "$VERSION" ] && LATEST=true
+          echo "Releasing $VERSION at $(git rev-parse HEAD), latest=$LATEST"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+      - name: Require passing push CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.check.outputs.sha }}
+          IMAGES: ${{ needs.images.outputs.images }}
+        run: |
+          RUNS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
+            --jq '.check_runs[] | select(.name | startswith("build (")) | "\(.name)\t\(.conclusion)"')
+          if [ -z "$RUNS" ]; then
+            echo "::error::No \"build (\" check runs on $SHA. Push CI must run first."
+            exit 1
+          fi
+          # Require the current image matrix only. Images dropped since, such as for an expired license, don't count.
+          MISSING=()
+          while read -r IMAGE; do
+            NAME="build ($IMAGE)"
+            if ! grep -qxF "$NAME"$'\t'success <<< "$RUNS"; then
+              MISSING+=("$NAME")
+            fi
+          done < <(jq -r '.[]' <<< "$IMAGES")
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            echo "::error::No successful run on $SHA for: $(IFS=,; echo "${MISSING[*]}"). Rerun those push CI jobs first."
+            exit 1
+          fi
+          echo "Every current image passed push CI on $SHA."
+
+  release:
+    runs-on: ubuntu-latest
+    needs: prepare
+    env:
+      VERSION: ${{ inputs.version }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Set image
+        id: image
+        run: |
+          IMAGE=containers.intersystems.com/intersystems/${{ needs.prepare.outputs.main }}
+          echo "name=${IMAGE}" >> "$GITHUB_OUTPUT"
+          FLAGS=
+          [[ $IMAGE == *:2021.* ]] && FLAGS=' --check-caps false'
+          [[ $IMAGE == *:2022.1.* ]] && FLAGS=' --check-caps false'
+          echo "flags=${FLAGS}" >> "$GITHUB_OUTPUT"
+      - name: Setup version
+        run: |
+          sed -i -E "s/<Version>(.*)<\/Version>/<Version>${VERSION}<\/Version>/" module.xml
+          cat module.xml
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: zpm
+          build-args: BASE=${{ steps.image.outputs.name }}
+      - name: Run temporary registry
+        timeout-minutes: 5
+        run: |
+          docker network create zpm
+          docker build -f tests/registry/Dockerfile -t registry-image .
+          REGISTRY=$(docker run --rm -d \
+            --network zpm \
+            --name registry \
+            -p 52773:52773 \
+            --network-alias registry \
+            registry-image \
+            -a "iris session iris -U%SYS '##class(Security.Users).UnExpireUserPasswords(\"*\")'")
+          sleep 5; docker exec "$REGISTRY" /usr/irissys/dev/Cloud/ICM/waitReady.sh
+          docker exec -i "$REGISTRY" iris session iris -UUSER << EOF
+            zpm "install zpm-registry"
+            halt
+          EOF
+          docker logs "$REGISTRY"
+      - name: Build installer
+        timeout-minutes: 15
+        run: |
+          # Named so the registry publish step below reuses this container.
+          docker run --network zpm -d --rm --name zpm-release zpm ${{ steps.image.outputs.flags }}
+          sleep 5; docker exec zpm-release /usr/irissys/dev/Cloud/ICM/waitReady.sh
+          docker cp . zpm-release:/home/irisowner/zpm/
+          docker exec -i --user root zpm-release chmod -R 777 /home/irisowner/zpm/
+          docker exec -i zpm-release iris session iris -UUSER << EOF
+            zpm "repo -r -name registry -url ""http://registry:52773/registry/"" -username admin -password SYS":1
+            zpm "publish zpm -v -export-python-deps":1
+            halt
+          EOF
+          wget -q http://localhost:52773/registry/packages/zpm/latest/installer -O "zpm-$VERSION.xml"
+      - name: Smoke test installer
+        timeout-minutes: 15
+        run: |
+          CONTAINER=$(docker run --network zpm --rm -d ${{ steps.image.outputs.name }} ${{ steps.image.outputs.flags }})
+          docker cp "zpm-$VERSION.xml" "$CONTAINER":/home/irisowner/zpm.xml
+          sleep 5; docker exec "$CONTAINER" /usr/irissys/dev/Cloud/ICM/waitReady.sh
+          OUTPUT=$(docker exec -i "$CONTAINER" iris session iris -U%SYS << 'EOF'
+            set sc = ##class(%SYSTEM.OBJ).Load("/home/irisowner/zpm.xml", "ck")
+            if +sc=0 do ##class(%SYSTEM.Process).Terminate(,1)
+            write "IPMVERSION=",##class(%IPM.Storage.Module).NameOpen("zpm").VersionString,!
+            halt
+          EOF
+          )
+          echo "$OUTPUT"
+          docker stop "$CONTAINER"
+          if ! grep -qF "IPMVERSION=$VERSION" <<< "$OUTPUT"; then
+            echo "::error::The installer did not install IPM $VERSION."
+            exit 1
+          fi
+      - name: Create draft release
+        run: |
+          awk -v heading="## [$VERSION]" 'index($0, heading) == 1 { found = 1; next } found && /^## \[/ { exit } found' CHANGELOG.md > notes.md
+          # A rerun replaces the draft an earlier attempt left. prepare already ruled out a published release.
+          while [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; do
+            gh release delete "v$VERSION" --yes
+          done
+          cp "zpm-$VERSION.xml" zpm.xml
+          gh release create "v$VERSION" "zpm-$VERSION.xml" zpm.xml \
+            --draft --target "$SHA" --title "v$VERSION" --notes-file notes.md
+      - name: Publish to pm.community
+        if: github.repository == 'intersystems/ipm'
+        timeout-minutes: 15
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          if curl -sf "https://pm.community.intersystems.com/packages/zpm/$VERSION" > /dev/null; then
+            echo "zpm $VERSION already on registry, skipping"
+            exit 0
+          fi
+          docker exec -i zpm-release iris session iris -UUSER << EOF
+            zpm "repo -r -name registry -url ""https://pm.community.intersystems.com/"" -username $REGISTRY_USERNAME -password $REGISTRY_PASSWORD":1
+            zpm "publish zpm -v -export-python-deps":1
+            halt
+          EOF
+      - name: Publish release
+        if: github.repository == 'intersystems/ipm'
+        env:
+          LATEST: ${{ needs.prepare.outputs.latest }}
+        run: gh release edit "v$VERSION" --draft=false --latest="$LATEST"
+      - name: Stop containers
+        if: always()
+        run: |
+          docker ps -q --filter network=zpm | xargs -r docker stop || true
+          docker network rm zpm || true
