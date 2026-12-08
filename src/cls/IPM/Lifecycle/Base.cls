@@ -611,9 +611,7 @@ Method %Initialize(ByRef pParams) As %Status
 }
 
 /// Adds each of module's <Mapping> elements to the current namespace.
-ClassMethod ApplyModuleMappings(
-	module As %IPM.Storage.Module,
-	verbose As %Boolean = 0)
+ClassMethod ApplyModuleMappings(module As %IPM.Storage.Module)
 {
     set key = ""
     for {
@@ -632,9 +630,7 @@ ClassMethod ApplyModuleMappings(
             "PKG":##class(%IPM.Utils.Module).AddPackageMapping($namespace,name,source),
             "":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"ALL",source))
         $$$ThrowOnError(sc)
-        if verbose {
-            write !, "Added "_extension_" mapping "_name_" from database "_source
-        }
+        $$$LogLine("Added "_extension_" mapping "_name_" from database "_source)
     }
 }
 
@@ -685,7 +681,7 @@ Method %Reload(ByRef pParams) As %Status
         set ..Module = ##class(%IPM.Storage.Module).NameOpen(tModuleName,,.tSC)
         $$$ThrowOnError(tSC)
 
-        do ..ApplyModuleMappings(..Module, tVerbose)
+        do ..ApplyModuleMappings(..Module)
 
         $$$ThrowOnError(..InstallOrDownloadPythonRequirements(tRoot, .pParams))
 
@@ -783,13 +779,11 @@ Method InstallOrDownloadPythonRequirements(
         if download {
             set processType = "Download Python wheels"
             do ..Log(processType _ " START")
-            write:tVerbose !
+            $$$LogLine("")
             set wheelsPath = ##class(%File).NormalizeFilename("wheels", pRoot)
             set command = ..ResolvePipCaller(.pParams) _ $listbuild("download", "-r", "requirements.txt", "-d", wheelsPath, "--python-version", tPyVersion, "--only-binary=:all:") _ $listfromstring(tExtraPipFlags, " ")
-            if tVerbose {
-                write !, "Running "
-                zwrite command
-            } else {
+            $$$LogLine("Running "_$listtostring(command, " "))
+            if 'tVerbose {
                 set stdout = ""
             }
             set sc = ##class(%IPM.Utils.Module).RunCommand(pRoot, command, .stdout)
@@ -797,7 +791,7 @@ Method InstallOrDownloadPythonRequirements(
         } else {
             set processType = "requirements.txt"
             do ..Log(processType _ " START")
-            write:tVerbose !
+            $$$LogLine("")
             set pipArgs = $listbuild("install", "-r", "requirements.txt", "--python-version", tPyVersion, "--only-binary=:all:") _ $listfromstring(tExtraPipFlags, " ")
             set tSC = ##class(%IPM.Utils.Module).PipInstall(pipArgs, target, 'tVerbose, tVerbose, pRoot, .pParams)
             $$$ThrowOnError(tSC)
@@ -1891,7 +1885,6 @@ Method %ApplyUpdateSteps(ByRef pParams) As %Status
         if $system.Mirror.IsMember() && $system.Mirror.IsPrimary() {
             $$$LogLine("You are running update steps on the primary member of a mirror. It is recommended to start the update process on a backup instance to minimize downtime.", $$$Warning, 1)
         }
-        // TODO: Add log file param after logging meeting discussion
         $$$ThrowOnError(..Module.HandleAllUpdateSteps())
     } catch e {
         set sc = e.AsStatus()
