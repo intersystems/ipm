@@ -227,6 +227,39 @@ ClassMethod DeleteNamespace(pNSName As %String) As %Status
     quit tFinalStatus
 }
 
+/// Creates the namespace as <method>CreateNamespace</method> does, without interoperability, and moves its globals
+/// to a new database pNSName_"G" in ${mgrdir}. Database packaging and the database swap dismount the routines
+/// database, and the separate globals database keeps IPM's module registry mounted meanwhile.
+/// Delete it with <method>DeleteNamespace</method> and then <method>DeleteGlobalsDatabase</method>.
+/// <example>
+/// $$$ThrowOnError(##class(%IPM.Test.Utils).CreateNamespaceWithGlobalsDatabase("MYTESTNS"))
+/// </example>
+ClassMethod CreateNamespaceWithGlobalsDatabase(pNSName As %String) As %Status
+{
+    new $namespace
+    try {
+        $$$ThrowOnError(..CreateNamespace(pNSName, 0))
+        // Left over from a previous run
+        $$$ThrowOnError(..DeleteGlobalsDatabase(pNSName))
+        set name = pNSName _ "G"
+        $$$ThrowOnError(##class(%IPM.Utils.Build).CreateDatabase(name))
+        set $namespace = "%SYS"
+        $$$ThrowOnError(##class(Config.Namespaces).Get(pNSName, .namespaceProperties))
+        set namespaceProperties("Globals") = name
+        $$$ThrowOnError(##class(Config.Namespaces).Modify(pNSName, .namespaceProperties))
+    } catch e {
+        return e.AsStatus()
+    }
+    return $$$OK
+}
+
+/// Deletes the globals database that <method>CreateNamespaceWithGlobalsDatabase</method> creates for pNSName,
+/// whatever part of it exists.
+ClassMethod DeleteGlobalsDatabase(pNSName As %String) As %Status
+{
+    return ##class(%IPM.Utils.Build).DeleteDatabase(pNSName _ "G")
+}
+
 ClassMethod CreateUser(
 	pName As %String,
 	pPassword As %String,

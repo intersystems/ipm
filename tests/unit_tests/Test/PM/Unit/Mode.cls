@@ -289,6 +289,26 @@ Method TestIsActive()
     do $$$AssertEquals(devTest.IsActive("Test"), 0, "Mode=dev is inactive in a prod install even in scope")
 }
 
+Method TestVerifyScopeOnlyInVerifyPhase()
+{
+    set module = ##class(%IPM.Storage.Module).%New()
+    set module.Mode = "build"
+    set module.Lifecycle = ##class(%IPM.Lifecycle.Module).%New(module)
+    set module.Lifecycle.PhaseList = $listbuild("Reload", "Compile", "Test", "Package", "Verify")
+
+    set verifyScoped = ##class(%IPM.Storage.ResourceReference).%New()
+    set verifyScoped.Scope = "verify"
+    set verifyScoped.Module = module
+    do $$$AssertEquals(verifyScoped.IsInScope("Reload"), 0, "Scope=verify is out of scope in Reload")
+    do $$$AssertEquals(verifyScoped.IsInScope("Compile"), 0, "Scope=verify is out of scope in Compile")
+    do $$$AssertEquals(verifyScoped.IsInScope("Verify"), 1, "Scope=verify is in scope in Verify")
+
+    set testScoped = ##class(%IPM.Storage.ResourceReference).%New()
+    set testScoped.Scope = "test"
+    set testScoped.Module = module
+    do $$$AssertEquals(testScoped.IsInScope("Reload"), 1, "Scope=test is in scope in Reload when the phases include Test")
+}
+
 Method TestShouldMap()
 {
     set module = ##class(%IPM.Storage.Module).%New()

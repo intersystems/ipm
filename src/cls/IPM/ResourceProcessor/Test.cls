@@ -415,22 +415,31 @@ Method OwnsClassName(className As %String) As %Boolean
     quit (className = ..Package) || ($extract(className, 1, $length(..Package) + 1) = (..Package _ "."))
 }
 
+/// Loads the unit test directory and compiles the declared Package or Class, without running any tests.
+Method LoadTests(verbose As %Boolean = 0)
+{
+    set unitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root _ ..ResourceReference.Name)
+    $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(unitTestDir, verbose, , ..Format))
+    // A directory without the declared tests is not an error, but compiling them would fail with "Nothing to compile"
+    quit:'..AreTestsLoaded()
+    set flags = "ck" _ $select(verbose: "d", 1: "-d")
+    if ..Package '= "" {
+        $$$ThrowOnError($system.OBJ.CompilePackage(..Package, flags))
+    } elseif ..Class '= "" {
+        $$$ThrowOnError($system.OBJ.Compile(..Class, flags))
+    }
+}
+
 Method OnSync(ByRef modifiedPaths, ByRef deletedPaths, ByRef params, Output handled As %Boolean = 0) As %Status
 {
     set sc = $$$OK
     set handled = 1
     try {
         set verbose = $get(params("Verbose"))
-        set unitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root _ ..ResourceReference.Name)
 
         // Reload all test files in the directory, then compile so %Extends checks are valid below.
         // New test classes may not yet be in ^oddDEF, so we can't limit to changed files here.
-        $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(unitTestDir, verbose, .loadedList, ..Format))
-        if ..Package '= "" {
-            $$$ThrowOnError($system.OBJ.CompilePackage(..Package, "ck"_$select(verbose:"d",1:"-d")))
-        } elseif ..Class '= "" {
-            $$$ThrowOnError($system.OBJ.Compile(..Class, "ck"_$select(verbose:"d",1:"-d")))
-        }
+        do ..LoadTests(verbose)
 
         // Record changed TestCase subclasses for SyncRunTests.
         // relPath is relative to module root (e.g. "tests/unit/SyncTest/Tests/Trivial.cls").

@@ -136,6 +136,11 @@ Method %Package(ByRef pParams) As %Status
     set tSC = $$$OK
     try {
         do ..CheckPackageable()
+        do ..UnloadTestResources(.pParams)
+        // <UnitTest> directories need no load, since the export copies them from the module root
+        if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
+            do ..LoadTestResources(.pParams, 0)
+        }
         if ($get(pParams("ExportDependencies"), 0)) {
             set pParams("Recurse") = 1
         }

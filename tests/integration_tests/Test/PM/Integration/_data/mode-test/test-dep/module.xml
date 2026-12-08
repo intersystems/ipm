@@ -7,6 +7,12 @@
       <Packaging>module</Packaging>
       <SourcesRoot>src</SourcesRoot>
       <Resource Name="ModeTestTestDep.Marker.CLS"/>
+      <Dependencies>
+        <ModuleReference>
+          <Name>mode-test-testdep-lib</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
     </Module>
   </Document>
 </Export>

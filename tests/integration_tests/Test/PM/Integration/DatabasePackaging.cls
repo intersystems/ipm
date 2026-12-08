@@ -15,10 +15,6 @@ Property PackageOutputDir As %String;
 /// wiped per test. Created in OnBeforeAllTests, removed in OnAfterAllTests.
 Property SharedPackageDir As %String;
 
-/// Globals databases created per-test — cleaned up in OnAfterOneTest.
-/// Separate from the routines DB so dismounting during package-database doesn't lose IPM metadata.
-Property CreatedGlobalsDatabases As %List;
-
 /// Web applications any test in this class causes to be created, by name. They live in %SYS, so
 /// deleting the namespace one points at does not remove it; they are deleted in OnAfterAllTests.
 /// Register with AddWebAppForDeletion before the call that creates one, so an assertion failure
@@ -53,45 +49,6 @@ Property SharedNS1 As %String;
 /// module in this namespace (e.g. lune, pycparser, six are already taken).
 Property SharedNS2 As %String;
 
-/// Globals databases for shared namespaces — tracked separately since they outlive individual tests.
-/// Cleaned up in OnAfterAllTests.
-Property SharedGlobalsDatabases As %List;
-
-/// Directory this fixture puts a test-created database in, by the convention CreateTestNamespace
-/// uses when it makes one. Deliberately not a Config.Databases lookup: cleanup paths run when the
-/// entry is already gone, or was never created because a previous run died early.
-/// Not named Test* — %UnitTest.TestCase would run it as a test case.
-ClassMethod FixtureDatabaseDirectory(dbName As %String) As %String
-{
-    quit ##class(%Library.File).NormalizeDirectory(##class(%Library.File).ManagerDirectory() _ dbName)
-}
-
-/// Dismounts and deletes a database CreateTestNamespace created, then removes its directory.
-/// Tolerates a database that is already partly or wholly gone.
-ClassMethod DeleteFixtureDatabase(dbName As %String) As %Status
-{
-    set dbPath = ..FixtureDatabaseDirectory(dbName)
-    set ns = $namespace
-    set sc = $$$OK
-    try {
-        set $namespace = "%SYS"
-        do ##class(SYS.Database).DismountDatabase(dbPath)
-        if ##class(Config.Databases).Exists(dbName) {
-            $$$ThrowOnError(##class(Config.Databases).Delete(dbName))
-        }
-        if ##class(%Library.File).Exists(##class(%Library.File).NormalizeFilename("IRIS.DAT", dbPath)) {
-            $$$ThrowOnError(##class(SYS.Database).DeleteDatabase(dbPath))
-        }
-    } catch ex {
-        set sc = ex.AsStatus()
-    }
-    set $namespace = ns
-    if ##class(%Library.File).DirectoryExists(dbPath) {
-        do ##class(%IPM.Utils.File).RemoveDirectoryTree(dbPath)
-    }
-    quit sc
-}
-
 /// Cached .tgz paths for modules packaged identically by more than one test, keyed by module name.
 /// Reuse is safe: `load <tgz>` extracts to a temp directory and copies from there, so the archive
 /// itself is never modified by an install (including the swap and tamper flows).
@@ -103,7 +60,6 @@ Method OnBeforeAllTests() As %Status
     set ..OriginalNamespace = $namespace
     set ..SharedNS1 = ""
     set ..SharedNS2 = ""
-    set ..SharedGlobalsDatabases = ""
     set ..WebAppsForDeletion = ""
     set ..PathsForDeletion = ""
 
@@ -117,7 +73,7 @@ Method OnBeforeAllTests() As %Status
         set ns = "TESTDBPKGNS" _ i
         do ##class(%IPM.Test.Utils).DeleteNamespace(ns)
         // Best-effort: there is usually nothing left from a previous clean run.
-        do ..DeleteFixtureDatabase(ns _ "G")
+        do ##class(%IPM.Test.Utils).DeleteGlobalsDatabase(ns)
     }
     quit $$$OK
 }
@@ -127,7 +83,6 @@ Method OnBeforeAllTests() As %Status
 Method OnBeforeOneTest() As %Status
 {
     set ..CreatedNamespaces = ""
-    set ..CreatedGlobalsDatabases = ""
     set ..PackageOutputDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "pkg-test-output")
     if ##class(%Library.File).DirectoryExists(..PackageOutputDir) {
         do ##class(%IPM.Utils.File).RemoveDirectoryTree(..PackageOutputDir)
@@ -147,12 +102,7 @@ Method OnAfterOneTest() As %Status
         set ns = $listget(..CreatedNamespaces, i)
         if (ns '= "") {
             set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(ns))
-        }
-    }
-    for i=1:1:$listlength(..CreatedGlobalsDatabases) {
-        set dbName = $listget(..CreatedGlobalsDatabases, i)
-        if dbName '= "" {
-            set sc = $$$ADDSC(sc, ..DeleteFixtureDatabase(dbName))
+            set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteGlobalsDatabase(ns))
         }
     }
     return sc
@@ -187,22 +137,15 @@ Method OnAfterAllTests() As %Status
         }
     }
 
-    if ..SharedNS1 '= "" {
-        set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(..SharedNS1))
-    }
-    if ..SharedNS2 '= "" {
-        set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(..SharedNS2))
+    for ns = ..SharedNS1, ..SharedNS2 {
+        if ns '= "" {
+            set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(ns))
+            set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteGlobalsDatabase(ns))
+        }
     }
 
     if (..SharedPackageDir '= "") && ##class(%Library.File).DirectoryExists(..SharedPackageDir) {
         do ##class(%IPM.Utils.File).RemoveDirectoryTree(..SharedPackageDir)
-    }
-
-    for i=1:1:$listlength(..SharedGlobalsDatabases) {
-        set dbName = $listget(..SharedGlobalsDatabases, i)
-        if dbName '= "" {
-            set sc = $$$ADDSC(sc, ..DeleteFixtureDatabase(dbName))
-        }
     }
 
     return sc
@@ -213,63 +156,19 @@ Method OnAfterAllTests() As %Status
 /// package-database or database swap without losing IPM metadata globals.
 Method CreateTestNamespace(pNamespace As %String) As %Status
 {
-    // Create the standard namespace (initially Globals=pNamespace, Routines=pNamespace)
-    set sc = ##class(%IPM.Test.Utils).CreateNamespace(pNamespace, 0)
-    if $$$ISERR(sc) {
-        return sc
-    }
+    set sc = ##class(%IPM.Test.Utils).CreateNamespaceWithGlobalsDatabase(pNamespace)
+    // Tracked even on failure, so OnAfterOneTest removes whatever part was created
     set ..CreatedNamespaces = ..CreatedNamespaces _ $listbuild(pNamespace)
-
-    // Create a dedicated globals database so dismounting the routines DB
-    // during packaging or swap doesn't lose IPM metadata (^IPM.Storage.*)
-    set globalsDBName = pNamespace _ "G"
-    // Resolved before the %SYS switch below, which cannot dispatch to this class.
-    set globalsPath = ..FixtureDatabaseDirectory(globalsDBName)
-    // Leftover state from a previous test run
-    do ..DeleteFixtureDatabase(globalsDBName)
-    set sc = $$$OK
-    try {
-        new $namespace
-        set $namespace = "%SYS"
-
-        if '##class(%Library.File).CreateDirectory(globalsPath, .result) {
-            set tMsg = "Failed to create globals DB directory: " _ result
-            $$$ThrowStatus($$$ERROR($$$GeneralError, tMsg))
-        }
-
-        $$$ThrowOnError(##class(SYS.Database).CreateDatabase(globalsPath))
-
-        set dbProps("Directory") = globalsPath
-        set dbProps("MountRequired") = 1
-        $$$ThrowOnError(##class(Config.Databases).Create(globalsDBName, .dbProps))
-
-        set mountSC = ##class(SYS.Database).MountDatabase(globalsPath)
-        if $$$ISERR(mountSC) && '$system.Status.Equals(mountSC, $$$ERRORCODE($$$AlreadyMounted)) {
-            $$$ThrowOnError(mountSC)
-        }
-
-        $$$ThrowOnError(##class(Config.Namespaces).Get(pNamespace, .nsProps))
-        set nsProps("Globals") = globalsDBName
-        $$$ThrowOnError(##class(Config.Namespaces).Modify(pNamespace, .nsProps))
-
-        set ..CreatedGlobalsDatabases = ..CreatedGlobalsDatabases _ $listbuild(globalsDBName)
-    } catch ex {
-        set sc = ex.AsStatus()
-    }
     return sc
 }
 
 /// Moves the namespace CreateTestNamespace just registered from per-test tracking to shared
 /// tracking, so OnAfterOneTest does not tear down a namespace later tests still need.
-/// Call immediately after CreateTestNamespace — it operates on the last entry of each list.
+/// Call immediately after CreateTestNamespace — it operates on the last entry of the list.
 Method PromoteLastCreatedToShared()
 {
     set lastIdx = $listlength(..CreatedNamespaces)
     set ..CreatedNamespaces = $list(..CreatedNamespaces, 1, lastIdx - 1)
-    set lastIdx = $listlength(..CreatedGlobalsDatabases)
-    set lastDB = $list(..CreatedGlobalsDatabases, lastIdx)
-    set ..CreatedGlobalsDatabases = $list(..CreatedGlobalsDatabases, 1, lastIdx - 1)
-    set ..SharedGlobalsDatabases = ..SharedGlobalsDatabases _ $listbuild(lastDB)
 }
 
 /// Records a web application name for deletion in OnAfterAllTests.

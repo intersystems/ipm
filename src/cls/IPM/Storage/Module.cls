@@ -1314,10 +1314,17 @@ Method ProcessSingleDependencyIterative(
 /// returned list includes pModuleName itself. Callers use it only as a membership test.
 /// Use <method>GetDependencyNames</method> instead when you need the dependencies of a module you
 /// already have open, without the module itself, in dependency order.
-ClassMethod GetKnownDependencies(pModuleName As %String) As %List
+/// With unscopedOnly, follows only references without a Scope.
+ClassMethod GetKnownDependencies(
+	pModuleName As %String,
+	unscopedOnly As %Boolean = 0) As %List
 {
     set tStatement = ##class(%SQL.Statement).%New()
-    $$$ThrowOnError(tStatement.%Prepare("select Dependencies_Name as ModuleName from %IPM_Storage.ModuleItem_Dependencies where ModuleItem->Name = ?"))
+    set tQuery = "select Dependencies_Name as ModuleName from %IPM_Storage.ModuleItem_Dependencies where ModuleItem->Name = ?"
+    if unscopedOnly {
+        set tQuery = tQuery _ " and Dependencies_Scope is null"
+    }
+    $$$ThrowOnError(tStatement.%Prepare(tQuery))
 
     set tKnownDependencyList = ""
     set tSearchList = $listbuild(pModuleName)

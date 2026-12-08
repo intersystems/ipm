@@ -311,7 +311,6 @@ Method %Clean(ByRef pParams) As %Status
         set tVerbose = $get(pParams("Verbose"))
         set tLevel = $get(pParams("Clean","Level"),0)
         set tRecurse = $get(pParams("Clean","Recurse"),1)
-        set tRemoveMapped = $get(pParams("Clean","GlobalScope"),0)
 
         // Create an instance of the repository manager singleton
         // This makes it available at lower stack levels, which helps
@@ -326,104 +325,11 @@ Method %Clean(ByRef pParams) As %Status
         }
 
         if (tLevel > 0) {
-            set orderedResourceList = ..Module.GetOrderedResourceList()
-            set tKey = ""
-            for {
-                #dim tResource As %IPM.Storage.ResourceReference
-                set tResource = orderedResourceList.GetNext(.tKey)
-                quit:tKey=""
-
-                if $isobject(tResource.Processor) && tResource.IsActive("Clean") {
-                    set tSC = tResource.Processor.OnPhase("Clean",.pParams,.tResourceHandled)
-                    $$$ThrowOnError(tSC)
-                    if (tResourceHandled) {
-                        continue
-                    }
-                }
-
-                kill tResourceChildren
-                do tResource.ResolveChildren(.tResourceChildren)
-                set tChildKey = ""
-                for {
-                    set tChildKey = $order(tResourceChildren(tChildKey))
-                    quit:tChildKey=""
-
-                    if ($extract(tChildKey) = "/") {
-                        continue
-                    }
-
-                    set tName = $piece(tChildKey,".",1,*-1)
-                    set tExt = $zconvert($piece(tChildKey,".",*),"U")
-                    continue:tExt=""
-                    continue:tName=""
-                    set tDeleteArray(tExt,tName) = ""
-                }
-            }
-
-            // Pass 1: non-projection classes
-            // Pass 2: projection classes (extending %Projection.AbstractProjection)
-            // This gives RemoveProjection a decent chance of working if other classes in the module define projections of that type.
-            for tPass = 1,2 {
-                if $data(tDeleteArray("CLS")) {
-                    kill tClassArray,tDeferArray
-                    merge tClassArray = tDeleteArray("CLS")
-                    set tClassKey = ""
-                    for {
-                        set tClassKey = $order(tClassArray(tClassKey))
-                        quit:tClassKey=""
-
-                        if 'tRemoveMapped && ##class(%Library.RoutineMgr).IsMapped(tClassKey_".CLS") {
-                            write !,"WARNING: Skipping mapped resource ",tClassKey,".CLS"
-                            continue
-                        }
-
-                        set tComClassDefined = $$$comClassDefined(tClassKey)
-                        if tComClassDefined || $$$defClassDefined(tClassKey) {
-                            // Test for (primary super) [ "~%Projection.AbstractProjection~" rather than $classmethod/%Extends to avoid <CLASS DOES NOT EXIST>
-                            if (tPass = 1) && tComClassDefined && ($$$comClassKeyGet(tClassKey,$$$cCLASSprimarysuper) [ "~%Projection.AbstractProjection~") {
-                                set tDeferArray(tClassKey) = ""
-                                continue
-                            }
-                            set tDelSC = $system.OBJ.Delete(tClassKey,$select(tVerbose:"d",1:"-d"))
-                            if $$$ISERR(tDelSC) {
-                                write !,"WARNING: ",$system.Status.GetErrorText(tDelSC)
-                            }
-                        }
-                    }
-                    kill tDeleteArray("CLS")
-                    merge tDeleteArray("CLS") = tDeferArray
-                }
-            }
-
-            kill tDeleteArray("PKG") // Handled above due to ResolveChildren
-
-            // Clean up other items individually.
-            if $data(tDeleteArray) {
-                set tType = ""
-                for {
-                    set tType = $order(tDeleteArray(tType))
-                    quit:tType=""
-
-                    set tItem = ""
-                    for {
-                        set tItem = $order(tDeleteArray(tType,tItem))
-                        quit:tItem=""
-
-                        set tFullName = tItem_"."_tType
-
-                        if 'tRemoveMapped && ##class(%Library.RoutineMgr).IsMapped(tFullName) {
-                            write !,"WARNING: Skipping mapped resource ",tFullName
-                            continue
-                        }
-
-                        if tVerbose {
-                            write !,"Deleting ",tFullName
-                        }
-                        set tDelSC = ##class(%Library.RoutineMgr).Delete(tFullName)
-                        if $$$ISERR(tDelSC) {
-                            write !,"WARNING: "_$system.Status.GetErrorText(tDelSC)
-                        }
-                    }
+            set deleteSC = ..DeleteResourceDocuments(.pParams)
+            if $$$ISERR(deleteSC) {
+                do $system.Status.DecomposeStatus(deleteSC, .errors)
+                for i = 1:1:errors {
+                    write !,"WARNING: ",errors(i)
                 }
             }
         }
@@ -502,6 +408,127 @@ Method %Clean(ByRef pParams) As %Status
         set tSC = e.AsStatus()
     }
     quit tSC
+}
+
+/// Deletes the documents the module's resources resolve to, after running each processor's Clean, which may
+/// handle the resource itself. With testCodeOnly, deletes only the documents of resources <method>IsTestCode</method>
+/// accepts, and runs no processor's Clean.
+/// Returns the errors of the documents it could not delete, rather than stopping at the first.
+Method DeleteResourceDocuments(
+	ByRef params,
+	testCodeOnly As %Boolean = 0) As %Status
+{
+    set verbose = $get(params("Verbose"))
+    set removeMapped = $get(params("Clean","GlobalScope"),0)
+    set sc = $$$OK
+    set orderedResourceList = ..Module.GetOrderedResourceList()
+    set key = ""
+    for {
+        #dim resource As %IPM.Storage.ResourceReference
+        set resource = orderedResourceList.GetNext(.key)
+        quit:key=""
+
+        if testCodeOnly {
+            continue:'..IsTestCode(resource)
+        } elseif $isobject(resource.Processor) && resource.IsActive("Clean") {
+            $$$ThrowOnError(resource.Processor.OnPhase("Clean",.params,.resourceHandled))
+            if resourceHandled {
+                continue
+            }
+        }
+
+        kill children
+        do resource.ResolveChildren(.children)
+        set childKey = ""
+        for {
+            set childKey = $order(children(childKey))
+            quit:childKey=""
+
+            if ($extract(childKey) = "/") {
+                continue
+            }
+
+            set name = $piece(childKey,".",1,*-1)
+            set extension = $zconvert($piece(childKey,".",*),"U")
+            continue:extension=""
+            continue:name=""
+            set deleteArray(extension,name) = ""
+        }
+    }
+
+    // Pass 1: non-projection classes
+    // Pass 2: projection classes (extending %Projection.AbstractProjection)
+    // This gives RemoveProjection a decent chance of working if other classes in the module define projections of that type.
+    for pass = 1,2 {
+        if $data(deleteArray("CLS")) {
+            kill classArray,deferArray
+            merge classArray = deleteArray("CLS")
+            set className = ""
+            for {
+                set className = $order(classArray(className))
+                quit:className=""
+
+                if 'removeMapped && ##class(%Library.RoutineMgr).IsMapped(className_".CLS") {
+                    write !,"WARNING: Skipping mapped resource ",className,".CLS"
+                    continue
+                }
+
+                set compiled = $$$comClassDefined(className)
+                if compiled || $$$defClassDefined(className) {
+                    // Test for (primary super) [ "~%Projection.AbstractProjection~" rather than $classmethod/%Extends to avoid <CLASS DOES NOT EXIST>
+                    if (pass = 1) && compiled && ($$$comClassKeyGet(className,$$$cCLASSprimarysuper) [ "~%Projection.AbstractProjection~") {
+                        set deferArray(className) = ""
+                        continue
+                    }
+                    set sc = $$$ADDSC(sc, $system.OBJ.Delete(className,$select(verbose:"d",1:"-d")))
+                }
+            }
+            kill deleteArray("CLS")
+            merge deleteArray("CLS") = deferArray
+        }
+    }
+
+    kill deleteArray("PKG") // Handled above due to ResolveChildren
+
+    // Clean up other items individually.
+    set type = ""
+    for {
+        set type = $order(deleteArray(type))
+        quit:type=""
+
+        set item = ""
+        for {
+            set item = $order(deleteArray(type,item))
+            quit:item=""
+
+            set fullName = item_"."_type
+
+            if 'removeMapped && ##class(%Library.RoutineMgr).IsMapped(fullName) {
+                write !,"WARNING: Skipping mapped resource ",fullName
+                continue
+            }
+
+            if verbose {
+                write !,"Deleting ",fullName
+            }
+            set sc = $$$ADDSC(sc, ##class(%Library.RoutineMgr).Delete(fullName))
+        }
+    }
+    return sc
+}
+
+/// Returns 1 if resource is code that test or verify loads into the namespace: a <UnitTest>, or a document
+/// resource with Scope="test" or Scope="verify".
+ClassMethod IsTestCode(resource As %IPM.Storage.ResourceReference) As %Boolean
+{
+    set processor = resource.Processor
+    if '$isobject(processor) {
+        return 0
+    }
+    if processor.%IsA("%IPM.ResourceProcessor.Test") {
+        return 1
+    }
+    return resource.IsTestScoped() && processor.%IsA("%IPM.ResourceProcessor.Default.Document")
 }
 
 Method %ExportData(ByRef pParams) As %Status
@@ -1500,6 +1527,162 @@ Method GetModuleMode(
         set modes(moduleName) = mode
     }
     return mode
+}
+
+/// In build mode, removes the test code <method>IsTestCode</method> accepts and the dependencies
+/// <method>GetScopedDependenciesToRemove</method> finds, so the package is the same as if test and verify had not run.
+/// With IncludeTests the dependencies stay, because <method>LoadTestResources</method> would install them again.
+Method UnloadTestResources(ByRef params)
+{
+    if '..Module.IsBuild() {
+        quit
+    }
+    set sc = ..DeleteResourceDocuments(.params, 1)
+    if $$$ISERR(sc) {
+        set error = $$$ERROR($$$GeneralError, "Could not remove the test code of " _ ..Module.Name _ " before packaging it")
+        $$$ThrowStatus($$$EMBEDSC(error, sc))
+    }
+    if $get(params("IncludeTests"), ..Module.IncludeTests) {
+        quit
+    }
+
+    merge uninstallParams("Verbose") = params("Verbose")
+    set names = ..GetScopedDependenciesToRemove()
+    set ptr = 0
+    while $listnext(names, ptr, name) {
+        // Forced, because only other candidates depend on a candidate and they are uninstalled first
+        set sc = ##class(%IPM.Storage.Module).Uninstall(name, 1, 0, .uninstallParams)
+        if $$$ISERR(sc) || ##class(%IPM.Storage.Module).NameExists(name) {
+            set error = $$$ERROR($$$GeneralError, "Could not uninstall " _ name _ ", a test-scoped dependency of " _ ..Module.Name _ ", before packaging it")
+            $$$ThrowStatus($$$EMBEDSC(error, sc))
+        }
+    }
+}
+
+/// Returns the installed modules that only the module's Scope="test" and Scope="verify" dependencies need, dependents
+/// first. A module stays if an unscoped reference chain from the module or another installed module reaches it.
+/// A module with GlobalScope also stays, because uninstall skips it and its code is mapped from elsewhere.
+/// Reads only installed modules' stored dependencies, so it never contacts a repository.
+Method GetScopedDependenciesToRemove() As %List
+{
+    set key = ""
+    for {
+        set reference = ..Module.Dependencies.GetNext(.key)
+        quit:key=""
+        set names = ##class(%IPM.Storage.Module).GetKnownDependencies(reference.Name, 1)
+        set ptr = 0
+        while $listnext(names, ptr, name) {
+            if reference.Scope = "" {
+                set needed(name) = ""
+            } else {
+                set candidates(name) = ""
+            }
+        }
+    }
+    if '$data(candidates) {
+        return ""
+    }
+
+    set result = ##class(%SQL.Statement).%ExecDirect(, "select Name, GlobalScope from %IPM_Storage.ModuleItem where Name != ?", ..Module.Name)
+    $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
+    while result.%Next(.sc) {
+        $$$ThrowOnError(sc)
+        set name = result.%Get("Name")
+        if '$data(candidates(name)) || result.%Get("GlobalScope") {
+            set names = ##class(%IPM.Storage.Module).GetKnownDependencies(name, 1)
+            set ptr = 0
+            while $listnext(names, ptr, dependencyName) {
+                set needed(dependencyName) = ""
+            }
+        }
+    }
+    $$$ThrowOnError(sc)
+
+    // GetDependencyNames() lists dependencies first and leaves out modules that are not installed
+    set ordered = ""
+    set names = ..Module.GetDependencyNames()
+    set ptr = 0
+    while $listnext(names, ptr, name) {
+        if $data(candidates(name)) && '$data(needed(name)) && (name '= $$$IPMModuleName) {
+            set ordered = $listbuild(name) _ ordered
+        }
+    }
+    return ordered
+}
+
+/// Installs the module's test- and verify-scoped dependencies, then loads and compiles its Scope="test" and
+/// Scope="verify" code resources from the module root. They are out of scope in every phase of a package run,
+/// so each processor runs with its own scope as the phase.
+/// With loadUnitTests, then loads and compiles the <UnitTest> resources, which may build on the scoped classes.
+Method LoadTestResources(
+	ByRef params,
+	loadUnitTests As %Boolean)
+{
+    if ..Module.Root = "" {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "-include-tests needs the module's source, but '" _ ..Module.Name _ "' has no root directory registered. Load it from source in this namespace first, or package without -include-tests."))
+    }
+    if '##class(%Library.File).DirectoryExists(..Module.Root) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "-include-tests needs the module's source, but the root directory of '" _ ..Module.Name _ "' is not readable: " _ ..Module.Root))
+    }
+
+    // package-database forces its lifecycle on the root module only
+    merge dependencyParams = params
+    kill dependencyParams("Lifecycle")
+    do ##class(%IPM.Utils.Module).LoadDependencies(..Module, ..PhaseList _ $listbuild("Test", "Verify"), .dependencyParams)
+
+    set verbose = $get(params("Verbose"))
+    // The export reads the namespace, so mappings are unneeded, and a database package must not add
+    // Config.MapPackages entries to the namespace it copies.
+    merge loadParams = params
+    set loadParams("NoMapping") = 1
+
+    kill unitTests
+    set orderedResourceList = ..Module.GetOrderedResourceList()
+    set key = ""
+    for {
+        #dim resource As %IPM.Storage.ResourceReference
+        set resource = orderedResourceList.GetNext(.key)
+        quit:key=""
+        continue:'..IsTestCode(resource)||'resource.IsInMode()
+
+        if resource.Processor.%IsA("%IPM.ResourceProcessor.Test") {
+            set unitTests($increment(unitTests)) = resource.Processor
+            continue
+        }
+        write:verbose !, "  Loading test resource ", resource.Name
+        do resource.Processor.SetParams(.loadParams)
+        $$$ThrowOnError(resource.Processor.OnPhase(resource.Scope, .loadParams))
+
+        kill children
+        $$$ThrowOnError(resource.ResolveChildren(.children))
+        set docName = ""
+        for {
+            set docName = $order(children(docName))
+            quit:docName=""
+            // Filter on the extension rather than on whether the document exists, so a test document that
+            // failed to load fails the compile.
+            continue:'..IsCodeResourceName(docName)
+            set toCompile(docName) = ""
+        }
+    }
+
+    if $data(toCompile) {
+        // CompileList rather than Compile, because the item names carry their extension (Foo.Bar.CLS).
+        write:verbose !, "  Compiling test documents..."
+        $$$ThrowOnError($system.OBJ.CompileList(.toCompile, "ck-d"))
+    }
+
+    quit:'loadUnitTests
+    for i = 1:1:$get(unitTests) {
+        write:verbose !, "  Loading unit tests ", unitTests(i).ResourceReference.Name
+        do unitTests(i).LoadTests(verbose)
+    }
+}
+
+/// Whether a resource or document name is one of the types that compiles into the routines database.
+ClassMethod IsCodeResourceName(name As %String) As %Boolean
+{
+    quit $listfind($listbuild("CLS", "PKG", "MAC", "INT", "INC"), $zconvert($piece(name, ".", *), "U")) > 0
 }
 
 Method %Package(ByRef pParams) As %Status [ Abstract ]

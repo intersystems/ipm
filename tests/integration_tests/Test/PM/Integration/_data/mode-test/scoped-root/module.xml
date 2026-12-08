@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test-scopedroot.ZPM">
+    <Module>
+      <Name>mode-test-scopedroot</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="ModeTestScopedRoot.Marker.CLS"/>
+      <Dependencies>
+        <ModuleReference Scope="test">
+          <Name>mode-test-testdep</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+        <ModuleReference Scope="test">
+          <Name>mode-test-globaldep</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+        <ModuleReference>
+          <Name>mode-test-testdep-lib</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
+    </Module>
+  </Document>
+</Export>

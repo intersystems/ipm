@@ -258,6 +258,7 @@ Method UpdateChildrenFromString(pChildren As %String)
 
 /// Returns true if the resource is in scope for the current module lifecycle operation.
 /// May also be used to test if the resource's scope matches the current phase.
+/// A Scope="test" resource is in scope in every phase when the lifecycle runs Test. A Scope="verify" resource is in scope only in the Verify phase.
 Method IsInScope(
 	pCurrentPhase As %String = "",
 	Output pInCurrentPhase As %Boolean = 0) As %Boolean
@@ -270,6 +271,10 @@ Method IsInScope(
     if (tScopeLower = $zconvert(pCurrentPhase,"L")) {
         set pInCurrentPhase = 1
         quit 1
+    }
+    // The Verify phase loads verify-scoped resources where it runs, which by default is the -VERIFY namespace
+    if (tScopeLower = "verify") {
+        quit 0
     }
 
     set tPhaseLower = ""

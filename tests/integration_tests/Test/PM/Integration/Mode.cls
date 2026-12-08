@@ -17,6 +17,9 @@ Parameter WheelVersion = "2.5.0";
 /// Database that TestMappingsByMode maps ModeTest and ^ModeTest.* to, so resources in them need their own mappings.
 Parameter ScratchDB = "MODETESTMAP";
 
+/// Namespace TestDatabasePackageUnloadsTestResources packages from.
+Parameter PackagingNS = "MODETESTDBPKG";
+
 Method OnBeforeAllTests() As %Status
 {
     do ..CopyFixtures()
@@ -31,6 +34,7 @@ Method OnAfterOneTest(testName As %String) As %Status
     if ..NamespaceExists(..#ScratchDB) {
         do $$$AssertStatusOK(##class(%IPM.Test.Utils).DeleteNamespace(..#ScratchDB), "Deleted " _ ..#ScratchDB)
     }
+    do ..DeletePackagingNamespace()
     return $$$OK
 }
 
@@ -48,7 +52,7 @@ Method OnAfterAllTests() As %Status
 /// With keepOutput, ${mgrdir}mode-test/ and the artifacts in it stay.
 Method Reset(keepOutput As %Boolean = 0)
 {
-    do ##class(%IPM.Main).Shell("uninstall -all -force")
+    do ##class(%IPM.Main).Shell("uninstall -all -force -global")
     // Uninstall leaves these behind
     do ..KillSourcesEntries()
     do ..DeleteStudioProjects()
@@ -1113,7 +1117,18 @@ Method TestArtifactAfterTest()
     set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -build")
     do ..AssertShellOK("test mode-test-items -only")
+    do ..AssertInstalled("mode-test-testdep", 1, "test installs the test-scoped dependency")
+    do ..AssertClassExists("ModeTest.TestScoped", 1, "test loads the Scope=test class")
+    do ..LoadTestCodeByHand(itemsDir)
     set files = ..ExtractArtifactFiles(..Package("mode-test-items", "mode-test-items-1.0.0"), .directory)
+    for class = "ModeTestItems.Tests.Sample", "ModeTest.TestScoped", "ModeTest.VerifyScoped" {
+        do ..AssertClassExists(class, 0, "package deletes " _ class)
+        do $$$AssertNotTrue(..HasFile(files, $translate(class, ".", "/") _ ".cls"), "The artifact leaves out " _ class)
+    }
+    do ..AssertClassExists("ModeTest.Build", 1, "package keeps the build class")
+    do ..AssertInstalled("mode-test-testdep", 0, "package uninstalls the test-scoped dependency")
+    do ..AssertInstalled("mode-test-testdep-lib", 0, "package uninstalls the test-scoped dependency's own dependency")
+    do ..AssertInstalled("mode-test-proc", 1, "package keeps the unscoped dependency")
     set root = $zstrip(##class(%File).NormalizeDirectory(itemsDir), ">", "/\")
     set ptr = 0
     while $listnext(files, ptr, path) {
@@ -1213,6 +1228,138 @@ Method TestVerifyInstallsProdWithScopedResource()
     set $namespace = namespace
     do $$$AssertTrue(loaded, "The verify-scoped class compiles in " _ verifyNamespace)
     do $$$AssertStatusOK(##class(%IPM.Utils.Build).DeleteNamespace(verifyNamespace), "Deleted " _ verifyNamespace)
+}
+
+// ===== Unloading test resources =====
+
+Method TestPackageKeepsRequiredScopedDependency()
+{
+    do ..AssertShellOK("load " _ ..GetFixtureDir("testdep-user"))
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("test mode-test-items -only")
+    do ..Package("mode-test-items", "mode-test-items-1.0.0")
+    do ..AssertInstalled("mode-test-testdep", 1, "package keeps a test-scoped dependency another module requires")
+    do ..AssertInstalled("mode-test-testdep-lib", 1, "package keeps that dependency's own dependency")
+}
+
+Method TestPackageKeepsScopedDependencyRootDeclares()
+{
+    do ..AssertShellOK("load " _ ..GetFixtureDir("scoped-root") _ " -build")
+    do ..AssertShellOK("test mode-test-scopedroot -only")
+    do ..AssertInstalled("mode-test-testdep", 1, "test installs the test-scoped dependency")
+    do ..Package("mode-test-scopedroot", "mode-test-scopedroot-1.0.0")
+    do ..AssertInstalled("mode-test-testdep", 0, "package uninstalls the test-scoped dependency")
+    do ..AssertInstalled("mode-test-testdep-lib", 1, "package keeps a dependency the root also declares unscoped")
+    do ..AssertInstalled("mode-test-globaldep", 1, "package keeps a test-scoped dependency with global scope")
+}
+
+Method TestPackageWithoutRepository()
+{
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
+    do ..AssertShellOK("test mode-test-items -only")
+    do ..AssertShellOK("repo -delete -name " _ ..#FsRepo)
+    // Reinstalling the test-scoped dependency would need the repository
+    do ..Package("mode-test-items", "mode-test-items-1.0.0", "-include-tests")
+    do ..AssertInstalled("mode-test-testdep", 1, "package -include-tests keeps the test-scoped dependency")
+    do ..Package("mode-test-items", "mode-test-items-1.0.0")
+    do ..AssertInstalled("mode-test-testdep", 0, "package uninstalls the test-scoped dependency")
+}
+
+Method TestDevPackageKeepsTestResources()
+{
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -dev")
+    do ..AssertShellOK("test mode-test-items -only")
+    do ..Package("mode-test-items", "mode-test-items-1.0.0")
+    do ..AssertClassExists("ModeTestItems.Tests.Sample", 1, "A dev package keeps the unit test class")
+    do ..AssertClassExists("ModeTest.TestScoped", 1, "A dev package keeps the Scope=test class")
+    do ..AssertInstalled("mode-test-testdep", 1, "A dev package keeps the test-scoped dependency")
+}
+
+Method TestIncludeTestsWithoutTestRun()
+{
+    do ..AssertShellOK("load " _ ..GetFixtureDir("items-1.0.0") _ " -build")
+    // ModeTest.TestScoped extends a class of the test-scoped dependency, so it compiles only once that is installed
+    set files = ..ExtractArtifactFiles(..Package("mode-test-items", "mode-test-items-1.0.0", "-include-tests"))
+    for path = "ModeTest/TestScoped.cls", "ModeTest/VerifyScoped.cls", "ModeTestItems/Tests/Sample.cls" {
+        do $$$AssertTrue(..HasFile(files, path), "The artifact has " _ path)
+    }
+}
+
+/// package-database copies the namespace's whole routines database, so this test packages from a namespace holding
+/// only the mode-test modules. Its globals database is separate so the module registry stays mounted during the copy.
+Method TestDatabasePackageUnloadsTestResources()
+{
+    set itemsDir = ..GetFixtureDir("items-1.0.0")
+    set outputDir = ..GetOutputDirectory()
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(outputDir))
+    do ..DeletePackagingNamespace()
+    $$$ThrowOnError(##class(%IPM.Test.Utils).CreateNamespaceWithGlobalsDatabase(..#PackagingNS))
+    new $namespace
+    set $namespace = ..#PackagingNS
+    do ..CreateFsRepo()
+    do ..AssertShellOK("load " _ itemsDir _ " -build")
+    set expected = ..GetCompiledClasses()
+    do ..AssertShellOK("test mode-test-items -only")
+    do ..LoadTestCodeByHand(itemsDir)
+
+    do ..AssertShellOK("package-database mode-test-items -path " _ outputDir)
+    do $$$AssertEquals($listtostring(..GetCompiledClasses()), $listtostring(expected), "The database copied has the classes of a build install")
+    do ..AssertInstalled("mode-test-testdep", 0, "package-database uninstalls the test-scoped dependency")
+
+    // Continues: -include-tests reinstalls the test-scoped dependency and reloads the test classes
+    do ..AssertShellOK("package-database mode-test-items -include-tests -path " _ outputDir)
+    for class = "ModeTestItems.Tests.Sample", "ModeTest.TestScoped", "ModeTest.VerifyScoped", "ModeTestTestDep.Marker" {
+        do $$$AssertTrue(##class(%Dictionary.CompiledClass).%ExistsId(class), "With -include-tests the database copied has " _ class)
+    }
+}
+
+/// Compiles what test and verify can leave in the namespace beyond what test -only does: a unit test class
+/// loaded outside the directory RunTest ran, which /delete misses, and the verify-scoped class that
+/// verify -DVerify.InCurrentNamespace=1 loads.
+ClassMethod LoadTestCodeByHand(itemsDir As %String)
+{
+    for file = "tests/ModeTestItems/Tests/Sample.cls", "src/cls/ModeTest/VerifyScoped.cls" {
+        $$$ThrowOnError($system.OBJ.Load(itemsDir _ file, "ck-d"))
+    }
+}
+
+Method AssertInstalled(
+	moduleName As %String,
+	expected As %Boolean,
+	description As %String)
+{
+    do $$$AssertEquals(##class(%IPM.Storage.Module).NameExists(moduleName), expected, description)
+}
+
+Method AssertClassExists(
+	className As %String,
+	expected As %Boolean,
+	description As %String)
+{
+    do $$$AssertEquals(##class(%Dictionary.ClassDefinition).%ExistsId(className), expected, description)
+}
+
+/// Returns the sorted names of the classes compiled in the current namespace, leaving out % classes.
+ClassMethod GetCompiledClasses() As %List
+{
+    set result = ##class(%SQL.Statement).%ExecDirect(, "select ID from %Dictionary.CompiledClass where not (ID %STARTSWITH '%') order by ID")
+    $$$ThrowSQLIfError(result.%SQLCODE, result.%Message)
+    set names = ""
+    while result.%Next(.sc) {
+        $$$ThrowOnError(sc)
+        set names = names _ $listbuild(result.%Get("ID"))
+    }
+    $$$ThrowOnError(sc)
+    return names
+}
+
+/// Deletes the namespace TestDatabasePackageUnloadsTestResources creates and its globals database, whatever part of them exists.
+ClassMethod DeletePackagingNamespace()
+{
+    if ..NamespaceExists(..#PackagingNS) {
+        $$$ThrowOnError(##class(%IPM.Test.Utils).DeleteNamespace(..#PackagingNS))
+    }
+    $$$ThrowOnError(##class(%IPM.Test.Utils).DeleteGlobalsDatabase(..#PackagingNS))
 }
 
 /// Packages moduleName with flags to ${mgrdir}mode-test/<artifactName>.tgz and returns the artifact's path.

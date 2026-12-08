@@ -24,7 +24,9 @@
       <Resource Name="ModeTest.DevBuild.GBL" Global="^ModeTest.DevBuild" Mode="dev,build"/>
       <Resource Name="ModeTest.Deploy.CLS" Deploy="true"/>
       <Resource Name="ModeTest.DeployDev.CLS" Deploy="true" Mode="dev"/>
-      <UnitTest Name="/tests/" Package="ModeTestItems.Tests" Phase="test"/>
+      <Resource Name="ModeTest.TestScoped.CLS" Scope="test"/>
+      <Resource Name="ModeTest.VerifyScoped.CLS" Scope="verify"/>
+      <UnitTest Name="/tests" Package="ModeTestItems.Tests" Phase="test"/>
       <FileCopy Name="prod.txt" Target="${mgrdir}mode-test/prod.txt" Mode="prod"/>
       <WebApplication Name="/mode-test-prod" NameSpace="{$namespace}" Mode="prod"/>
       <PythonWheel Name="tomli-2.5.0-py3-none-any.whl" Mode="prod"/>
