@@ -1079,7 +1079,8 @@ ClassMethod ShellInternal(
 	pCommand As %String,
 	Output pException As %Exception.AbstractException) [ Internal ]
 {
-    new $$$DeprecationWarned, $$$RepoLookupState
+    new $$$DeprecationWarned, $$$RepoLookupState,$$$ShellInternalDepth
+    set $$$ShellInternalDepth = $get($$$ShellInternalDepth) + 1
     // Keep a reference of the singleton, so subsequent .%Get() calls return the same instance
     set configReference = ##class(%IPM.General.EnvironmentConfig).%Get()
 
@@ -3452,7 +3453,7 @@ ClassMethod Import(ByRef pCommandInfo)
             if ##class(%Library.File).Exists(tSourceFile) {
                 if ##class(%Library.File).DirectoryExists(tSourceFile) {
                     if 'tQuiet {
-                        write !,"Loading "_tSourceDir
+                        $$$LogLine("Loading "_tSourceDir,,1)
                     }
                     $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.ImportDir(tSourceDir,,tLoadFlags,,tRecurse,.tImportedArray,tListOnly))
 
@@ -3468,7 +3469,7 @@ ClassMethod Import(ByRef pCommandInfo)
                     }
                 } else {
                     if 'tQuiet {
-                        $$$LogLine("Loading "_tSourceFile, )
+                        $$$LogLine("Loading "_tSourceFile,,1)
                     }
                     $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(tSourceFile,tLoadFlags,,.tLoadedList,tListOnly))
                     set tLoadedList = $listfromstring(tLoadedList)
@@ -3487,8 +3488,8 @@ ClassMethod Import(ByRef pCommandInfo)
                 $$$ThrowOnError(tSC)
             } else {
                 if 'tQuiet {
-                    write !,$listlength(tLoadedList)," item(s) loaded."
-                    write !,"Exporting modified files."
+                    $$$LogLine($listlength(tLoadedList)," item(s) loaded.",,1)
+                    $$$LogLine("Exporting modified files.",,1)
                 }
 
                 set tPointer = 0

@@ -100,6 +100,9 @@ ROUTINE %IPM.Common [Type=INC]
 #; Repo lookup state for the current shell command, defined only while %IPM.Main.ShellInternal runs one
 #define RepoLookupState %IPMRepoLookupState
 
+#; Nesting depth of %IPM.Main.ShellInternal calls on the stack. 1 is the outermost shell command.
+#define ShellInternalDepth %IPMShellInternalDepth
+
 #; Results of %IPM.Repo.Oras.PackageService:ProbeCredentials
 #define OrasCredentialsAccepted "accepted"
 #define OrasCredentialsRejected "rejected"

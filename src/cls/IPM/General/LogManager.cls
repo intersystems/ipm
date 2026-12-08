@@ -61,6 +61,7 @@ Method InitializeLog(
 
     if $$$HasData(commandInfo,"NoLog") {
         $$$LogLine("Modifier -no-log is present, file logging will be disabled.", $$$Warning)
+        return $$$OK
     }
 
     // Skip log initialization if -no-log flag was given, command does not support a log file, or log is already initialized
@@ -80,8 +81,8 @@ Method InitializeLog(
         if $$$HasData(commandInfo,"LogFileDir") {
             set logDir = ##class(%File).NormalizeDirectory($$$GetData(commandInfo, "LogFileDir"))
         } else {
-            set mgr = ##class(%Library.File).ManagerDirectory()
-            set logDir = ##class(%File).NormalizeDirectory(mgr _ "ipm-logs/" _ normalizedNamespace _ "/")
+            set mgr = ##class(%File).ManagerDirectory()
+            set logDir = ##class(%File).NormalizeDirectory(mgr _ "/ipm-logs/" _ normalizedNamespace)
         }
         $$$ThrowOnError(##class(%File).CreateDirectoryChain(logDir))
 
@@ -152,8 +153,8 @@ Method WriteLogLine(
     set sc = $$$OK
     try {
         if (..Verbose || writeToTerminal) {
-            set color = $case(level, $$$Error: $$$Red, $$$Warning: $$$Yellow, $$$Info: $$$Default, $$$Trace: $$$Magenta, 1: $$$Default)
-            write !, $$$FormattedLine(color, $case(level, $$$Info: "", 1: level_": ")_message)
+            set color = $case(level, $$$Error: $$$Red, $$$Warning: $$$Yellow, $$$Info: $$$Default, $$$Trace: $$$Magenta, : $$$Default)
+            write !, $$$FormattedLine(color, $case(level, $$$Info: "", : level_": ")_message)
         }
 
         if '..Initialized {
@@ -195,11 +196,17 @@ Method WriteLogLine(
     return sc
 }
 
-/// Write a standard final "Logging Complete" message to both the JSON and TXT log files and mark log as no longer initialized
+/// Write a standard final "Logging COMPLETE" message to both the JSON and TXT log files and mark log as no longer initialized.
+/// Does nothing inside a nested %IPM.Main:ShellInternal call, since it shares this log with the outer command.
 Method Finalize() As %Status
 {
     set sc = $$$OK
     try {
+        // If finalizing the log from a nested %IPM.Main::ShellInternal() call, then skip to allow outer finalizing call to apply.
+        if $get($$$ShellInternalDepth) > 1 {
+            return sc
+        }
+
         if (..Initialized) {
             set ..Verbose = 0 // Make sure the final line of the log is not written to the terminal
             $$$ThrowOnError(..WriteLogLine("Logging COMPLETE", "INFO"))

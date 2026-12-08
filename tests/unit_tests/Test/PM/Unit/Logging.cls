@@ -87,6 +87,27 @@ Method TestFormattedText()
     do $$$AssertStatusOK(sc, "Writing a formatted warning log line succeeds.")
 }
 
+/// Tests that Finalize() keeps the log open inside a nested ShellInternal() call and closes it in the outermost one
+Method TestFinalizeInNestedShell()
+{
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+    set command = "install logging-test"
+    set commandInfo = "install"
+    set commandInfo("logMgr") = logMgr
+    set commandInfo("parameters","module") = "logging-test"
+    $$$ThrowOnError(logMgr.InitializeLog(command, .commandInfo))
+
+    // The variable is scoped by "new" so it is gone when the test method returns
+    new $$$ShellInternalDepth
+    set $$$ShellInternalDepth = 2
+    $$$ThrowOnError(logMgr.Finalize())
+    do $$$AssertTrue(logMgr.Initialized, "Finalize() leaves the log open in a nested shell command.")
+
+    set $$$ShellInternalDepth = 1
+    $$$ThrowOnError(logMgr.Finalize())
+    do $$$AssertNotTrue(logMgr.Initialized, "Finalize() closes the log in the outermost shell command.")
+}
+
 /// Kills the log manager singleton to ensure that subsequent tests start with a fresh instance
 ClassMethod KillLogManagerSingleton()
 {
