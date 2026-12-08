@@ -373,7 +373,7 @@ Method %Clean(ByRef pParams) As %Status
                         quit:tClassKey=""
 
                         if 'tRemoveMapped && ##class(%Library.RoutineMgr).IsMapped(tClassKey_".CLS") {
-                            $$$LogLine("Skipping mapped resource "_tClassKey_".CLS", $$$Warning)
+                            $$$LogLine("Skipping mapped resource "_tClassKey_".CLS", $$$Warning, 1)
                             continue
                         }
 
@@ -386,7 +386,7 @@ Method %Clean(ByRef pParams) As %Status
                             }
                             $$$RedirectOutputToLog(1,set tDelSC = $system.OBJ.Delete(tClassKey,$select(tVerbose:"d",1:"-d")))
                             if $$$ISERR(tDelSC) {
-                                $$$LogLine($system.Status.GetErrorText(tDelSC), $$$Warning)
+                                $$$LogLine($system.Status.GetErrorText(tDelSC), $$$Warning, 1)
                             }
                         }
                     }

@@ -26,8 +26,7 @@ Method OnBeforeAllTests() As %Status
     set sc = $$$OK
     try {
         // Set default property values
-        set ..DefaultLogFileDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ $zconvert($namespace, "l") _ "/" _ "ipm-logs/")
-        set ..CustomOutputDir = ..GetModuleDir("logging", "custom-dir")
+    set ..DefaultLogFileDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/"_$zconvert($namespace, "l") _ "/")        set ..CustomOutputDir = ..GetModuleDir("logging", "custom-dir")
 
         // Setup repos for Logging tests
         $$$ThrowOnError(##class(%IPM.Main).Shell("repo -delete-all"))
@@ -135,7 +134,7 @@ Method TestUninstall()
     do ..GenericLoggingTest(commands, ..DefaultLogFileDir)
 }
 
-/// Test that the -output-file command creates log files in a specified location
+/// Test that the -log-dir modifier creates log files in a specified location
 Method TestOutputPath()
 {
     set commands = $listbuild("install -v -log-dir " _ ..CustomOutputDir _ " " _ ..#BaseModule)
@@ -330,7 +329,6 @@ Method VerifyJsonlFileContents(
     set endMessageIsAsExpected = (lastLine.%Get("level") = $$$Info) && (lastLine.%Get("message") = "Logging COMPLETE")
     do $$$AssertTrue(endMessageIsAsExpected, "End message is present in the jsonl log file")
 
-    // Verify error message if expected
     // Verify error message if expected
     if checkForErrors {
         set secondLastLine = {}.%FromJSON(secondLastLine)

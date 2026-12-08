@@ -213,8 +213,7 @@ Method Finalize() As %Status
             set ..JSONFilePath = ""
             set ..TxtFilePath = ""
         }
-    }
-    catch ex {
+    } catch ex {
         set fullSc = ex.AsStatus()
         set sc = ##class(%SYS.System).WriteToConsoleLog(ex.DisplayString())
         if $$$ISERR(sc) {
