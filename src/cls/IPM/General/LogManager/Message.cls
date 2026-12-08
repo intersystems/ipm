@@ -1,3 +1,4 @@
+/// Deprecated as of IPM v.0.10.12. Use %IPM.General.LogManager::WriteLogLine() to write log messages to a log file instead.
 Class %IPM.General.LogManager.Message Extends %RegisteredObject [Deprecated]
 {
 

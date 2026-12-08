@@ -679,7 +679,7 @@ ClassMethod ExecutePhases(
             }
 
             if $$$ISERR(tSC) {
-                set line = "["_tModule.DisplayName_"]"_$char(9)_tOnePhase_" FAILURE"_$select(tTiming:" ("_($zhorolog-tStart)_" s)",1:"")
+                set line = "["_tModule.DisplayName_"]"_$char(9)_tOnePhase_" FAILURE"
                 set level = $$$Error
             } else {
                 set line = "["_$namespace_"|"_tModule.DisplayName_"]"_$char(9)_tOnePhase_" SUCCESS"

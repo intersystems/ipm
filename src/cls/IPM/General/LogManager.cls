@@ -3,29 +3,27 @@ Include (%IPM.Common, %IPM.Formatting)
 Class %IPM.General.LogManager Extends %IPM.General.Singleton
 {
 
-Parameter LogLevels As STRING = "TRACE,INFO,WARNING,ERROR";
-
 Parameter SupportedCommands As STRING = "install,load,update,uninstall";
 
-/// Command being logged (with credentials obfuscated)
-Property Command As %String;
+/// Command being logged, e.g. "install myModule 1.2.0 -verbose"
+Property Command As %String (MAXLEN = "");
 
 /// Absolute path to the JSON Lines (NDJSON) log file
-Property JSONFilePath As %String;
+Property JSONFilePath As %String (MAXLEN = 255);
 
 /// Absolute path to the TXT log file
-Property TxtFilePath As %String;
+Property TxtFilePath As %String (MAXLEN = 255);
 
 /// Maximum length of IRIS file names
 Parameter MaxFileLength = 255;
 
 /// Unix timestamp marking the start time of logging
-Property TimeStampStart As %String;
+Property TimeStampStart As %UTC;
 
 /// Unix timestamp marking the end time of logging
-Property TimeStampEnd As %String;
+Property TimeStampEnd As %UTC;
 
-Property SchemaVersion As %String [ InitialExpression = "1.0.0" ];
+Property SchemaVersion As %String (MAXLEN = "") [ InitialExpression = "1.0.0" ];
 
 /// Default verbosity of terminal logging in the log manager for this command. Set by the verbose modifier in the command input.
 Property Verbose As %Boolean [ InitialExpression = 1 ];
@@ -33,19 +31,21 @@ Property Verbose As %Boolean [ InitialExpression = 1 ];
 /// Indicates whether the log manager has been initialized (currently writing to .txt and .jsonl log files)
 Property Initialized As %Boolean [ Calculated, ReadOnly ];
 
-/// Deprecated %IPM.General.LogManager properties as of v0.10.12
-/// Has hashes of unique messages (with data equal to the index in ..Messages of that message)
-Property UniqueMessageHashes [ MultiDimensional, Private ];
-
-Property Messages As list Of %IPM.General.LogManager.Message;
-
-Property Threshold As %Integer [ InitialExpression = {$$$ZPMLogWARNING} ];
-
-
 Method InitializedGet() As %Boolean
 {
     return ((..TxtFilePath '= "") && (..JSONFilePath '= ""))
 }
+
+/// DEPRECATED as of v0.10.12
+/// Has hashes of unique messages (with data equal to the index in ..Messages of that message)
+Property UniqueMessageHashes [ MultiDimensional, Private, Deprecated ];
+
+/// DEPRECATED as of v0.10.12
+Property Messages As list Of %IPM.General.LogManager.Message [ Deprecated ];
+
+/// DEPRECATED as of v0.10.12
+Property Threshold As %Integer [ InitialExpression = {$$$ZPMLogWARNING}, Deprecated ];
+
 
 /// Initialize log files and write headers.
 /// @Argument fullCommand           The full shell command as entered by the user
@@ -69,7 +69,7 @@ Method InitializeLog(
         return $$$OK
     }
 
-    set ..TimeStampStart = $zdatetime($horolog,-2)
+    set ..TimeStampStart = $translate(##class(%UTC).NowUTC()," ", "_")
     set ..Command = fullCommand
     set normalizedCommandForLogFileName = $zconvert($translate(fullCommand, " ", "_"), "O", "URI")
 
@@ -119,7 +119,7 @@ Method InitializeLog(
 
         // Write the JSON Lines header as the first record; subsequent lines are log entries.
         set header = ##class(%DynamicObject).%New()
-        // TODO: Replace hardcoded schema path with global IPM log schema setting
+        // TO-DO: Replace hardcoded schema path with global IPM log schema setting in https://github.com/intersystems/ipm/issues/1347
         do header.%Set("$schema", "https://raw.githubusercontent.com/intersystems/ipm/refs/heads/main/schemas/ipm-log/" _ ..SchemaVersion_"/ipm-log.schema.json")
         set header.ipm = ipmVersion
         set header.command = ..Command
@@ -163,7 +163,7 @@ Method WriteLogLine(
 
         $$$ThrowOnError(##class(%IPM.General.LogLevel).IsValid(level))
 
-        set timestamp = $zdatetime($ztimestamp, 3) _ " UTC"
+        set timestamp = ##class(%UTC).NowUTC()
 
         // Skip writing to .jsonl file if message is empty string
         if (message '= "") {
