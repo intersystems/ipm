@@ -9,6 +9,8 @@ Parameter DESCRIPTION As STRING = "Default resource processor class for %Studio.
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "Compile,CompileAfter,Flags,ExportFlags,Directory,LoadAsDirectory,FilenameExtension,FilenameTranslateIdentifier,FilenameTranslateAssociator,Format";
 
+Parameter LOADSINVERIFY As BOOLEAN = 1;
+
 /// May be set to determine the value of <property>Extension</property> based on a static value rather than based on the resource name.
 /// The only expected use case at this point is class packages (.PKG, but Extension will be .CLS)
 Parameter EXTENSION;

@@ -15,6 +15,9 @@ Parameter ATTRIBUTES As STRING;
 /// 1 if this processor's export copies files from the module root, which ship whatever the resource's Mode.
 Parameter EXPORTSFROMROOT As BOOLEAN = 0;
 
+/// 1 if OnPhase("Verify") loads this processor's Scope="verify" resources where Verify runs, so earlier phases skip them.
+Parameter LOADSINVERIFY As BOOLEAN = 0;
+
 Property ResourceReference As %IPM.Storage.ResourceReference(XMLPROJECTION = "NONE") [ Private ];
 
 Property Params [ MultiDimensional ];
