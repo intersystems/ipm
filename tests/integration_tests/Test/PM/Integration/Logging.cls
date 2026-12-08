@@ -29,7 +29,8 @@ Method OnBeforeAllTests() As %Status
     set sc = $$$OK
     try {
         // Set default property values
-    set ..DefaultLogFileDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/"_$zconvert($namespace, "l") _ "/")        set ..CustomOutputDir = ..GetModuleDir("logging", "custom-dir")
+        set ..DefaultLogFileDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/"_$zconvert($namespace, "l") _ "/")
+        set ..CustomOutputDir = ..GetModuleDir("logging", "custom-dir")
 
         // Setup repos for Logging tests
         $$$ThrowOnError(##class(%IPM.Main).Shell("repo -delete-all"))

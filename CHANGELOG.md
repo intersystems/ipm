@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `%IPM.General.History:GlobalRecords` query returns each namespace's own records and can close before the caller reads every row.
 - `update` treats only classes named `<UpdatePackage>.V<number>` as update steps. Before, a class such as `V3Helper` replaced step `V3`, which then never ran, and a class such as `Validator` made every update of the module fail with `<SUBSCRIPT>`.
 
+### Deprecated
+- #1240: Deprecated several %IPM.General.LogManager properties, methods, and %IPM.General.LogManager.Message in favor of the new logging framework which writes straight to files on the file system using the $$$LogLine macro.
+
 ## [0.10.10] - 2026-10-14
 
 ### Added

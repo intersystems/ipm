@@ -18,10 +18,7 @@ Property TxtFilePath As %String (MAXLEN = 255);
 Parameter MaxFileLength = 255;
 
 /// Unix timestamp marking the start time of logging
-Property TimeStampStart As %UTC;
-
-/// Unix timestamp marking the end time of logging
-Property TimeStampEnd As %UTC;
+Property TimeStampStart As %String (MAXLEN = "");
 
 Property SchemaVersion As %String (MAXLEN = "") [ InitialExpression = "1.0.0" ];
 
@@ -39,14 +36,14 @@ Method InitializedGet() As %Boolean
     return ((..TxtFilePath '= "") && (..JSONFilePath '= ""))
 }
 
-/// DEPRECATED as of v0.10.12
+/// DEPRECATED as of v0.11.0
 /// Has hashes of unique messages (with data equal to the index in ..Messages of that message)
 Property UniqueMessageHashes [ MultiDimensional, Private, Deprecated ];
 
-/// DEPRECATED as of v0.10.12
+/// DEPRECATED as of v0.11.0
 Property Messages As list Of %IPM.General.LogManager.Message [ Deprecated ];
 
-/// DEPRECATED as of v0.10.12
+/// DEPRECATED as of v0.11.0
 Property Threshold As %Integer [ InitialExpression = {$$$ZPMLogWARNING}, Deprecated ];
 
 
@@ -72,7 +69,9 @@ Method InitializeLog(
         return $$$OK
     }
 
-    set ..TimeStampStart = $translate(##class(%UTC).NowUTC()," ", "_")
+    set ..TimeStampStart = ##class(%UTC).NowUTC()
+    // Strip : and whitespace so filename is normalized for different filesystems
+    set normalizedTimeStampStart = $translate(..TimeStampStart,": ","-_")
     set ..Command = fullCommand
     set normalizedCommandForLogFileName = $zconvert($translate(fullCommand, " ", "_"), "O", "URI")
 
@@ -90,7 +89,7 @@ Method InitializeLog(
         $$$ThrowOnError(##class(%File).CreateDirectoryChain(logDir))
 
         // Leave room for "_<timestamp>.jsonl" so the full file name fits within MaxFileLength
-        set maxCommandLength = ..#MaxFileLength - $length("_" _ ..TimeStampStart _ ".jsonl") - $length(logDir)
+        set maxCommandLength = ..#MaxFileLength - $length("_" _ normalizedTimeStampStart _ ".jsonl") - $length(logDir)
         if ($length(normalizedCommandForLogFileName) >= maxCommandLength) {
             set normalizedCommandForLogFileName = $extract(normalizedCommandForLogFileName, 1, maxCommandLength)
             // Do not leave a partial %XX escape at the end
@@ -102,7 +101,7 @@ Method InitializeLog(
         }
 
         // Set file paths with timestamp
-        set baseFileName = normalizedCommandForLogFileName _ "_" _ ..TimeStampStart
+        set baseFileName = normalizedCommandForLogFileName _ "_" _ normalizedTimeStampStart
         set jsonFilePath = logDir _ baseFileName _ ".jsonl"
         set txtFilePath = logDir _ baseFileName _ ".txt"
 
@@ -167,7 +166,7 @@ Method WriteLogLine(
 
         $$$ThrowOnError(##class(%IPM.General.LogLevel).IsValid(level))
 
-        set timestamp = ##class(%UTC).NowUTC()
+        set timestamp = $translate(##class(%UTC).NowUTC()," ","T")_"Z"
 
         // Skip writing to .jsonl file if message is empty string
         if (message '= "") {
