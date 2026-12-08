@@ -134,12 +134,15 @@ Method OnPhase(
             set tUnitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
             if $data(pParams("UnitTest","Case"), earlyCase)#2 {
                 // Load the full directory so base classes are available before compiling the target case.
-                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, , ..Format))
+                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, .loadedList, ..Format))
             } elseif $data(pParams("UnitTest","Suite"), earlySuite)#2 {
                 set suiteDir = ##class(%File).NormalizeDirectory(tUnitTestDir_$replace(earlySuite,".","\"))
-                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(suiteDir, tVerbose, , ..Format))
+                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(suiteDir, tVerbose, .loadedList, ..Format))
             } else {
-                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, , ..Format))
+                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, .loadedList, ..Format))
+            }
+            if 'keepTests {
+                set testsToDelete = loadedList
             }
 
             set tCompileFlags = "ck"_$select(tVerbose:"d",1:"-d")
@@ -198,7 +201,9 @@ Method OnPhase(
                     set tTestSpec = tTestSpec_":"_tTestMethod
                 }
             }
-            set tFlags = tFlags_$select(keepTests: "/nodelete", 1: "/delete")
+            // Keeps every test loaded until the whole run ends, because a subdirectory's classes can extend its
+            // parent directory's. DeleteLoadedTests removes them after the run.
+            set tFlags = tFlags_"/nodelete"
 
             set tFlags = tFlags_$get(pParams("UnitTest","Flags"))
 
@@ -231,7 +236,30 @@ Method OnPhase(
         set tSC = e.AsStatus()
     }
     if $data(tOldUnitTestRoot,^UnitTestRoot) // Restore ^UnitTestRoot
+    if $get(testsToDelete) '= "" {
+        set tSC = $$$ADDSC(tSC, ..DeleteLoadedTests(testsToDelete, $get(tVerbose)))
+    }
     quit tSC
+}
+
+/// Deletes the comma-separated documents <method>LoadTestDirectory</method> loaded.
+ClassMethod DeleteLoadedTests(
+	loadedList As %String,
+	verbose As %Boolean) As %Status [ Private ]
+{
+    set sc = $$$OK
+    set qspec = $select(verbose: "d", 1: "-d")
+    for i = 1:1:$length(loadedList, ",") {
+        set document = $piece(loadedList, ",", i)
+        continue:document=""
+        if $zconvert($piece(document, ".", *), "U") = "CLS" {
+            set deleteSC = $system.OBJ.Delete($piece(document, ".", 1, *-1), qspec)
+        } else {
+            set deleteSC = ##class(%Library.RoutineMgr).Delete(document)
+        }
+        set sc = $$$ADDSC(sc, deleteSC)
+    }
+    return sc
 }
 
 /// Shared result-reporting tail for OnPhase and OnSyncRunTests: resolves the test-run's log

@@ -79,7 +79,9 @@ Method OnAfterPhase(
 
 Method doInvoke(ByRef pParams) As %Status
 {
-    if '##class(%IPM.General.Mode).Includes(..Mode, ..Module.Mode) {
+    // Reads the module's mode only for an Invoke that declares one. When IPM upgrades itself, ..Module comes from
+    // the previous version's classes, which may lack Mode, and IPM's own Invokes declare none.
+    if (..Mode '= "") && '##class(%IPM.General.Mode).Includes(..Mode, ..Module.Mode) {
         return $$$OK
     }
     set tSC = $$$OK

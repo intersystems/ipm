@@ -144,11 +144,11 @@ Method TestCPFPackage()
 Method TestProdCPFOnlyInProd()
 {
     set moduleDir = ..GetModuleDir(..#TargetModuleName)
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ moduleDir), "Loaded module in prod")
+    do $$$AssertStatusOK(..ShellWithQuiesceRetry("load " _ moduleDir), "Loaded module in prod")
     do $$$AssertTrue(..ResourceExists("MyProdTestResource"), "A prod load merges prod.cpf")
 
     do ..CleanupCPFArtifacts()
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ moduleDir _ " -build"), "Loaded module in build")
+    do $$$AssertStatusOK(..ShellWithQuiesceRetry("load " _ moduleDir _ " -build"), "Loaded module in build")
     do $$$AssertNotTrue(..ResourceExists("MyProdTestResource"), "A build load does not merge prod.cpf")
 
     set pkgDir = ##class(%File).NormalizeDirectory("cpf-merge-prod-pkg", $$$FileTempDir)
@@ -156,7 +156,7 @@ Method TestProdCPFOnlyInProd()
     do ##class(%File).RemoveDirectoryTree(pkgDir)
     do ##class(%File).RemoveDirectoryTree(extractDir)
     try {
-        do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ ..#TargetModuleName _ " -only -path " _ pkgDir), "Packaged the build install")
+        do $$$AssertStatusOK(..ShellWithQuiesceRetry("package " _ ..#TargetModuleName _ " -only -path " _ pkgDir), "Packaged the build install")
         set tgz = $extract(pkgDir, 1, *-1) _ ".tgz"
         $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(extractDir))
         $$$ThrowOnError(##class(%IPM.General.Archive).Extract(tgz, extractDir))

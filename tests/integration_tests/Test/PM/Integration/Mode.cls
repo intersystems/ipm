@@ -774,7 +774,10 @@ Method TestLoadActivatesExactlyActiveResources()
         kill ^IRIS.Temp.ModeTest
         do ..AssertShellOK("test mode-test-items -only")
         do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "unittest-ran")), "Unit tests ran in " _ mode)
-        do $$$AssertEquals(##class(%Dictionary.ClassDefinition).%ExistsId("ModeTestItems.Tests.Sample"), inDev, "Unit tests left after test in " _ mode)
+        do $$$AssertTrue($data(^IRIS.Temp.ModeTest($namespace, "unittest-subdir-ran")), "A unit test extending a class in its parent directory ran in " _ mode)
+        for class = "ModeTestItems.Tests.Sample", "ModeTestItems.Tests.Base", "ModeTestItems.Tests.Sub.Derived" {
+            do $$$AssertEquals(##class(%Dictionary.ClassDefinition).%ExistsId(class), inDev, class _ " left after test in " _ mode)
+        }
         if 'inDev {
             do ..AssertMode("mode-test-testdep", mode)
         }

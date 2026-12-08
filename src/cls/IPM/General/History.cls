@@ -67,7 +67,7 @@ ClassMethod RecordsFetch(
                 qHandle.%Get("Success"),
                 qHandle.%Get("Committed"),
                 qHandle.%Get("CommandString"),
-                qHandle.%Get("Mode")
+                ..GetColumn(qHandle, "Mode")
             )
             set AtEnd = 0
         } else {
@@ -373,7 +373,7 @@ ClassMethod ShowColumns(
         if $system.CLS.IsMthd(cls, mthd) {
             set value = $classmethod(cls, mthd, rs, detail)
         } else {
-            set value = rs.%Get(column)
+            set value = ..GetColumn(rs, column)
         }
         set value = $replace(value, $char(13), $$$FormattedLine($$$Dim, "<CR>"))
         set value = $replace(value, $char(10), $$$FormattedLine($$$Dim, "<LF>"))
@@ -463,6 +463,18 @@ ClassMethod TimeToString(
     set diff = $system.SQL.Functions.DATEDIFF("ss", start, end)
 
     quit $$$FormatText("%1 (%2 sec)", start, diff)
+}
+
+/// Returns the value of column, or "" if rs has no such column.
+/// A namespace with an older IPM, such as HSLIB in IRIS for Health, has a history table without the newer columns.
+ClassMethod GetColumn(
+	rs As %SQL.StatementResult,
+	column As %String) As %String [ Private ]
+{
+    if '$data(rs.%GetMetadata().columnIndex($zconvert(column, "U"))) {
+        return ""
+    }
+    return rs.%Get(column)
 }
 
 ClassMethod SourceToString(
