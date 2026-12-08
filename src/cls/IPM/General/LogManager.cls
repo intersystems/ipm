@@ -17,7 +17,7 @@ Property TxtFilePath As %String (MAXLEN = 255);
 /// Maximum length of IRIS file names
 Parameter MaxFileLength = 255;
 
-/// Unix timestamp marking the start time of logging
+/// UTC timestamp marking the start time of logging
 Property TimeStampStart As %String (MAXLEN = "");
 
 Property SchemaVersion As %String (MAXLEN = "") [ InitialExpression = "1.0.0" ];
