@@ -240,7 +240,7 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
         // A fresh install seeds every update step as already run, as Module.cls:%Activate does, so a
         // later 'update' runs only newer steps. An update runs its steps instead.
         if '$get(params("Update")) {
-            $$$ThrowOnError(..Module.HandleAllUpdateSteps(, 1, verbose))
+            $$$ThrowOnError(..Module.HandleAllUpdateSteps(, 1))
         }
 
         $$$LogLine("Database swap complete for namespace "_ns,, 1)
