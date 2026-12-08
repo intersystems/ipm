@@ -1079,8 +1079,10 @@ ClassMethod ShellInternal(
 	pCommand As %String,
 	Output pException As %Exception.AbstractException) [ Internal ]
 {
-    new $$$DeprecationWarned, $$$RepoLookupState,$$$ShellInternalDepth
-    set $$$ShellInternalDepth = $get($$$ShellInternalDepth) + 1
+    // Read the outer depth before NEW makes the variable undefined in this frame. NEW restores it on exit.
+    set shellDepth = $get($$$ShellInternalDepth) + 1
+    new $$$DeprecationWarned, $$$RepoLookupState, $$$ShellInternalDepth
+    set $$$ShellInternalDepth = shellDepth
     // Keep a reference of the singleton, so subsequent .%Get() calls return the same instance
     set configReference = ##class(%IPM.General.EnvironmentConfig).%Get()
 

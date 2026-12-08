@@ -31,6 +31,9 @@ Property Verbose As %Boolean [ InitialExpression = 1 ];
 /// Indicates whether the log manager has been initialized (currently writing to .txt and .jsonl log files)
 Property Initialized As %Boolean [ Calculated, ReadOnly ];
 
+/// ShellInternal() nesting depth at which the log was initialized. Finalize() only closes the log at this depth or shallower.
+Property InitDepth As %Integer [ Private ];
+
 Method InitializedGet() As %Boolean
 {
     return ((..TxtFilePath '= "") && (..JSONFilePath '= ""))
@@ -132,6 +135,7 @@ Method InitializeLog(
         // Only set properties after initialization was completed without errors
         set ..JSONFilePath = jsonFilePath
         set ..TxtFilePath = txtFilePath
+        set ..InitDepth = $get($$$ShellInternalDepth)
 
         return $$$OK
     }
@@ -197,13 +201,13 @@ Method WriteLogLine(
 }
 
 /// Write a standard final "Logging COMPLETE" message to both the JSON and TXT log files and mark log as no longer initialized.
-/// Does nothing inside a nested %IPM.Main:ShellInternal call, since it shares this log with the outer command.
+/// Does nothing inside a ShellInternal() call nested deeper than the one that initialized the log, since it shares this log with the outer command.
 Method Finalize() As %Status
 {
     set sc = $$$OK
     try {
         // If finalizing the log from a nested %IPM.Main::ShellInternal() call, then skip to allow outer finalizing call to apply.
-        if $get($$$ShellInternalDepth) > 1 {
+        if $get($$$ShellInternalDepth) > ..InitDepth {
             return sc
         }
 

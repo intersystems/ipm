@@ -15,6 +15,9 @@ Parameter NonExistentDepMod As String = "non-existent-dep-mod";
 /// Module with an <Invoke> with an <UNDEFINED> error to interrupt execution of a command
 Parameter InterruptModule As String = "execution-interrupt-mod";
 
+/// Module with an <Invoke> that runs a nested ShellInternal() call during its install
+Parameter NestedShellModule As String = "nested-shell-mod";
+
 /// Custom directory to use to store log files using the -log-dir flag
 Property CustomOutputDir As %String;
 
@@ -191,6 +194,25 @@ Method TestExecutionInterrupted()
     do ..VerifyJsonlFileContents(jsonlLogFile, command, 1)
 }
 
+/// Tests that only the outermost Finalize() closes the log and writes "Logging COMPLETE" when ShellInternal() calls are nested.
+/// The module's Invoke runs a nested ShellInternal() call and then writes a marker line, which is only logged if the nested Finalize() left the log open.
+Method TestNestedShellFinalize()
+{
+    set command = "install " _ ..#NestedShellModule
+    $$$ThrowOnError(##class(%IPM.Main).Shell(command))
+
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    set txtLogFile = $listget(files.%Get("txt"), 1)
+
+    do $$$AssertTrue(..FileContains(txtLogFile, "Written after nested ShellInternal"), "Log file contains a log line written after a nested Finalize call.")
+
+    set numCompleteLines = ..GetNumberOfStringsInFile(txtLogFile, "Logging COMPLETE")
+    do $$$AssertEquals(numCompleteLines, 1, "Logging COMPLETE is written exactly once in " _ txtLogFile)
+
+    // Also checks that Logging COMPLETE is the last line of each file
+    do ..VerifyTxtFileContents(txtLogFile, command)
+}
+
 /// Tests that when performing an unsupported command, no log files are created.
 Method TestNonSupportedCommand()
 {
@@ -335,6 +357,26 @@ Method VerifyJsonlFileContents(
         set errorMessageIsAsExpected = (secondLastLine.%Get("level") = "ERROR")
         do $$$AssertTrue(errorMessageIsAsExpected, "Message with log level [ERROR] is present in the jsonl log file")
     }
+}
+
+/// Returns number of times a string is contained in a file.
+/// @Argument filePath	Path of the file to read.
+/// @Argument string	Substring to search for.
+ClassMethod GetNumberOfStringsInFile(
+	filePath As %String,
+	string As %String) As %List [ Internal ]
+{
+    set count = 0
+    set lineNumber = 0
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(filePath))
+    while 'stream.AtEnd {
+        set lineNumber = lineNumber + 1
+        if stream.ReadLine() [ string {
+            set count = count + 1
+        }
+    }
+    return count
 }
 
 /// For a given directory, deletes the log files in that location (.txt and .jsonl files)
