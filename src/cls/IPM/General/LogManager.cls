@@ -69,9 +69,9 @@ Method InitializeLog(
         return $$$OK
     }
 
-    set ..TimeStampStart = ##class(%UTC).NowUTC()
+    set ..TimeStampStart = $zdatetime($ztimestamp, 3, 7, 3)
     // Strip : and whitespace so filename is normalized for different filesystems
-    set normalizedTimeStampStart = $translate(..TimeStampStart,": ","-_")
+    set normalizedTimeStampStart = $translate(..TimeStampStart,":","-")
     set ..Command = fullCommand
     set normalizedCommandForLogFileName = $zconvert($translate(fullCommand, " ", "_"), "O", "URI")
 
@@ -166,7 +166,7 @@ Method WriteLogLine(
 
         $$$ThrowOnError(##class(%IPM.General.LogLevel).IsValid(level))
 
-        set timestamp = $translate(##class(%UTC).NowUTC()," ","T")_"Z"
+        set timestamp = $zdatetime($ztimestamp, 3, 7, 3)
 
         // Skip writing to .jsonl file if message is empty string
         if (message '= "") {
