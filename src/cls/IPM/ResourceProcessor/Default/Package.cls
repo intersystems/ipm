@@ -29,13 +29,7 @@ Method OnConfigureMappings(ByRef pParams) As %Status
             set tNeedExplicitMapping = '..ResourceIsMappedToDefaultDB(..ResourceReference.Name)
             if tNeedExplicitMapping {
                 set tSourceDB = ##class(%IPM.Utils.Module).GetRoutineDatabase($namespace)
-                set tSC = ##class(%IPM.Utils.Module).AddPackageMapping($namespace,tName,tSourceDB,,.created)
-                if $$$ISERR(tSC) {
-                    quit
-                }
-                if created {
-                    do ..WriteMappingCreated(tName, tSourceDB)
-                }
+                do ..AddMapping("PKG", tName, tSourceDB)
             }
         }
     } catch e {

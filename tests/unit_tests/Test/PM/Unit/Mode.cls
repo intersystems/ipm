@@ -3,13 +3,13 @@ Class Test.PM.Unit.Mode Extends %UnitTest.TestCase
 
 Method TestModeList()
 {
-    set validCases = $listbuild("", "dev", "build,prod", "Dev, BUILD")
+    set validCases = $listbuild("", "dev", "build,prod")
     set ptr = 0
     while $listnext(validCases, ptr, value) {
         do $$$AssertStatusOK(##class(%IPM.DataType.ModeList).IsValid(value), value)
     }
 
-    set invalidCases = $listbuild("test", "dev,deploy", "dev,", ",dev")
+    set invalidCases = $listbuild("test", "dev,deploy", "dev,", ",dev", "Dev, BUILD")
     set ptr = 0
     while $listnext(invalidCases, ptr, value) {
         do $$$AssertStatusNotOK(##class(%IPM.DataType.ModeList).IsValid(value), value)
@@ -17,14 +17,13 @@ Method TestModeList()
 
     set text = $system.Status.GetErrorText(##class(%IPM.DataType.ModeList).IsValid("dev,deploy"))
     do $$$AssertTrue(text [ "deploy", text)
-    do $$$AssertEquals(##class(%IPM.DataType.ModeList).Normalize(" Dev , BUILD "), "dev,build")
+    do $$$AssertEquals(##class(%IPM.DataType.ModeList).XSDToLogical(" Dev , BUILD "), "dev,build")
 }
 
 Method TestIncludes()
 {
     do $$$AssertTrue(##class(%IPM.General.Mode).Includes("", "dev"))
     do $$$AssertTrue(##class(%IPM.General.Mode).Includes("dev,build", "build"))
-    do $$$AssertTrue(##class(%IPM.General.Mode).Includes("Dev, BUILD", "build"))
     do $$$AssertNotTrue(##class(%IPM.General.Mode).Includes("build", "dev"))
     do $$$AssertNotTrue(##class(%IPM.General.Mode).Includes("build,prod", "dev"))
 }
@@ -38,183 +37,125 @@ Method TestInherit()
     do $$$AssertEquals(##class(%IPM.General.Mode).Inherit("dev", 1), "dev")
 }
 
-Method BuildRequest(ByRef request, values As %List) [ Private ]
-{
-    kill request
-    if values '= "" {
-        set ptr = 0
-        while $listnext(values, ptr, pair) {
-            set $listbuild(key, value) = pair
-            set request(key) = value
-        }
-    }
-}
-
-Method AssertChooseThrows(installed, ByRef request, expectedText As %String) [ Private ]
+Method AssertTopLevelThrows(
+	expectedText As %String,
+	installed,
+	requested As %String,
+	force As %Boolean,
+	fromRepository As %Boolean,
+	readOnly As %Boolean = 0,
+	permitDowngrade As %Boolean = 0,
+	name As %String = "",
+	repository As %String = "") [ Private ]
 {
     set thrown = 0
     try {
-        set result = ##class(%IPM.General.Mode).Choose(installed, .request)
+        do ##class(%IPM.General.Mode).ChooseTopLevel(installed, requested, force, fromRepository, readOnly, permitDowngrade, name, repository)
     } catch ex {
         set thrown = 1
-        set message = ex.AsStatus()
-        set text = $system.Status.GetErrorText(message)
+        set text = $system.Status.GetErrorText(ex.AsStatus())
         do $$$AssertTrue(text [ expectedText, "Expected '" _ expectedText _ "' in: " _ text)
     }
-    do $$$AssertTrue(thrown, "Expected %IPM.General.Mode:Choose() to throw")
+    do $$$AssertTrue(thrown, "Expected %IPM.General.Mode:ChooseTopLevel() to throw")
 }
 
 Method TestChooseTopLevel()
 {
     // fresh, no request
-    kill request
-    do ..BuildRequest(.request, "")
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "prod")
-
-    // fresh, Mode="BUILD"
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "BUILD")))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "build")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel("", "", 0, 0), "prod")
+    // fresh, BUILD
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel("", "BUILD", 0, 0), "build")
 
     // installed build, no request
     set installed = {"Name":"mode-test","Mode":"build"}
-    kill request
-    do ..BuildRequest(.request, "")
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "build")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 0, 0), "build")
+    // installed build, build
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "build", 0, 0), "build")
 
     // installed with Mode="", no request
     set installed = {"Name":"mode-test","Mode":""}
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 0, 0), "prod")
 
-    // installed dev, Mode="build"
+    // installed dev, build
     set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build")))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode. Run the command again with -force to change it to build mode and keep what dev mode installed, or uninstall mode-test first for a clean switch.")
+    do ..AssertTopLevelThrows("mode-test is installed in dev mode. Run the command again with -force to change it to build mode and keep what dev mode installed, or uninstall mode-test first for a clean switch.", installed, "build", 0, 0)
+    // the same with -force
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "build", 1, 0), "build")
 
-    // the same with Force=1
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build"), $listbuild("Force", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "build")
-
-    // installed build, Mode="build"
-    set installed = {"Name":"mode-test","Mode":"build"}
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build")))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "build")
-
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "bogus")))
-    do ..AssertChooseThrows("", .request, "Invalid mode 'bogus'. Use dev, build, or prod.")
-
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev,build")))
-    do ..AssertChooseThrows("", .request, "Invalid mode 'dev,build'. Use dev, build, or prod.")
+    do ..AssertTopLevelThrows("Invalid mode 'bogus'. Use dev, build, or prod.", "", "bogus", 0, 0)
+    do ..AssertTopLevelThrows("Invalid mode 'dev,build'. Use dev, build, or prod.", "", "dev,build", 0, 0)
 }
 
 Method TestChooseGuard()
 {
     set installed = {"Name":"mode-test","Mode":"dev"}
+    set guardText = "mode-test is installed in dev mode, and installing it from a repository replaces its working copy. Run the command again with -dev to stay in dev mode, with -force to switch to prod mode and keep what dev mode installed, or uninstall mode-test first for a clean install."
 
     // no request
-    do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode, and installing it from a repository replaces its working copy. Run the command again with -dev to stay in dev mode, with -force to switch to prod mode and keep what dev mode installed, or uninstall mode-test first for a clean install.")
-
-    // Mode="prod"
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "mode-test is installed in dev mode, and installing it from a repository replaces its working copy. Run the command again with -dev to stay in dev mode, with -force to switch to prod mode and keep what dev mode installed, or uninstall mode-test first for a clean install.")
-
-    // Mode="build" names build as the mode -force switches to
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "build"), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "with -force to switch to build mode")
-
-    // Mode="prod", Force=1
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "prod"), $listbuild("Force", 1), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
-
-    // Force=1 alone switches to prod
-    do ..BuildRequest(.request, $listbuild($listbuild("Force", 1), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
-
-    // Mode="dev"
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
-
-    // PermitDowngrade=1
-    do ..BuildRequest(.request, $listbuild($listbuild("PermitDowngrade", 1), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
+    do ..AssertTopLevelThrows(guardText, installed, "", 0, 1)
+    // prod
+    do ..AssertTopLevelThrows(guardText, installed, "prod", 0, 1)
+    // build names build as the mode -force switches to
+    do ..AssertTopLevelThrows("with -force to switch to build mode", installed, "build", 0, 1)
+    // prod with -force
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "prod", 1, 1), "prod")
+    // -force alone switches to prod
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 1, 1), "prod")
+    // dev
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "dev", 0, 1), "dev")
+    // downgrades permitted
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 0, 1, 0, 1), "dev")
+    // load <dir>
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 0, 0), "dev")
 
     // module named zpm
     set installed = {"Name":"zpm","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
-
-    // FromRepository=0
-    set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("FromRepository", 0)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 0, 1), "dev")
 }
 
 Method TestChooseReadOnly()
 {
+    set readOnlyText = "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev."
 
-    // fresh, Mode="dev", ReadOnly=1
+    // the name comes from the installed module
     set installed = {"Name":"mode-test"}
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 1), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
-    do ..AssertChooseThrows(installed, .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
+    do ..AssertTopLevelThrows(readOnlyText, installed, "dev", 0, 1, 1, 0, "", "ro")
 
-    // nothing installed, the name comes from the request
-    do ..BuildRequest(.request, $listbuild($listbuild("Name", "mode-test"), $listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 1), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
-    do ..AssertChooseThrows("", .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
+    // nothing installed, so the name comes from the argument
+    do ..AssertTopLevelThrows(readOnlyText, "", "dev", 0, 1, 1, 0, "mode-test", "ro")
 
-    // a remote read-only repository, InPlace=0
-    do ..BuildRequest(.request, $listbuild($listbuild("Name", "mode-test"), $listbuild("Mode", "dev"), $listbuild("FromRepository", 1), $listbuild("InPlace", 0), $listbuild("ReadOnly", 1), $listbuild("Repository", "ro")))
-    do ..AssertChooseThrows("", .request, "Repository ro is read-only, so mode-test cannot be installed from it in dev mode. Run the command again with -prod or -build, or load mode-test from its working copy with -dev.")
-
-    // installed dev, no request, PermitDowngrade=1, ReadOnly=1: only a requested dev mode is checked
+    // installed dev, no request, downgrades permitted: only a requested dev mode is checked
     set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("PermitDowngrade", 1), $listbuild("FromRepository", 1), $listbuild("ReadOnly", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseTopLevel(installed, "", 0, 1, 1, 1), "dev")
 }
 
-Method TestChooseDependency()
+Method TestChooseForDependency()
 {
-
-    // fresh under build
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "build")
-
-    // fresh under prod
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "prod"), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "prod")
-
-    // fresh under dev
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "dev"), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "prod")
-
-    // fresh under dev with InPlace=1, Snapshot=1
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "dev"), $listbuild("InPlace", 1), $listbuild("Snapshot", 1), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "dev")
-
-    // the same with ReadOnly=1
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "dev"), $listbuild("InPlace", 1), $listbuild("Snapshot", 1), $listbuild("ReadOnly", 1), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "prod")
+    // fresh
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseForDependency("", "build", 0, 0), "build")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseForDependency("", "prod", 0, 0), "prod")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseForDependency("", "dev", 0, 0), "prod")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseForDependency("", "dev", 0, 1), "dev")
 
     // installed prod under build
     set installed = {"Name":"mode-test","Mode":"prod"}
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "prod")
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseForDependency(installed, "build", 0, 0), "prod")
 
-    // installed dev, Upgrade=1
+    // installed dev, upgrade
     set installed = {"Name":"mode-test","Mode":"dev"}
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 1), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode, so it cannot be upgraded. Load the newer version from mode-test's working copy first, or uninstall mode-test.")
+    set thrown = 0
+    try {
+        do ##class(%IPM.General.Mode).ChooseForDependency(installed, "build", 1, 0)
+    } catch ex {
+        set thrown = 1
+        set text = $system.Status.GetErrorText(ex.AsStatus())
+        set expectedText = "Dependency mode-test is installed in dev mode, so it cannot be upgraded. Load the newer version from mode-test's working copy first, or uninstall mode-test."
+        do $$$AssertTrue(text [ expectedText, "Expected '" _ expectedText _ "' in: " _ text)
+    }
+    do $$$AssertTrue(thrown, "Expected %IPM.General.Mode:ChooseForDependency() to throw")
 
-    // the same with Force=1, which applies only to the module named on the command
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 1), $listbuild("Force", 1), $listbuild("FromRepository", 1)))
-    do ..AssertChooseThrows(installed, .request, "Dependency mode-test is installed in dev mode, so it cannot be upgraded.")
-
-    // installed dev, Upgrade=0
-    do ..BuildRequest(.request, $listbuild($listbuild("ParentMode", "build"), $listbuild("Upgrade", 0), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose(installed, .request), "dev")
-
-    // Mode="bogus" on a dependency request is ignored
-    do ..BuildRequest(.request, $listbuild($listbuild("Mode", "bogus"), $listbuild("ParentMode", "build"), $listbuild("FromRepository", 1)))
-    do $$$AssertEquals(##class(%IPM.General.Mode).Choose("", .request), "build")
+    // installed dev, no upgrade
+    do $$$AssertEquals(##class(%IPM.General.Mode).ChooseForDependency(installed, "build", 0, 0), "dev")
 }
 
 Method TestIsUpgrade()

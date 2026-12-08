@@ -23,13 +23,7 @@ Method OnConfigureMappings(ByRef pParams) As %Status
             if tNeedExplicitMapping {
                 set tPackage = $piece(tName,".",1,*-1)
                 set tSourceDB = ##class(%IPM.Utils.Module).GetRoutineDatabase($namespace)
-                set tSC = ##class(%IPM.Utils.Module).AddPackageMapping($namespace,tPackage,tSourceDB,,.created)
-                if $$$ISERR(tSC) {
-                    quit
-                }
-                if created {
-                    do ..WriteMappingCreated(tPackage, tSourceDB)
-                }
+                do ..AddMapping("PKG", tPackage, tSourceDB)
             }
         }
     } catch e {

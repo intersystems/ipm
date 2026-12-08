@@ -52,9 +52,10 @@ Method %Package(ByRef pParams) As %Status
                 if (tModule = "") {
                     quit
                 }
-                do ..CheckDependencyExportable(tModule, .moduleModes)
-                set tDepthGraph($listget(tData),$increment(tDepthGraph($listget(tData)))) = ##class(%IPM.Storage.Module).NameOpen(tModule,,.tSC)
+                set dependency = ##class(%IPM.Storage.Module).NameOpen(tModule,,.tSC)
                 $$$ThrowOnError(tSC)
+                do ..CheckDependencyExportable(tModule, dependency.Mode)
+                set tDepthGraph($listget(tData),$increment(tDepthGraph($listget(tData)))) = dependency
             }
 
             for tDepth=$order(tDepthGraph(""),-1):-1:1 {

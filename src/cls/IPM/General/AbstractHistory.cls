@@ -44,7 +44,7 @@ Property Success As %Status [ InitialExpression = 0, Required ];
 Property Committed As %Boolean [ InitialExpression = 0, Required ];
 
 /// Mode the load, install, or update ran in. Empty for uninstall and for an install refused before its mode was chosen.
-Property Mode As %String(VALUELIST = ",dev,build,prod");
+Property Mode As %IPM.DataType.Mode;
 
 /// The command string that triggered the action
 Property CommandString As %String(MAXLEN = "") [ Required ];

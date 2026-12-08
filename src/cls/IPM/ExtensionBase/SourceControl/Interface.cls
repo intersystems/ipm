@@ -89,7 +89,6 @@ ClassMethod %OnMakeModuleEditable(pModule As %IPM.Storage.Module) As %Status [ F
 }
 
 /// Invoked prior to running build processes
-/// pIsDev is 1 when the module is installed in dev mode.
 ClassMethod %OnBeforeBuild(pIsDev As %Boolean) As %Status [ Final ]
 {
     // Turn on storage checking by setting this flag (it sets a % variable)
@@ -104,7 +103,6 @@ ClassMethod %OnBeforeBuild(pIsDev As %Boolean) As %Status [ Final ]
 
 /// Invoked after running build processes
 /// Should be called even if the build fails
-/// pIsDev is 1 when the module is installed in dev mode.
 ClassMethod %OnAfterBuild(
 	pIsDev As %Boolean,
 	pSuccessful As %Boolean) As %Status [ Final ]
@@ -190,7 +188,6 @@ ClassMethod OnBeforeBuild(pIsDev As %Boolean) As %Status
 }
 
 /// Invoked after build process runs
-/// pIsDev is 1 when the module is installed in dev mode.
 ClassMethod OnAfterBuild(
 	pIsDev As %Boolean,
 	pSuccessful As %Boolean) As %Status

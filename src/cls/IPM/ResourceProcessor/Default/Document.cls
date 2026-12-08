@@ -417,9 +417,9 @@ Method OnLoad(
     quit tSC
 }
 
-/// Returns 1 if this is a package resource with more specific package or class resources of the same module inside it.
-/// Sets <var>nested</var>(path) for the lowercase path each one has under <var>directory</var>, a directory for a
-/// package and both possible file names for a class. Those resources load their own classes, so an inactive one stays out.
+/// Returns 1 if this is a package resource with more specific package or class resources of the same module inside it
+/// that are inactive in the module's mode. Sets <var>nested</var>(path) for the lowercase path each one has under
+/// <var>directory</var>, a directory for a package and both possible file names for a class.
 Method GetNestedPaths(
 	directory As %String,
 	Output nested) As %Boolean
@@ -435,6 +435,7 @@ Method GetNestedPaths(
         quit:key=""
         set type = $$$ucase($piece(resource.Name, ".", *))
         continue:(type '= "PKG")&&(type '= "CLS")
+        continue:resource.IsInMode()
         set inner = $piece(resource.Name, ".", 1, *-1)
         continue:($extract($$$ucase(inner), 1, $length(prefix)) '= prefix)
         set relative = $translate($extract(inner, $length(prefix) + 1, *), ..FilenameTranslateIdentifier, ..FilenameTranslateAssociator)

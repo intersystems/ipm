@@ -703,6 +703,7 @@ ClassMethod SyncCompile(module As %IPM.Storage.Module, orderedResourceList As %L
             if 'resource.Processor.%IsA("%IPM.ResourceProcessor.AbstractCompilable") {
                 continue
             }
+            // Scope only, not IsActive(), so a dev module can develop resources restricted to other modes
             if 'resource.IsInScope("Compile") {
                 continue
             }

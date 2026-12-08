@@ -105,21 +105,16 @@ ClassMethod LoadModuleReference(
             set installed = ##class(%IPM.Storage.Module).NameOpen(pModuleName,,.tSC)
             $$$ThrowOnError(tSC)
         }
-        // Only a top-level install takes the requested mode. A repository update is one too.
+        set readOnly = ..IsReadOnlyRepository(pServerName)
+        // A repository update is a top-level install too
         if pParentMode = "" {
-            set request("Mode") = $get(pParams("Mode"))
+            set mode = ##class(%IPM.General.Mode).ChooseTopLevel(installed, $get(pParams("Mode")), +$get(pParams("Force")), 1, readOnly, +$get(pParams("PermitDowngrade")), pModuleName, pServerName)
+        } else {
+            set inPlace = tClient.Supports("GetModuleDirectory")
+            set upgrade = ##class(%IPM.General.Mode).IsUpgrade(installed, tModRef.VersionString, inPlace)
+            set isLocalSnapshot = tModRef.Version.IsSnapshot() && inPlace && 'readOnly
+            set mode = ##class(%IPM.General.Mode).ChooseForDependency(installed, pParentMode, upgrade, isLocalSnapshot)
         }
-        set request("Name") = pModuleName
-        set request("ParentMode") = pParentMode
-        set request("Force") = +$get(pParams("Force"))
-        set request("PermitDowngrade") = +$get(pParams("PermitDowngrade"))
-        set request("FromRepository") = 1
-        set request("InPlace") = tClient.Supports("GetModuleDirectory")
-        set request("ReadOnly") = ..IsReadOnlyRepository(pServerName)
-        set request("Repository") = pServerName
-        set request("Snapshot") = tModRef.Version.IsSnapshot()
-        set request("Upgrade") = ##class(%IPM.General.Mode).IsUpgrade(installed, tModRef.VersionString, request("InPlace"))
-        set mode = ##class(%IPM.General.Mode).Choose(installed, .request)
 
         // Ensure requested versions match those required by other modules in the namespace, excluding versions currently being installed
         // (the requirements of such modules are already known to be satisfied)
@@ -1233,10 +1228,7 @@ ClassMethod LoadNewModule(
         if pMode '= "" {
             set mode = pMode
         } else {
-            set request("FromRepository") = 0
-            set request("Force") = +$get(params("Force"))
-            set request("Mode") = $get(params("Mode"))
-            set mode = ##class(%IPM.General.Mode).Choose(moduleCurrent, .request)
+            set mode = ##class(%IPM.General.Mode).ChooseTopLevel(moduleCurrent, $get(params("Mode")), +$get(params("Force")), 0)
         }
         if $isobject(pLog) {
             $$$ThrowOnError(pLog.SetMode(mode))

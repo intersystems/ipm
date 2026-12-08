@@ -2778,7 +2778,9 @@ ClassMethod Install(
 ClassMethod ApplyModeFlags(ByRef pCommandInfo) [ Private ]
 {
     set given = ""
-    for mode = "dev", "build", "prod" {
+    set modes = ##class(%IPM.DataType.Mode).GetModes()
+    set ptr = 0
+    while $listnext(modes, ptr, mode) {
         if $$$HasModifier(pCommandInfo, mode) {
             set given = given _ $listbuild(mode)
         }

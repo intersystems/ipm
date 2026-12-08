@@ -214,12 +214,24 @@ Method OnConfigureMappings(ByRef pParams) As %Status
     quit $$$OK
 }
 
-/// Reports a mapping that OnConfigureMappings() or a Reload phase created.
-ClassMethod WriteMappingCreated(
+/// Maps name to database in the current namespace unless it is mapped already, and reports a mapping it creates.
+/// type is PKG for a package, GBL for a global, or ALL for a routine.
+/// <example>
+/// do ..AddMapping("PKG", "MyApp.Data", ##class(%IPM.Utils.Module).GetRoutineDatabase($namespace))
+/// </example>
+ClassMethod AddMapping(
+	type As %String,
 	name As %String,
 	database As %String)
 {
-    write !, $$$FormatText("Created mapping for %1 to database %2", name, database)
+    set sc = $case(type,
+        "PKG": ##class(%IPM.Utils.Module).AddPackageMapping($namespace, name, database, , .created),
+        "GBL": ##class(%IPM.Utils.Module).AddGlobalMapping($namespace, name, database, , , , .created),
+        "ALL": ##class(%IPM.Utils.Module).AddRoutineMapping($namespace, name, "ALL", database, , .created))
+    $$$ThrowOnError(sc)
+    if created {
+        write !, $$$FormatText("Created mapping for %1 to database %2", $select(type = "GBL": "^", 1: "") _ name, database)
+    }
 }
 
 /// Subclasses that read files from the module root at install time override this to copy them

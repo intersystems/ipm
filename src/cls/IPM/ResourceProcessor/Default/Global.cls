@@ -50,13 +50,7 @@ Method OnPhase(
 
             // See if global must be mapped to be loaded into the current default DB for globals
             if 'tGlobalScope && (tGlobalDBDir '= tExpectedDir) && ##class(%IPM.General.Mode).ShouldMap(..ResourceReference.Module, .pParams) {
-                set tSC = ##class(%IPM.Utils.Module).AddGlobalMapping($namespace,tName,tGlobalDB,,,,.created)
-                if $$$ISERR(tSC) {
-                    quit
-                }
-                if created {
-                    do ..WriteMappingCreated("^" _ tName, tGlobalDB)
-                }
+                do ..AddMapping("GBL", tName, tGlobalDB)
             }
 
             if '..ResourceReference.Generated {

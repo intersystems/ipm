@@ -76,7 +76,7 @@ Property SourcesRoot As %String(MAXLEN = 20);
 Property SystemRequirements As %IPM.Storage.SystemRequirements(ForceCodeGenerate = 0);
 
 /// Why this module is installed: dev to develop it, build to package or publish it, prod to run it.
-Property Mode As %String(VALUELIST = ",dev,build,prod", XMLPROJECTION = "NONE");
+Property Mode As %IPM.DataType.Mode(XMLPROJECTION = "NONE");
 
 /// The developer mode flag stored before modes existed. It sets Mode when a row has none.
 Property LegacyDeveloperMode As %Boolean(XMLPROJECTION = "NONE") [ Internal ];

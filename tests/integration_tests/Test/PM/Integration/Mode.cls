@@ -1171,7 +1171,7 @@ Method TestDeployedCodeOnlyInBuild()
     set sc = ##class(%IPM.Main).Shell("mode-test-items makedeployed")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
     do $$$AssertStatusOK(sc, "makedeployed in dev")
-    set message = "Skipping MakeDeployed: mode-test-items is installed in dev mode."
+    set message = "mode-test-items is installed in dev mode, so its Deploy=""true"" items are not deployed."
     do $$$AssertTrue(..OutputContains(.output, message), "makedeployed in dev prints '" _ message _ "'")
     do $$$AssertNotTrue(..IsClassDeployed("ModeTest.Deploy"), "makedeployed in dev does not deploy ModeTest.Deploy")
 }

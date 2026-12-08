@@ -1362,7 +1362,7 @@ Method %Export(
                 set tModuleName = $order(tResourceArray(tModuleName))
                 quit:(tModuleName="")
                 if tModuleName '= ..Module.Name {
-                    do ..CheckDependencyExportable(tModuleName, .moduleModes)
+                    do ..CheckDependencyExportable(tModuleName, ..GetInstalledMode(tModuleName))
                 }
                 set tFullResourceName = ""
                 for {
@@ -1406,7 +1406,7 @@ Method %Export(
             do tDeployedProject.Items.Clear()
             set tParams($$$DeployedProjectIndex) = tDeployedProject
 
-            do ..ExportSingleModule(.tSingleModuleArray, pTargetDirectory, .pDependencyGraph, .tParams, tVerbose)
+            do ..ExportSingleModule(.tSingleModuleArray, pTargetDirectory, .pDependencyGraph, .tParams, tVerbose, ..GetInstalledMode(tModuleName))
 
             // Validate the deployed project once, now that all its items have been added
             // (%IPM.ResourceProcessor.Default.Document skips the per-item check for this reason).
@@ -1499,34 +1499,26 @@ Method CheckPackageable()
     }
 }
 
-/// Throws if dependency moduleName is installed in prod mode, so it cannot be exported with its parent.
-/// modes caches stored modes, as in GetModuleMode().
+/// Throws if dependency moduleName, installed in mode, cannot be exported with its parent.
 Method CheckDependencyExportable(
 	moduleName As %String,
-	ByRef modes)
+	mode As %IPM.DataType.Mode)
 {
-    if ..GetModuleMode(moduleName, .modes) = "prod" {
+    if mode = "prod" {
         set message = "Dependency " _ moduleName _ " is installed in prod mode, so it cannot be exported. Load or install it again with -build -force to switch to build mode, or package without -export-deps."
         $$$ThrowStatus($$$ERROR($$$GeneralError, message))
     }
 }
 
-/// Returns the stored mode of installed module moduleName, cached in modes.
-Method GetModuleMode(
-	moduleName As %String,
-	ByRef modes) As %String
+/// Returns the mode moduleName is installed in.
+Method GetInstalledMode(moduleName As %String) As %IPM.DataType.Mode
 {
-    if '$data(modes(moduleName), mode) {
-        if moduleName = ..Module.Name {
-            set mode = ..Module.Mode
-        } else {
-            set module = ##class(%IPM.Storage.Module).NameOpen(moduleName, , .sc)
-            $$$ThrowOnError(sc)
-            set mode = module.Mode
-        }
-        set modes(moduleName) = mode
+    if moduleName = ..Module.Name {
+        return ..Module.Mode
     }
-    return mode
+    set module = ##class(%IPM.Storage.Module).NameOpen(moduleName, , .sc)
+    $$$ThrowOnError(sc)
+    return module.Mode
 }
 
 /// In build mode, removes the test code <method>IsTestCode</method> accepts and the dependencies
@@ -2083,7 +2075,7 @@ Method %MakeDeployed(ByRef pParams) As %Status
     try {
         set tVerbose = $get(pParams("Verbose"))
         if '..Module.IsBuild() {
-            write:$get(pParams("Verbose"), 1) !, "Skipping MakeDeployed: " _ ..Module.Name _ " is installed in " _ ..Module.Mode _ " mode. Deployed code is created only in build mode."
+            write:$get(pParams("Verbose"), 1) !, ..Module.Name _ " is installed in " _ ..Module.Mode _ " mode, so its Deploy=""true"" items are not deployed. Deployed code is created only in build mode."
             quit
         }
 
@@ -2100,7 +2092,7 @@ Method %MakeDeployed(ByRef pParams) As %Status
             set tModuleKey = $order(tResourceArray(tModuleKey))
             quit:(tModuleKey="")
             // A recursive deploy reaches dependencies, and only those in build mode are deployed
-            if ..GetModuleMode(tModuleKey, .moduleModes) '= "build" {
+            if ..GetInstalledMode(tModuleKey) '= "build" {
                 continue
             }
             set tResourceKey = ""
@@ -2293,7 +2285,8 @@ Method ExportSingleModule(
 	ByRef pTargetDirectory As %String,
 	ByRef pDependencyGraph,
 	ByRef pParams,
-	pVerbose As %Boolean = 0)
+	pVerbose As %Boolean = 0,
+	moduleMode As %IPM.DataType.Mode)
 {
     merge tParams = pParams
     set exportPythonDependencies = $get(tParams("ExportPythonDependencies"), 0)
@@ -2309,11 +2302,9 @@ Method ExportSingleModule(
 
         // Namespace content ships only if active, since an inactive item was never loaded.
         // Resources copied from the module root ship in every mode.
-        // A child with no Mode may have no source module, so it must not reach GetModuleMode.
-        set childModes = $get(pResourceArray(tFullResourceName,"Mode"))
         set processor = $get(pResourceArray(tFullResourceName,"Processor"))
         set fromRoot = ($extract(tFullResourceName) = "/") || ($isobject(processor) && $parameter(processor, "EXPORTSFROMROOT"))
-        if (childModes '= "") && 'fromRoot && '##class(%IPM.General.Mode).Includes(childModes, ..GetModuleMode(tSrcModule, .moduleModes)) {
+        if 'fromRoot && '##class(%IPM.General.Mode).Includes($get(pResourceArray(tFullResourceName,"Mode")), moduleMode) {
             continue
         }
 
