@@ -845,13 +845,13 @@ ClassMethod DetectPipCaller(pUseStandalonePip As %Boolean) As %List
 
     // For windows, try to find irispip.exe (in 2024.1 and earlier)
     if $$$isWINDOWS {
-        set line = "Attempting to find irispip.exe..."
+        $$$LogLine("Attempting to find irispip.exe...")
         set irispip = ##class(%File).NormalizeFilename("irispip.exe", $system.Util.BinaryDirectory())
         if ##class(%File).Exists(irispip) {
-            $$$LogLine(line_"Success!")
+            $$$LogLine("Success!")
             return $listbuild(irispip)
         }
-        $$$LogLine(line_"Not Found", $$$Warning)
+        $$$LogLine("Not Found")
     }
 
     // UseStandalonePip is a tristate: 0 = python only, 1 = pip only, "" = try both.
@@ -859,8 +859,8 @@ ClassMethod DetectPipCaller(pUseStandalonePip As %Boolean) As %List
 
     // Unless UseStandalonePip is set to 1, try to find python3 or python
     if pUseStandalonePip '= 1 {
-        set line = "Attempting to find python3 or python..."
         for cmd = "python3", "python" {
+            $$$LogLine("Attempting to find "_cmd_"...")
             if $$$isWINDOWS {
                 set cmd = cmd _ ".exe"
             }
@@ -868,20 +868,18 @@ ClassMethod DetectPipCaller(pUseStandalonePip As %Boolean) As %List
             set cwd = ##class(%SYSTEM.Util).InstallDirectory()
             set tSC = ##class(%IPM.Utils.Module).RunCommand(cwd, cmd, "")
             if $$$ISOK(tSC) {
-                set line = line_"Success!"
-                $$$LogLine(line)
+                $$$LogLine("Success!")
                 return cmd
             }
-            set line = line_"Not Found"
-            $$$LogLine(line, $$$Warning)
+            $$$LogLine("Not Found", $$$Warning)
         }
     }
 
     // Unless UseStandalonePip is set to 0, try to find pip3 or pip
     if pUseStandalonePip '= 0 {
-        set line = "Attempting to find pip3 or pip..."
         set foundCommand = ""
         for cmd = "pip3", "pip" {
+            $$$LogLine("Attempting to find "_cmd_"...")
             if $$$isWINDOWS {
                 set cmd = cmd _ ".exe"
             }
@@ -889,12 +887,10 @@ ClassMethod DetectPipCaller(pUseStandalonePip As %Boolean) As %List
             set cwd = ##class(%SYSTEM.Util).InstallDirectory()
             set tSC = ##class(%IPM.Utils.Module).RunCommand(cwd, cmd, "")
             if $$$ISOK(tSC) {
-                set line = line_"Success!"
-                $$$LogLine(line)
+                $$$LogLine("Success!")
                 return cmd
             }
-            set line = line_"Not Found"
-            $$$LogLine(line)
+            $$$LogLine("Not Found")
         }
     }
 
@@ -970,18 +966,17 @@ ClassMethod DetectFlexiblePythonCaller(useStandalonePip As %Boolean) As %List
     }
 
     if useStandalonePip '= 0 {
-        set line = "Attempting to find flexible pip... "
+        $$$LogLine("Attempting to find flexible pip... ")
         set pipNames = $listbuild("pip3", "pip")
         if versionedName '= "" {
             set pipNames = $listbuild("pip" _ $piece(versionedName, "python", 2)) _ pipNames
         }
         set pipExec = ..FindExecutableInDirs(searchDirs, pipNames)
         if pipExec '= "" {
-            $$$LogLine(line_"Success!")
+            $$$LogLine("Success!")
             return $listbuild(pipExec)
         }
-        $$$LogLine(line)
-        $$$LogLine("pip not found in flexible Python directories")
+        $$$LogLine("Not Found: pip not found in flexible Python directories")
     }
 
     return ""
