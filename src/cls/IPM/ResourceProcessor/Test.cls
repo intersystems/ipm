@@ -242,7 +242,8 @@ Method OnPhase(
     quit tSC
 }
 
-/// Deletes the comma-separated documents <method>LoadTestDirectory</method> loaded.
+/// Deletes the comma-separated documents <method>LoadTestDirectory</method> loaded that still exist.
+/// The verify phase uninstalls every module after its tests, which already deletes test documents that are also module resources.
 ClassMethod DeleteLoadedTests(
 	loadedList As %String,
 	verbose As %Boolean) As %Status [ Private ]
@@ -251,7 +252,7 @@ ClassMethod DeleteLoadedTests(
     set qspec = $select(verbose: "d", 1: "-d")
     for i = 1:1:$length(loadedList, ",") {
         set document = $piece(loadedList, ",", i)
-        continue:document=""
+        continue:'##class(%Library.RoutineMgr).Exists(document)
         if $zconvert($piece(document, ".", *), "U") = "CLS" {
             set deleteSC = $system.OBJ.Delete($piece(document, ".", 1, *-1), qspec)
         } else {
