@@ -150,7 +150,7 @@ ClassMethod CleanLogFileDir(directory As %String) As %Status [ Internal ]
 {
     set sc = $$$OK
     try {
-        set files = ##class(Test.PM.Integration.Logging).GetLogFilesInDir(directory)
+        set files = ##class(Test.PM.Unit.Logging).GetLogFilesInDir(directory)
 
         // Delete all .txt files
         set txtFiles = files.%Get("txt")
@@ -176,6 +176,41 @@ ClassMethod CleanLogFileDir(directory As %String) As %Status [ Internal ]
     }
     return sc
 }
+
+/// Retrieves a %DynamicObject containing the names of .txt and .jsonl log files in the specified directory.
+///
+/// Return object:
+/// {
+///     "txt": <List of .txt log file names>,
+///     "jsonl": <List of .jsonl log file names>
+/// }
+///
+/// @Argument   directory   Directory to search for log files.
+ClassMethod GetLogFilesInDir(directory As %String) As %DynamicObject [ Internal ]
+{
+    set files = {}
+
+    // Compile all .txt files
+    set txtFiles = ""
+    set file = $zsearch(directory _ "*.txt")
+    while file '="" {
+        set txtFiles = txtFiles _ $listbuild(file)
+        set file = $zsearch("")
+    }
+
+    // Compile all .jsonl files
+    set jsonlFiles = ""
+    set file = $zsearch(directory _ "*.jsonl")
+    while file '="" {
+        set jsonlFiles = jsonlFiles _ $listbuild(file)
+        set file = $zsearch("")
+    }
+
+    do files.%Set("txt", txtFiles)
+    do files.%Set("jsonl", jsonlFiles)
+    return files
+}
+
 
 /// Returns the normalized path to a test data directory under `_data`.
 /// @Argument subfolders	Subdirectory names to append under `_data`.
