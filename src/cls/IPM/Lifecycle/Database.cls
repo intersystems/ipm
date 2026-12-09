@@ -1121,7 +1121,7 @@ ClassMethod UnconfigureStaleModules(
         set sc = ##class(%IPM.Storage.Module).ExecutePhases(moduleName, $listbuild("Unconfigure"), 0, .unconfigureParams)
         if $$$ISERR(sc) {
             $$$LogLine("Could not unconfigure "_moduleName_": "_$system.Status.GetErrorText(sc), $$$Warning, 1)
-            $$$LogLine("  "_moduleName_"'sweb applications and installer-class effects may remain.", $$$Warning,1)
+            $$$LogLine("  "_moduleName_"'s web applications and installer-class effects may remain.", $$$Warning,1)
             $$$LogLine("  This install removes its module record and the swap removes its code, so IPM has no way to unconfigure it afterwards; remove whatever it left behind by hand",$$$Warning, 1)
         }
     }
@@ -1439,8 +1439,8 @@ Method ReportPostSwapFailure(
     // Inside an outer transaction the install's commit only folds into it, so the caller's rollback
     // still undoes the records.
     if $tlevel > 0 {
-        $$$LogLine("  Module metadata is in globals and will be rolled back with the enclosing transaction; the swapped",, 1)
-        $$$LogLine("  IRIS.DAT is a file rename and stays. 'list' will then report the previous version.",, 1)
+        $$$LogLine("  Module metadata is in globals and will be rolled back with the enclosing transaction; the swapped IRIS.DAT is a file rename and stays.",, 1)
+        $$$LogLine("  'list' will then report the previous version.",, 1)
     } else {
         $$$LogLine("  The record for "_..Module.Name_" matches the mounted code.",, 1)
     }
