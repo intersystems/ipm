@@ -10,7 +10,7 @@ Parameter ExternalName = "ext-name-mod-action";
 Method TestExternalNameModuleAction()
 {
     set dir = ..GetModuleDir(..#Folder)
-    set sc = ##class(%IPM.Main).Shell("load "_dir)
+    set sc = ##class(%IPM.Main).Shell("load -build "_dir)
     do $$$AssertStatusOK(sc, "Successfully loaded module")
 
     set sc = ##class(%IPM.Main).Shell(..#DefaultName_" greeting")

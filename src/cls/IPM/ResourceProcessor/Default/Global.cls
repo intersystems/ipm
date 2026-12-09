@@ -32,7 +32,7 @@ Method OnPhase(
     set pResourceHandled = 0
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set tDeveloperMode = $get(pParams("DeveloperMode"),0)
+        set devMode = ..ResourceReference.Module.IsDev()
         set tName = $piece(..ResourceReference.Name,".",1,*-1)
         set tRoot = ..ResourceReference.Module.Root
         if (pPhase = "Reload") {
@@ -49,11 +49,8 @@ Method OnPhase(
             set tExpectedDir = ##class(%File).NormalizeDirectory($extract(tExpectedDir,3,*))
 
             // See if global must be mapped to be loaded into the current default DB for globals
-            if 'tGlobalScope && (tGlobalDBDir '= tExpectedDir) && '$get(pParams("NoMapping"),0) {
-                set tSC = ##class(%IPM.Utils.Module).AddGlobalMapping($namespace,tName,tGlobalDB)
-                if $$$ISERR(tSC) {
-                    quit
-                }
+            if 'tGlobalScope && (tGlobalDBDir '= tExpectedDir) && ##class(%IPM.General.Mode).ShouldMap(..ResourceReference.Module, .pParams) {
+                do ..AddMapping("GBL", tName, tGlobalDB)
             }
 
             if '..ResourceReference.Generated {
@@ -61,7 +58,7 @@ Method OnPhase(
                 set resourcePath = ##class(%File).NormalizeFilename(tRoot _ "/" _ relativePath)
                 set resourceDirectory = ##class(%File).GetDirectory(resourcePath)
 
-                if tDeveloperMode {
+                if devMode {
                     set ^Sources("GBL", tName) = tSourcesPrefix _ resourceDirectory
                 }
 

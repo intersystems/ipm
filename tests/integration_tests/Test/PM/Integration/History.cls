@@ -50,7 +50,7 @@ Method TestSimpleHistory()
     set moduleDir = ..GetModuleDir(..#SimpleModuleName _ "/1.0.0")
 
     // Load module
-    set sc = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
     do $$$AssertStatusOK(sc,"Loaded module successfully")
 
     // get history
@@ -67,7 +67,7 @@ Method TestSimpleHistory()
         do $$$AssertTrue(rs.%Get("TimeEnd") '= "")
         do $$$AssertEquals(rs.%Get("Success"),1)
         do $$$AssertEquals(rs.%Get("Committed"),1)
-        do $$$AssertEquals(rs.%Get("CommandString"),"load -verbose " _ moduleDir)
+        do $$$AssertEquals(rs.%Get("CommandString"),"load -verbose -build " _ moduleDir)
         do $$$AssertEquals(rs.%Get("SourceDetails"),"")
         do $$$AssertEquals(rs.%Get("SourceMoniker"),"")
         do $$$AssertEquals(rs.%Get("SourceName"),"")
@@ -147,7 +147,7 @@ Method DoLoadUninstallInstall(
 {
     // set up load, install, uninstall entries
     set moduleDir = ..GetModuleDir(moduleName _  "/" _ moduleVersion)
-    set sc = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
     do $$$AssertStatusOK(sc,"Loaded module successfully")
     set sc = ##class(%IPM.Main).Shell("repo -o -name zot -url http://oras:5000")
     do $$$AssertStatusOK(sc,"Zot repo configured succesfully")
@@ -460,19 +460,20 @@ Method TestDevMode()
 
 /// Tests that a -dev load rolled back before its first commit is logged as uncommitted.
 /// The downgrade check fails inside the transaction, before the module manifest is committed.
+/// Tests that a -dev load over a prod install is not committed when it fails at the downgrade check.
 Method TestDevModeRollbackNotCommitted()
 {
     set sc = ##class(%IPM.Main).Shell("load " _ ..GetModuleDir(..#SimpleModuleName _ "/2.0.0"))
     do $$$AssertStatusOK(sc, "Loaded 2.0.0")
 
-    set sc = ##class(%IPM.Main).Shell("load -dev " _ ..GetModuleDir(..#SimpleModuleName _ "/1.0.0"))
+    set sc = ##class(%IPM.Main).Shell("load -dev -force " _ ..GetModuleDir(..#SimpleModuleName _ "/1.0.0"))
     do $$$AssertStatusNotOK(sc, "Downgrade to 1.0.0 rejected")
     do $$$AssertTrue($system.Status.GetErrorText(sc) [ "Cannot downgrade", "Rejected by the downgrade check")
 
     do ..AssertLastFailureCommitted(0)
 }
 
-/// Tests that a -dev load failing after the module manifest is committed is logged as committed.
+/// Tests that a -dev load is logged as committed when it fails after the module is saved.
 Method TestDevModeFailureAfterCommit()
 {
     set sc = ##class(%IPM.Main).Shell("load -dev " _ ..GetModuleDir("invoke/failure/NonStatusReturnCheckStatus"))

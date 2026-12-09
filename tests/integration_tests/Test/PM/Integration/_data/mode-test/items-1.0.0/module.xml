@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test-items.ZPM">
+    <Module>
+      <Name>mode-test-items</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="ModeTestItems.Marker.CLS" CompileAfter="ModeTest.Dev.CLS"/>
+      <Resource Name="ModeTest.Nest.PKG"/>
+      <Resource Name="ModeTest.Nest.Sub.PKG" Mode="prod"/>
+      <Resource Name="ModeTest.Nest.Other.CLS" Mode="prod"/>
+      <Resource Name="ModeTest.Dev.CLS" Mode="dev"/>
+      <Resource Name="ModeTest.Build.CLS" Mode="build"/>
+      <Resource Name="ModeTest.Prod.CLS" Mode="prod"/>
+      <Resource Name="ModeTest.DevBuild.CLS" Mode="dev,build"/>
+      <Resource Name="ModeTest.PkgDev.PKG" Mode="dev"/>
+      <Resource Name="ModeTest.PkgBuild.PKG" Mode="build"/>
+      <Resource Name="ModeTest.PkgProd.PKG" Mode="prod"/>
+      <Resource Name="ModeTest.PkgDevBuild.PKG" Mode="dev,build"/>
+      <Resource Name="ModeTest.Dev.GBL" Global="^ModeTest.Dev" Mode="dev"/>
+      <Resource Name="ModeTest.Build.GBL" Global="^ModeTest.Build" Mode="build"/>
+      <Resource Name="ModeTest.Prod.GBL" Global="^ModeTest.Prod" Mode="prod"/>
+      <Resource Name="ModeTest.DevBuild.GBL" Global="^ModeTest.DevBuild" Mode="dev,build"/>
+      <Resource Name="ModeTest.Deploy.CLS" Deploy="true"/>
+      <Resource Name="ModeTest.DeployDev.CLS" Deploy="true" Mode="dev"/>
+      <Resource Name="ModeTest.TestScoped.CLS" Scope="test"/>
+      <Resource Name="ModeTest.VerifyScoped.CLS" Scope="verify"/>
+      <UnitTest Name="/tests" Package="ModeTestItems.Tests" Phase="test"/>
+      <FileCopy Name="prod.txt" Target="${mgrdir}mode-test/prod.txt" Mode="prod"/>
+      <WebApplication Name="/mode-test-prod" NameSpace="{$namespace}" Mode="prod"/>
+      <PythonWheel Name="tomli-2.5.0-py3-none-any.whl" Mode="prod"/>
+      <WebApplication Name="/mode-test-scoped" NameSpace="{$namespace}" Scope="test"/>
+      <Resource Name="/proc/" ProcessorClass="ModeTestProc.Processor"/>
+      <Dependencies>
+        <ModuleReference>
+          <Name>mode-test-proc</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+        <ModuleReference Scope="test">
+          <Name>mode-test-testdep</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
+    </Module>
+  </Document>
+</Export>

@@ -23,18 +23,20 @@ Method TestHeader()
     set module = ..NewModule()
     set module.Description = "Does things"
     set module.Root = "/r/"
-    set module.DeveloperMode = 1
+    set module.Mode = "dev"
     set module.Repository = "registry"
     set module.LastUpdated = "2026-11-04 10:15:00"
     set module.AfterInstallMessage = "Run it"
     set lines = ##class(%IPM.General.ModuleSummary).GetLines(module, {}, [])
-    do ..AssertInOrder(lines, "Description: Does things", "Root: /r/", "Mode: developer", "Repository: registry", "Last updated: 2026-11-04 10:15:00", "After install:", "Run it")
+    do ..AssertInOrder(lines, "Description: Does things", "Root: /r/", "Mode: dev", "Repository: registry", "Last updated: 2026-11-04 10:15:00", "After install:", "Run it")
+    do $$$AssertEquals(..LineIndex(lines, "Deployed: yes"), 0, "No Deployed line for source code")
 
     set deployed = ..NewModule()
+    set deployed.Mode = "build"
     set deployed.Deployed = 1
     set deployed.Packaging = "module"
     set lines = ##class(%IPM.General.ModuleSummary).GetLines(deployed, {}, [])
-    do $$$AssertTrue(..LineIndex(lines, "Mode: deployed"))
+    do ..AssertInOrder(lines, "Mode: build", "Deployed: yes")
     do $$$AssertNotTrue(..AnyLineContains(lines, "Packaging"), "No packaging line for a module installed from source")
 
     set database = ..NewModule()

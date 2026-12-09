@@ -134,7 +134,9 @@ Method PublishModules()
 
     quit:'$$$AssertStatusOK(..ReadXDataToModule(tOrigNS,"ServerModule"_i,.tModule),"Loaded module from XData block ServerModule"_i)
 
-    // Publish module
+    // Publish module. Only a build-mode install can be published.
+    set tModule.Mode = "build"
+    do $$$AssertStatusOK(tModule.%Save())
     do $$$AssertStatusOK(tModule.Lifecycle.Publish(),"Published "_tModule.Name_" "_tModule.VersionString)
   }
 }

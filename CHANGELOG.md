@@ -8,7 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.11.0] - Unreleased
 
 ### Added
-- #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
+- #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging, in build mode as for `package`, and a database package installs only in prod mode. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
+
+### Changed
+- #633: Developer mode is replaced by three install modes: dev, build, and prod.
+    - `package` needs a build-mode install. Build pipelines should use `load <dir> -build`.
+    - `-nodev`, `-dev` on phase commands, `-DDeveloperMode`, and `-DIsKitBuild` are removed.
+- #1156: Mappings to the default routine database are created in dev and prod mode only when `-map` is given
 
 ## [0.10.11] - 2026-12-02
 

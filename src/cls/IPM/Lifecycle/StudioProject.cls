@@ -19,6 +19,7 @@ Method %Package(ByRef pParams) As %Status
 {
     set tSC = $$$OK
     try {
+        do ..CheckPackageable()
         set tTarget = $name(^CacheTemp.ZPMProjectExport($increment(^CacheTemp.ZPMProjectExport)))
         kill @tTarget
         set tVerbose = $get(pParams("Verbose"),0)
@@ -51,8 +52,10 @@ Method %Package(ByRef pParams) As %Status
                 if (tModule = "") {
                     quit
                 }
-                set tDepthGraph($listget(tData),$increment(tDepthGraph($listget(tData)))) = ##class(%IPM.Storage.Module).NameOpen(tModule,,.tSC)
+                set dependency = ##class(%IPM.Storage.Module).NameOpen(tModule,,.tSC)
                 $$$ThrowOnError(tSC)
+                do ..CheckDependencyExportable(tModule, dependency.Mode)
+                set tDepthGraph($listget(tData),$increment(tDepthGraph($listget(tData)))) = dependency
             }
 
             for tDepth=$order(tDepthGraph(""),-1):-1:1 {

@@ -25,7 +25,7 @@ Trigger PreventSQLUpdates [ Event = UPDATE, Foreach = row/object ]
 /// Get history records in the current namespace
 Query Records(
 	ascend As %Boolean,
-	limit As %Integer) As %Query(CONTAINID = 1, ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String") [ SqlProc ]
+	limit As %Integer) As %Query(CONTAINID = 1, ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String,Mode:%String") [ SqlProc ]
 {
 }
 
@@ -66,7 +66,8 @@ ClassMethod RecordsFetch(
                 qHandle.%Get("UserName"),
                 qHandle.%Get("Success"),
                 qHandle.%Get("Committed"),
-                qHandle.%Get("CommandString")
+                qHandle.%Get("CommandString"),
+                ..GetColumn(qHandle, "Mode")
             )
             set AtEnd = 0
         } else {
@@ -243,7 +244,7 @@ ClassMethod DeleteHistoryGlobally(
 /// @API.Query
 Query GlobalRecords(
 	ascend As %Boolean,
-	limit As %Integer) As %Query(ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String") [ SqlProc ]
+	limit As %Integer) As %Query(ROWSPEC = "Action:%String,Package:%String,Version_Major:%Integer,Version_Minor:%Integer,Version_Patch:%Integer,Version_Prerelease:%String,Version_Build:%String,SourceName:%String,SourceMoniker:%String,SourceDetails:%String,TimeStart:%String,TimeEnd:%String,UserName:%String,Success:%String,Committed:%String,CommandString:%String,Mode:%String") [ SqlProc ]
 {
 }
 
@@ -354,6 +355,7 @@ ClassMethod ShowColumns(
         $listbuild("Time", $$$Yellow),
         $listbuild("Success", $$$Default),
         $listbuild("Committed", $$$Cyan),
+        $listbuild("Mode", $$$Magenta),
         $listbuild("CommandString", $$$Red),
         $listbuild("Source", $$$Default)
     )
@@ -371,7 +373,7 @@ ClassMethod ShowColumns(
         if $system.CLS.IsMthd(cls, mthd) {
             set value = $classmethod(cls, mthd, rs, detail)
         } else {
-            set value = rs.%Get(column)
+            set value = ..GetColumn(rs, column)
         }
         set value = $replace(value, $char(13), $$$FormattedLine($$$Dim, "<CR>"))
         set value = $replace(value, $char(10), $$$FormattedLine($$$Dim, "<LF>"))
@@ -461,6 +463,18 @@ ClassMethod TimeToString(
     set diff = $system.SQL.Functions.DATEDIFF("ss", start, end)
 
     quit $$$FormatText("%1 (%2 sec)", start, diff)
+}
+
+/// Returns the value of column, or "" if rs has no such column.
+/// A namespace with an older IPM, such as HSLIB in IRIS for Health, has a history table without the newer columns.
+ClassMethod GetColumn(
+	rs As %SQL.StatementResult,
+	column As %String) As %String [ Private ]
+{
+    if '$data(rs.%GetMetadata().columnIndex($zconvert(column, "U"))) {
+        return ""
+    }
+    return rs.%Get(column)
 }
 
 ClassMethod SourceToString(
@@ -587,6 +601,9 @@ Storage Default
 </Value>
 <Value name="15">
 <Value>Finalized</Value>
+</Value>
+<Value name="16">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>^IPM.General.HistoryD</DataLocation>

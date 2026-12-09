@@ -9,6 +9,8 @@ Parameter ATTRIBUTES As STRING = "Name,Directory,Phase,CustomPhase,When";
 /// Description of resource processor class (shown in UI)
 Parameter DESCRIPTION As STRING = "Merges the specified CPF file in the specified lifecycle phase (""Initialize"" by default).";
 
+Parameter EXPORTSFROMROOT As BOOLEAN = 1;
+
 /// Directory containing the CPF file to merge
 Property Directory As %IPM.DataType.ResourceDirectory [ InitialExpression = "cpf" ];
 

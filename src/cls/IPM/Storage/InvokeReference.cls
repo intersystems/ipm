@@ -14,6 +14,9 @@ Property Phase As %IPM.DataType.PhaseName(XMLPROJECTION = "ATTRIBUTE") [ Initial
 /// If provided, the Phase property will be ignored. This CustomPhase will be used and no corresponding lifecycle is required.
 Property CustomPhase As %IPM.DataType.CustomPhaseName(XMLPROJECTION = "ATTRIBUTE");
 
+/// Comma-separated list of modes in which this Invoke runs. Empty means every mode.
+Property Mode As %IPM.DataType.ModeList(XMLPROJECTION = "ATTRIBUTE");
+
 Property When As %IPM.DataType.PhaseWhen(XMLPROJECTION = "ATTRIBUTE") [ InitialExpression = "After", SqlFieldName = _WHEN ];
 
 /// Whether to check the status returned by the invoked method.
@@ -76,6 +79,11 @@ Method OnAfterPhase(
 
 Method doInvoke(ByRef pParams) As %Status
 {
+    // Reads the module's mode only for an Invoke that declares one. When IPM upgrades itself, ..Module comes from
+    // the previous version's classes, which may lack Mode, and IPM's own Invokes declare none.
+    if (..Mode '= "") && '##class(%IPM.General.Mode).Includes(..Mode, ..Module.Mode) {
+        return $$$OK
+    }
     set tSC = $$$OK
     do ..GetArgsArray(.pParams, .args)
     try {
@@ -119,6 +127,9 @@ Storage Default
 </Value>
 <Value name="8">
 <Value>CustomPhase</Value>
+</Value>
+<Value name="9">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>{%%PARENT}("Invokes")</DataLocation>

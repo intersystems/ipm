@@ -21,9 +21,9 @@ Method OnAfterAllTests() As %Status
     return sc
 }
 
-Method DeployedItemsHelper(noDevMode As %Boolean = 0)
+Method TestDeployedItems()
 {
-    do ..SetupModule(noDevMode)
+    do ..SetupModule()
 
     set tmpDir = $$$FileTempDir _ "package"
     set sc = ##class(%IPM.Main).Shell("package " _..#ModuleName _ " -only -v -path " _ tmpDir)
@@ -35,6 +35,8 @@ Method DeployedItemsHelper(noDevMode As %Boolean = 0)
 
     set sc = ##class(%IPM.Main).Shell("load -v "_tmpDir_".tgz")
     do $$$AssertStatusOK(sc, "Successfully loaded module with deployed items at "_tmpDir)
+    set baseClass = ##class(%Dictionary.ClassDefinition).%OpenId("DeployableTest.Main")
+    do $$$AssertTrue($isobject(baseClass) && baseClass.Deployed, "Base class deployed.")
     do ..RunDeployedCode()
     do ..UninstallModule()
 
@@ -46,10 +48,11 @@ Method DeployedItemsHelper(noDevMode As %Boolean = 0)
     do ..DeleteRepos()
 }
 
-Method SetupModule(noDevMode As %Boolean = 0)
+/// Loads the module in build mode, which is the mode that deploys code when packaging.
+Method SetupModule()
 {
     set folder = ..GetModuleDir(..#ModuleFolder)
-    set sc = ##class(%IPM.Main).Shell("load -v "_folder _ $select(noDevMode:" -nodev", 1:" -dev"))
+    set sc = ##class(%IPM.Main).Shell("load -v -build "_folder)
     do $$$AssertStatusOK(sc, "Successfully loaded module at "_folder)
 }
 
@@ -88,16 +91,6 @@ Method DeleteRepos()
 {
     set sc = ##class(%IPM.Main).Shell("repo -delete-all")
     do $$$AssertStatusOK(sc, "Successfully deleted repos")
-}
-
-Method TestDeployedItems()
-{
-  do ..DeployedItemsHelper(0)
-}
-
-Method TestPublishWithoutDevMode()
-{
-  do ..DeployedItemsHelper(1)
 }
 
 Method TestDeployedDependencies()

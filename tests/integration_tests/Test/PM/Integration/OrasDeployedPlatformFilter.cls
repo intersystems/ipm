@@ -123,7 +123,7 @@ Method TestDependencyResolvesToCompatibleVersion()
     do ..PublishBothVersions()
 
     set consumerDir = ..FixtureDir(..#ConsumerFolder)
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v -nodev " _ consumerDir), "Loaded consumer from " _ consumerDir)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v -build " _ consumerDir), "Loaded consumer from " _ consumerDir)
     do $$$AssertEquals(..InstalledVersion(..#ModuleName), "1.0.0", "Dependency resolved to compatible 1.0.0")
     do $$$AssertEquals($classmethod("PlatformFilterTest.Public", "Version"), "1.0.0", "1.0.0 sources were installed")
 }
@@ -135,7 +135,7 @@ Method TestDependencyPinnedToIncompatibleVersionFails()
     do ..PublishBothVersions()
 
     set consumerDir = ..FixtureDir(..#PinnedConsumerFolder)
-    set loadSC = ##class(%IPM.Main).Shell("load -v -nodev " _ consumerDir)
+    set loadSC = ##class(%IPM.Main).Shell("load -v -build " _ consumerDir)
     do $$$AssertStatusNotOK(loadSC, "Load fails when the only satisfying version is platform-incompatible")
     // Check the specific message, not just that something failed. An unrelated error
     // would otherwise let this test pass without resolution ever being exercised
@@ -196,10 +196,8 @@ Method LoadAndPackage(moduleFolder As %String = "") As %String
     if (moduleFolder = "") {
         set moduleFolder = ..#ModuleFolder
     }
-    // -nodev persists Module.DeveloperMode = 0, which Compile reads on a later repackage
-    // to skip resources already marked deployed instead of recompiling them from source.
     set folder = ..FixtureDir(moduleFolder)
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v -nodev " _ folder), "Loaded module from " _ folder)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v -build " _ folder), "Loaded module from " _ folder)
 
     set tgzPath = ..TgzPath(moduleFolder)
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ ..#ModuleName _ " -only -v -path " _ tgzPath), "Packaged module to " _ tgzPath)

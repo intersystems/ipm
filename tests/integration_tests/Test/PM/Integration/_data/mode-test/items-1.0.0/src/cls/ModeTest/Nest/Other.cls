@@ -1,0 +1,4 @@
+Class ModeTest.Nest.Other
+{
+
+}

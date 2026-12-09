@@ -43,6 +43,9 @@ Property Success As %Status [ InitialExpression = 0, Required ];
 /// Uninstall runs without a transaction, so for it this only shows whether it succeeded.
 Property Committed As %Boolean [ InitialExpression = 0, Required ];
 
+/// Mode the load, install, or update ran in. Empty for uninstall and for an install refused before its mode was chosen.
+Property Mode As %IPM.DataType.Mode;
+
 /// The command string that triggered the action
 Property CommandString As %String(MAXLEN = "") [ Required ];
 
@@ -113,6 +116,13 @@ Method SetName(pName As %String) As %Status
 {
     $$$ThrowOnError(..%Reload())
     set ..Package = pName
+    quit ..%Save()
+}
+
+Method SetMode(mode As %String) As %Status
+{
+    $$$ThrowOnError(..%Reload())
+    set ..Mode = mode
     quit ..%Save()
 }
 

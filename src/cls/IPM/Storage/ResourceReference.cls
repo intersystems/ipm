@@ -19,6 +19,9 @@ Relationship Module As %IPM.Storage.Module(XMLPROJECTION = "NONE") [ Cardinality
 /// Restrict the scope in which this resource is included. Default is "all scopes"
 Property Scope As %String(VALUELIST = ",test,verify", XMLPROJECTION = "ATTRIBUTE");
 
+/// Comma-separated list of modes in which this resource is active. Empty means every mode.
+Property Mode As %IPM.DataType.ModeList(XMLPROJECTION = "ATTRIBUTE");
+
 /// Specify if this resource is from reload directory
 Property Preload As %Boolean(XMLPROJECTION = "ATTRIBUTE");
 
@@ -255,6 +258,8 @@ Method UpdateChildrenFromString(pChildren As %String)
 
 /// Returns true if the resource is in scope for the current module lifecycle operation.
 /// May also be used to test if the resource's scope matches the current phase.
+/// A scoped resource is in scope in every phase when the lifecycle runs its scope's phase, except that a
+/// Scope="verify" resource whose processor sets LOADSINVERIFY is in scope only in the Verify phase.
 Method IsInScope(
 	pCurrentPhase As %String = "",
 	Output pInCurrentPhase As %Boolean = 0) As %Boolean
@@ -268,6 +273,10 @@ Method IsInScope(
         set pInCurrentPhase = 1
         quit 1
     }
+    // The Verify phase loads these where it runs, by default the -VERIFY namespace, so they stay out of this one
+    if (tScopeLower = "verify") && $isobject(..Processor) && $parameter(..Processor, "LOADSINVERIFY") {
+        quit 0
+    }
 
     set tPhaseLower = ""
     set tPointer = 0
@@ -279,6 +288,24 @@ Method IsInScope(
         }
     }
     quit tInScope
+}
+
+/// Returns 1 if this resource is active in its module's stored mode.
+Method IsInMode() As %Boolean
+{
+    return ##class(%IPM.General.Mode).Includes(..Mode, ..Module.Mode)
+}
+
+/// Returns 1 if this resource is in scope for phase and active in its module's stored mode. Always 1 in the Clean phase,
+/// so uninstall removes what an earlier mode or scope installed.
+Method IsActive(
+	phase As %String,
+	Output inCurrentPhase As %Boolean = 0) As %Boolean
+{
+    if $zconvert(phase, "L") = "clean" {
+        return 1
+    }
+    return ..IsInMode() && ..IsInScope(phase, .inCurrentPhase)
 }
 
 /// Returns true if the resource is test-scoped (Scope="test" or Scope="verify").
@@ -304,6 +331,7 @@ Method ResolveChildren(
         set tArrayRepresentation("Generated") = ..Generated
         set tArrayRepresentation("Preload") = ..Preload
         set tArrayRepresentation("Scope") = ..Scope
+        set tArrayRepresentation("Mode") = ..Mode
         set tArrayRepresentation("Deploy") = ..Deploy
 
         set tSC = ..GetChildren(..Name, ..Module.Name, pCheckModuleOwnership, .tArrayRepresentation, .tResourceArray)
@@ -435,7 +463,7 @@ ClassMethod GetStatus(
         set pEditable = 'tRef.Module.IsLocked()
         set pSourceModuleName = tRef.Module.Name
         if tRef.Module.IsLocked() {
-            set pMessage = $$$FormatText("Module '%1' has not been loaded/installed in development mode, so its resources may not be modified.", tRef.Module.Name)
+            set pMessage = $$$FormatText("%1 is installed in %2 mode, so its resources cannot be edited. Load it again with -dev -force to switch to dev mode and keep what %2 mode installed, or uninstall %1 first for a clean switch.", tRef.Module.Name, tRef.Module.Mode)
         }
     } catch e {
         set tSC = e.AsStatus()
@@ -588,6 +616,9 @@ Storage Default
 </Value>
 <Value name="11">
 <Value>MarkedForUpdate</Value>
+</Value>
+<Value name="12">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>{%%PARENT}("Resources")</DataLocation>

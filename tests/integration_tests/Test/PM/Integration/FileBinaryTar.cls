@@ -10,7 +10,7 @@ Method TestPackageAndExtract()
     set tTestRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
 
     set tModuleDir = ##class(%File).NormalizeDirectory(##class(%File).GetDirectory(tTestRoot)_"/_data/simple-module/")
-    set sc = ##class(%IPM.Main).Shell("load "_tModuleDir)
+    set sc = ##class(%IPM.Main).Shell("load -build "_tModuleDir)
     do $$$AssertStatusOK(sc,"Loaded SimpleModule module successfully.")
 
     set tempDir = ##class(%Library.File).TempFilename()_"dir"
@@ -56,7 +56,7 @@ Method TestLoadDestinationDirectory()
 
     // Load from tarball — files should land in <ModuleRoot>/<name>/<version>/
     set tempDir = ##class(%Library.File).TempFilename()_"dir"
-    set sc = ##class(%IPM.Main).Shell("load "_tModuleDir)
+    set sc = ##class(%IPM.Main).Shell("load -build "_tModuleDir)
     do $$$AssertStatusOK(sc,"Loaded SimpleModule from directory to enable packaging.")
     set sc = ##class(%IPM.Main).Shell("simplemodule package -only -DPath="_tempDir)
     do $$$AssertStatusOK(sc,"Packaged SimpleModule.")
@@ -93,7 +93,7 @@ Method TestZeroByteFilePreservedAfterExtract()
     set testRoot = ##class(%Library.File).NormalizeDirectory($get(^UnitTestRoot))
     set moduleDir = ##class(%Library.File).NormalizeDirectory(##class(%Library.File).GetDirectory(testRoot)_"/_data/zero-byte-file")
 
-    set sc = ##class(%IPM.Main).Shell("load " _ moduleDir)
+    set sc = ##class(%IPM.Main).Shell("load -build " _ moduleDir)
     do $$$AssertStatusOK(sc,"Loaded zero-byte-file successfully.")
 
     set tempDir = ##class(%Library.File).ManagerDirectory()_"zero-byte-pkg-"_$job

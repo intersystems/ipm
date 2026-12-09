@@ -17,7 +17,7 @@ Method TestExternalName()
     set sc = ##class(%IPM.Main).Shell("repo -o -name oras -url http://oras:5000 -publish 1")
     do $$$AssertStatusOK(sc, "Added ORAS repo")
 
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.1"))
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.1"))
     do $$$AssertStatusOK(sc, "Loaded module")
 
     set sc = ##class(%IPM.Main).Shell($$$FormatText("publish %1 -use-ext", ..#DefaultName))
