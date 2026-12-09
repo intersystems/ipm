@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="fc-into-missing-dir.ZPM">
+    <Module>
+      <Name>fc-into-missing-dir</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <FileCopy Name="files/a.txt" Target="${mgrDir}fc-missing-dir-target/nested/" />
+    </Module>
+  </Document>
+</Export>

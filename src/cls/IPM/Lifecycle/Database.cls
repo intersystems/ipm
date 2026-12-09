@@ -160,7 +160,8 @@ Method LoadTestResources(ByRef params)
 
 /// Dispatches to one of two contexts: installing a package, or the no-op Reload that precedes
 /// Package. Any other directory declaring database packaging has no IRIS.DAT and is refused.
-/// A database install does the lifecycle's work here, so %Validate, %Compile and %Activate are no-ops.
+/// A database install does the lifecycle's work here, so %Validate and %Compile are no-ops and
+/// %Activate runs only Configure.
 /// Processor hooks and invokes from Reload.After onward run against the mounted database.
 Method %Reload(ByRef params) As %Status
 {
@@ -287,14 +288,33 @@ Method %Compile(ByRef pParams) As %Status
     quit ##super(.pParams)
 }
 
-/// During a database package install, the DB swap and all setup already completed in %Reload.
+/// During a database install, the swap and setup ran in %Reload, so this runs only the root's
+/// Configure, which %IPM.Lifecycle.Module:%Activate runs for a source install.
 /// In all other contexts, delegate to ##super.
 Method %Activate(ByRef params) As %Status
 {
     if $get(params("DatabaseInstall")) {
-        quit $$$OK
+        quit ..Configure(.params)
     }
     quit ##super(.params)
+}
+
+/// Runs the module's Unconfigure before Clean, as %IPM.Lifecycle.Module:%Clean does, because
+/// %IPM.Lifecycle.Base:%Clean doesn't.
+Method %Clean(ByRef pParams) As %Status
+{
+    set sc = $$$OK
+    try {
+        $$$ThrowOnError(..CheckBeforeClean(.pParams, .skip))
+        if skip {
+            quit
+        }
+        $$$ThrowOnError(..Unconfigure(.pParams))
+        $$$ThrowOnError(##super(.pParams))
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
 }
 
 // =====================================================================

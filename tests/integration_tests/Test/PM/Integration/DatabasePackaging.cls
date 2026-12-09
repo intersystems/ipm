@@ -772,6 +772,9 @@ Method TestPythonDependencyPackaging()
 
 /// Compile.After and Activate.After invokes run during a database install: the swap happens inside
 /// %Reload, so every invoke from Reload.After onward runs against the mounted database.
+/// The root's Configure runs once per install and update, before the Activate.After invokes and
+/// with InstallDir at the extracted package directory, and its Unconfigure runs on uninstall.
+/// Packaging does not run Configure again in the packaging namespace.
 /// The install namespace has its own globals database, so the markers the source load set in the
 /// packaging namespace are not visible there.
 Method TestInvokeBehaviorDuringDatabaseInstall()
@@ -780,10 +783,30 @@ Method TestInvokeBehaviorDuringDatabaseInstall()
     new $namespace
     set $namespace = packagingNS
     set packageFile = ..PackageDatabase("module-with-invokes")
+    // GetOrCreateSharedNS1 loads module-with-invokes from source once, and no other test packages it.
+    do $$$AssertEquals($get(^InvokeTest("configure")), 1, "Packaging did not run Configure again in the packaging namespace")
 
     do ..InstallDatabasePackage("TESTDBINVKINS", packageFile)
     do $$$AssertEquals($get(^InvokeTest("compile")), 1, "Compile invoke ran during database install")
     do $$$AssertEquals($get(^InvokeTest("activate")), 1, "Activate invoke ran during database install")
+    do $$$AssertEquals($get(^InvokeTest("oninstall")), 1, "OnInstallComponent ran during database install")
+    do $$$AssertEquals($get(^InvokeTest("onconfigure")), 1, "OnConfigureComponent ran during database install")
+    do $$$AssertEquals($get(^InvokeTest("configure")), 1, "Configure invoke ran during database install")
+    do $$$AssertEquals($listtostring($get(^InvokeTest("order"))), "configure,activate", "Configure ran before Activate.After invokes")
+    // Loading a tarball extracts it to <ModuleRoot>/<name>/<version>/.
+    set extractDir = ##class(%File).NormalizeDirectory(##class(%IPM.Repo.UniversalSettings).GetModuleRoot() _ "module-with-invokes/1.0.0")
+    do $$$AssertEquals(##class(%File).NormalizeDirectory($get(^InvokeTest("installdir"))), extractDir, "InstallDir is the extracted package directory")
+    do $$$AssertTrue(##class(%File).Exists(##class(%File).NormalizeFilename("module.xml", extractDir)), "Extracted package directory holds module.xml")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("update module-with-invokes -path " _ packageFile _ " -swap-db"), "Updated from the same database package")
+    do $$$AssertEquals($get(^InvokeTest("oninstall")), 2, "OnInstallComponent ran during database update")
+    do $$$AssertEquals($get(^InvokeTest("onconfigure")), 2, "OnConfigureComponent ran during database update")
+    do $$$AssertEquals($get(^InvokeTest("configure")), 2, "Configure invoke ran during database update")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall module-with-invokes"), "Uninstalled database package")
+    do $$$AssertEquals($get(^InvokeTest("onunconfigure")), 1, "OnUnconfigureComponent ran during uninstall")
+    do $$$AssertEquals($get(^InvokeTest("onuninstall")), 1, "OnUnInstallComponent ran during uninstall")
+    do $$$AssertEquals($get(^InvokeTest("unconfigure")), 1, "Unconfigure invoke ran during uninstall")
 }
 
 /// Mappings, then a failure after the swap.

@@ -114,12 +114,17 @@ Method OnBeforeArtifact(
     quit tSC
 }
 
+/// Runs before the target directory exists, so file targets are split and joined as strings:
+/// %File.NormalizeFilename(name, dir) returns "" when dir is missing, and
+/// %File.ParentDirectoryName(file) returns "" when the file exists.
+/// Throws if a target still comes out "", which would resolve to the process's current directory.
 Method NormalizeNames(
 	ByRef pSource As %String,
 	ByRef pTarget As %String,
 	Output pTargetDir,
 	Output pAsFile As %Boolean)
 {
+    set originalTarget = pTarget
     set pAsFile = 0
     set normalizedSourceDir = ##class(%File).NormalizeDirectory(pSource)
     if ("\/"[$extract(pSource, *))
@@ -133,11 +138,14 @@ Method NormalizeNames(
         set pSource = ##class(%File).NormalizeFilename(pSource)
         if ("\/"[$extract(pTarget, *)) {
             set pTargetDir = ##class(%File).NormalizeDirectory(pTarget)
-            set pTarget = ##class(%File).NormalizeFilename(##class(%File).GetFilename(pSource), pTargetDir)
+            set pTarget = $select(pTargetDir = "": "", 1: pTargetDir _ ##class(%File).GetFilename(pSource))
         } else {
             set pTarget = ##class(%File).NormalizeFilename(pTarget)
-            set pTargetDir = ##class(%File).ParentDirectoryName(pTarget)
+            set pTargetDir = $select(pTarget = "": "", 1: ##class(%File).GetDirectory(pTarget))
         }
+    }
+    if (pTarget = "") || (pTargetDir = "") {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Could not resolve FileCopy target: " _ originalTarget))
     }
 }
 
