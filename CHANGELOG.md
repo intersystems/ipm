@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #1135: `KeepOnUninstall` attribute on `FileCopy` resources leaves the copied files in place on `uninstall` and `clean` for files other modules may share
 - #1232: `FileCopy`, `CSPApplication`, and `ArtifactoryTarball` resources warn when they copy into the instance's install directory, which can be read-only, for example via `{$cspDir}` or `{$libDir}`. Instances whose install directory is also their data directory do not warn.
 - #150: `generate` asks for a tests folder (default `tests`) and adds a `UnitTest` resource for the test classes in it
+- #1240: Add logging to .txt and .jsonl files for zpm `load`, `install`, `update`, and `uninstall` commands
 
 ### Fixed
 - #1023: `test` on a module with a `Scope="test"` class no longer fails in Compile with "Class does not exist". The class loads and compiles in the Test phase, as with `test -only`.
@@ -57,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The daily history purge deletes records older than `HistoryRetain` days. Before, it deleted nothing.
 - The `%IPM.General.History:GlobalRecords` query returns each namespace's own records and can close before the caller reads every row.
 - `update` treats only classes named `<UpdatePackage>.V<number>` as update steps. Before, a class such as `V3Helper` replaced step `V3`, which then never ran, and a class such as `Validator` made every update of the module fail with `<SUBSCRIPT>`.
+
+### Deprecated
+- #1240: Deprecated several %IPM.General.LogManager properties, methods, and %IPM.General.LogManager.Message in favor of the new logging framework which writes straight to files on the file system using the $$$LogLine macro.
 
 ## [0.10.10] - 2026-10-14
 
