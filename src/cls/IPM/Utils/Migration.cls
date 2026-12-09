@@ -10,17 +10,19 @@ ClassMethod RunAll(verbose As %Boolean = 1) As %Status
     new $namespace
     set $namespace = "%SYS"
     set sourceDB = ##class(%SYS.Namespace).GetPackageDest(tOriginalNS, "%IPM")
+    set sourceClassDB = ..GetIPMClassDatabase(tOriginalNS)
 
     set ns = ""
     set sc = $$$OK
     for {
         set ns = $order(list(ns))
-        // Perform migration for namespaces to which %IPM is mapped from the current namespace's default routine database
-        if ##class(%SYS.Namespace).GetPackageDest(ns, "%IPM") '= sourceDB {
-            continue
-        }
         if (ns = "") {
             quit
+        }
+        // Migrates namespaces whose %IPM classes and routines both map from here. GetPackageDest checks only routines,
+        // and HSSYS in IRIS for Health can take its classes from the IPM in HSLIB.
+        if (##class(%SYS.Namespace).GetPackageDest(ns, "%IPM") '= sourceDB) || (..GetIPMClassDatabase(ns) '= sourceClassDB) {
+            continue
         }
         try {
             set $namespace = $zstrip(ns,"<>WC")
@@ -34,6 +36,18 @@ ClassMethod RunAll(verbose As %Boolean = 1) As %Status
         }
     }
     quit sc
+}
+
+/// Returns the database namespace maps the %IPM package from, or "" if it has no such mapping.
+ClassMethod GetIPMClassDatabase(namespace As %String) As %String [ Private ]
+{
+    new $namespace
+    set $namespace = "%SYS"
+    if '##class(Config.MapPackages).Exists(namespace, "%IPM") {
+        return ""
+    }
+    $$$ThrowOnError(##class(Config.MapPackages).Get(namespace, "%IPM", .properties))
+    return properties("Database")
 }
 
 /// Sets the mode of each module stored before modes existed from its old developer mode flag.
