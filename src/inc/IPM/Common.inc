@@ -55,6 +55,10 @@ ROUTINE %IPM.Common [Type=INC]
 #; Process-private state for the chained output-capture tee (see %IPM.General.LogManager)
 #define IPMLogCapture ^||%IPM.LogCapture
 
+#; Process-private globals holding the log directories that log tests clean (see %IPM.Test.Utils)
+#define IPMTestDefaultLogDir ^||%IPM.Test.DefaultLogDir
+#define IPMTestCustomLogDir ^||%IPM.Test.CustomLogDir
+
 #; Runs %statement with its output captured to the log, ending the capture even if %statement throws
 #define RedirectOutputToLog(%writeToTerminal,%statement) ##continue
     do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(%writeToTerminal) ##continue
