@@ -234,6 +234,8 @@ Equivalent to running `package-database` followed by `publish`, but without need
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon update, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 <modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
+<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under. Defaults to /mgr/ipm-logs/namespace." />
+<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create a log file for this command." />
 </command>
 
 <command name="makedeployed">

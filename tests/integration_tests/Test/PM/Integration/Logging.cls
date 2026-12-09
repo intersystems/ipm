@@ -130,6 +130,33 @@ Method TestUpdate()
     do ..GenericLoggingTest(commands, ..DefaultLogFileDir)
 }
 
+
+/// Tests that a verbose 'update' of base-mod from 1.0.0 to 2.0.0 completes and that its log
+/// files record the update, including the compile output of the classes that only exist in
+/// 2.0.0 of base-mod and of its dependency dep-mod.
+Method TestUpdateLogContents()
+{
+    set command = "update -v " _ ..#BaseModule _ " 2.0.0"
+    $$$ThrowOnError(##class(%IPM.Main).Shell("install -no-log " _ ..#BaseModule _ " 1.0.0"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell(command))
+
+    set installedVersion = ##class(%IPM.Storage.Module).NameOpen(..#BaseModule).VersionString
+    do $$$AssertEquals(installedVersion, "2.0.0", ..#BaseModule _ " was updated to 2.0.0")
+    set installedDepVersion = ##class(%IPM.Storage.Module).NameOpen(..#DepModule).VersionString
+    do $$$AssertEquals(installedDepVersion, "2.0.0", ..#DepModule _ " was updated to 2.0.0")
+
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    set fileCountsAsExpected = ($listlength(files.%Get("txt")) = 1) && ($listlength(files.%Get("jsonl")) = 1)
+    do $$$AssertTrue(fileCountsAsExpected, "Created exactly 1 .txt and 1 .jsonl file as expected")
+
+    set txtLogFile = $listget(files.%Get("txt"), 1)
+    set jsonlLogFile = $listget(files.%Get("jsonl"), 1)
+    do ..VerifyTxtFileContents(txtLogFile, command)
+    do ..VerifyJsonlFileContents(jsonlLogFile, command)
+    do $$$AssertTrue(..FileContains(txtLogFile, "BaseMod.Class2"), "Compile output of the " _ ..#BaseModule _ " class added in 2.0.0 is present in the txt log file")
+    do $$$AssertTrue(..FileContains(txtLogFile, "DepMod.Class2"), "Compile output of the " _ ..#DepModule _ " class added in 2.0.0 is present in the txt log file")
+}
+
 /// Tests creation of a log file on the 'uninstall' command
 Method TestUninstall()
 {
