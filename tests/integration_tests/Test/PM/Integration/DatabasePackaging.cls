@@ -629,6 +629,34 @@ Method TestInstallRejectedWhenModulesWouldBeOrphaned()
     set $namespace = installNS3
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depModuleDir), "Loaded dep-module from source into third namespace")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ withDepsPackage _ " -swap-db"), "Packaged dependency does not block the install")
+    // dep-module's source install defined DepModule.Lifecycle, the class main-with-deps names.
+    set root = ##class(%IPM.Storage.Module).NameOpen("main-with-deps")
+    do $$$AssertEquals($select($isobject(root): root.LifecycleClass, 1: ""), "%IPM.Lifecycle.Database", "Root uses the Database lifecycle where its named class already exists")
+}
+
+/// main-with-deps names a lifecycle class that only its dependency provides, so on a bare target
+/// the class does not exist when the root module.xml is read. The package drops LifecycleClass and
+/// the install uses the Database lifecycle. The case where the class is already defined is covered
+/// by TestInstallRejectedWhenModulesWouldBeOrphaned's third namespace.
+Method TestDependencyLifecycleReplacedOnInstall()
+{
+    new $namespace
+    set packageFile = ..GetOrCreateDatabasePackage("main-with-deps")
+
+    set xml = ..ReadPackageModuleXML(..ExtractPackage(packageFile, "lifecycle-extract"))
+    do $$$AssertNotTrue(xml [ "<LifecycleClass>", "Packaged module.xml has no LifecycleClass")
+
+    do ..InstallDatabasePackage("TESTDBLCBARE", packageFile)
+    set root = ##class(%IPM.Storage.Module).NameOpen("main-with-deps")
+    do $$$AssertEquals($select($isobject(root): root.Packaging, 1: ""), "database", "Root installed as a database package")
+    do $$$AssertEquals($select($isobject(root): root.LifecycleClass, 1: ""), "%IPM.Lifecycle.Database", "Root uses the Database lifecycle")
+    do $$$AssertTrue(##class(%Dictionary.CompiledClass).%ExistsId("MainModule.App"), "Packaged root code present")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall main-with-deps"), "Uninstalled database package")
+    do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("MainModule.App"), "Root code removed after uninstall")
+
+    set $namespace = ..GetOrCreateSharedNS1()
+    do $$$AssertTrue(..CaptureModuleWarning("main-with-deps", "WarnCustomLifecycleNotUsed") [ "WARNING: lifecycle class DepModule.Lifecycle is not used on a database install.", "Warned that the root's lifecycle class is not used")
+    do $$$AssertNotTrue(..CaptureModuleWarning("simple-db-module", "WarnCustomLifecycleNotUsed") [ "lifecycle class", "No lifecycle warning for a module on the default lifecycle")
 }
 
 /// Upgrading a database package whose dependency tree changed shape must not be blocked by the
@@ -1365,7 +1393,7 @@ Method TestWarnsWhenDependencyCodeMissing()
     do $$$AssertNotTrue(..CaptureModuleWarning("main-with-deps", "WarnOtherModulesInDatabase") [ "also holds code from", "No extra-contents warning for a namespace holding only the module and its dependency")
     do $$$AssertNotTrue(..CaptureModuleWarning("main-with-deps", "WarnMissingDependencyCode") [ missingWarning, "No missing-code warning while the dependency's code is present")
 
-    do $$$AssertStatusOK($system.OBJ.Delete("DepModule.Core.CLS", "-d"), "Deleted the dependency's class")
+    do $$$AssertStatusOK($system.OBJ.Delete("DepModule.Core.CLS,DepModule.Lifecycle.CLS", "-d"), "Deleted the dependency's classes")
     do $$$AssertTrue(..CaptureModuleWarning("main-with-deps", "WarnMissingDependencyCode") [ missingWarning, "Warned that the dependency's code is missing")
 }
 

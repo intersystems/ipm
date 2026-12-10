@@ -1,8 +1,8 @@
 Include %syPrompt
 
 /// Database packaging lifecycle. Packages a module as an IRIS.DAT file inside a .tgz.
-/// The .tgz contains IRIS.DAT, an enriched module.xml with SHA-256 checksum,
-/// and a deps/ directory containing one manifest per dependency.
+/// The .tgz contains IRIS.DAT, an enriched module.xml with SHA-256 checksum and without the root's
+/// LifecycleClass, and a deps/ directory containing one manifest per dependency.
 Class %IPM.Lifecycle.Database Extends %IPM.Lifecycle.Base
 {
 
@@ -45,6 +45,7 @@ Method %Package(ByRef params) As %Status
         do ..ValidateRoutinesDatabaseNotMirrored(ns)
 
         do ..WarnUnrunnableInvokes()
+        do ..WarnCustomLifecycleNotUsed()
         do ..WarnGlobalsNotShipped(includeTests)
         do ..WarnMissingDependencyCode()
         do ..WarnOtherModulesInDatabase()
@@ -396,6 +397,23 @@ Method WarnUnrunnableInvokes()
             }
         }
     }
+}
+
+/// Warns that the root's custom lifecycle class is not used on a database install. The packaged
+/// module.xml drops <LifecycleClass>, so the target uses the Database lifecycle.
+Method WarnCustomLifecycleNotUsed()
+{
+    set defaultPackage = $$$DefaultLifecyclePackageDot
+    set lifecycle = ..Module.LifecycleClass
+    // An empty or dotless name expands into the default package, as LifecycleGet resolves it.
+    if $length(lifecycle, ".") = 1 {
+        set lifecycle = defaultPackage _ lifecycle
+    }
+    if $extract(lifecycle, 1, $length(defaultPackage)) = defaultPackage {
+        quit
+    }
+    write !, "WARNING: lifecycle class ", lifecycle, " is not used on a database install."
+    write !, "  The target uses %IPM.Lifecycle.Database, so this class's phases and overrides won't run there."
 }
 
 /// Warns about <Global> resources: their data lives in the globals database, which is not packaged,
@@ -875,12 +893,14 @@ XData InjectDatabasePackagingTransform
 
   <!-- Module: each child on its own line, 6-space indent.
        Skip any existing Packaging/Checksum/SystemRequirements (will be re-injected).
+       Drop LifecycleClass so the target derives the Database lifecycle from Packaging,
+       because a custom class may not exist on the target before the swap.
        Inject Packaging + Checksum immediately after Version.
        Inject SystemRequirements (with current IRIS version) after Checksum. -->
   <xsl:template match="*[local-name()='Module']">
     <xsl:copy>
       <xsl:apply-templates select="@*"/>
-      <xsl:for-each select="*[local-name()!='Packaging' and local-name()!='Checksum' and local-name()!='SystemRequirements']">
+      <xsl:for-each select="*[local-name()!='Packaging' and local-name()!='Checksum' and local-name()!='SystemRequirements' and local-name()!='LifecycleClass']">
         <xsl:text>&#10;      </xsl:text>
         <xsl:apply-templates select="."/>
         <xsl:if test="local-name()='Version'">
