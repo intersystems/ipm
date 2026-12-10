@@ -67,12 +67,14 @@ Method %Package(ByRef params) As %Status
             }
         }
 
+        set copiedMappings = ..CollectNamespaceMappings(ns, verbose)
+
         set stagingDir = ##class(%IPM.Utils.File).CreateTempDirectory()
 
         write:verbose !, "Copying the routines database..."
         do ..CopyRoutinesDatabase(ns, stagingDir)
 
-        set packageFile = ..AssemblePackage(stagingDir, .params)
+        set packageFile = ..AssemblePackage(stagingDir, .params, copiedMappings)
         set params("PackageFile") = packageFile
 
         set srcStream = ##class(%Stream.FileBinary).%New()
@@ -88,6 +90,45 @@ Method %Package(ByRef params) As %Status
     }
 
     quit sc
+}
+
+/// Returns the <Mapping> Names of namespace ns's mappings that the package copies, and with verbose
+/// lists the ones it leaves out. Those aren't a warning, as most exist on the target already, such as
+/// the ENSLIB mappings of an Interoperability namespace.
+Method CollectNamespaceMappings(
+	ns As %String,
+	verbose As %Boolean) As %DynamicArray [ Private ]
+{
+    // Every module's declared mappings are applied at install from its own manifest.
+    set declaredNames = []
+    set modules = ..GetSelfAndDependencyModules()
+    for i = 1:1:modules.Count() {
+        set mappings = modules.GetAt(i).Mappings
+        for j = 1:1:mappings.Count() {
+            do declaredNames.%Push(mappings.GetAt(j).Name)
+        }
+    }
+    set routinesDB = ##class(%IPM.Utils.Module).GetRoutineDatabase(ns)
+    set globalsDB = ##class(%IPM.Utils.Module).GetGlobalDatabase(ns)
+    set rows = ##class(%IPM.Lifecycle.Database.NamespaceMappings).Read(ns)
+    set result = ##class(%IPM.Lifecycle.Database.NamespaceMappings).Classify(rows, routinesDB, globalsDB, declaredNames)
+    if verbose {
+        if result.copy.%Size() {
+            write !, "Namespace mappings copied into the package:"
+            set iter = result.copy.%GetIterator()
+            while iter.%GetNext(, .copied) {
+                write !, "  ", copied
+            }
+        }
+        if result.skipped.%Size() {
+            write !, "Namespace mappings not copied, which the target must already have:"
+            set iter = result.skipped.%GetIterator()
+            while iter.%GetNext(, .skipped) {
+                write !, "  ", skipped.kind, " ", skipped.name, " -> ", skipped.database, " (", skipped.reason, ")"
+            }
+        }
+    }
+    quit result.copy
 }
 
 /// Loads and compiles the root module's test resources into the current namespace so the database
@@ -228,8 +269,9 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
         if $tlevel = 0 {
             set modules = ..GetSelfAndDependencyModules()
             for i = 1:1:modules.Count() {
-                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(modules.GetAt(i), verbose)
+                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(modules.GetAt(i), verbose, 1)
             }
+            $$$ThrowOnError(##class(%IPM.Utils.Module).ActivateMappings($namespace))
         } else {
             do ..WarnMappingsNotApplied()
         }
@@ -730,7 +772,8 @@ ClassMethod RemountDatabase(dbDir As %String) As %Status
 /// IRIS.DAT must already be in the staging dir.
 Method AssemblePackage(
 	stagingDir As %String,
-	ByRef params) As %String
+	ByRef params,
+	copiedMappings As %DynamicArray = "") As %String
 {
     set verbose = $get(params("Verbose"))
     set stagedDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", stagingDir)
@@ -748,7 +791,7 @@ Method AssemblePackage(
     // only install on the IRIS version that built it.
     set irisVersion = $system.Version.GetMajor() _ "." _ $system.Version.GetMinor()
     write !, "This package will only install on IRIS ", irisVersion, ", the version it was built on."
-    do ..WritePackageModuleXML(stagingDir, checksumHex, irisVersion)
+    do ..WritePackageModuleXML(stagingDir, checksumHex, irisVersion, copiedMappings)
     do ..WriteDependencies(stagingDir)
 
     set outputDir = $get(params("Path"))
@@ -834,7 +877,8 @@ ClassMethod StageModuleResources(
 Method WritePackageModuleXML(
 	targetDir As %String,
 	checksumHex As %String,
-	irisVersion As %String)
+	irisVersion As %String,
+	copiedMappings As %DynamicArray = "")
 {
     set srcPath = ##class(%Library.File).NormalizeFilename("module.xml", ..Module.Root)
     // Binary on both ends: the parser decodes per the encoding declaration, and the transform
@@ -843,7 +887,7 @@ Method WritePackageModuleXML(
     $$$ThrowOnError(baseStream.LinkToFile(srcPath))
     $$$ThrowOnError(baseStream.Rewind())
 
-    set compiled = ..CompilePackagingTransform(checksumHex, irisVersion)
+    set compiled = ..CompilePackagingTransform(checksumHex, irisVersion, copiedMappings)
     $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(baseStream, compiled, .transformed))
 
     set outPath = ##class(%Library.File).NormalizeFilename("module.xml", targetDir)
@@ -854,8 +898,8 @@ Method WritePackageModuleXML(
 }
 
 /// XSLT to inject <Packaging>database</Packaging>, <Checksum Algorithm="SHA-256">...</Checksum>,
-/// and <SystemRequirements Version="..."/> into a module XML stream.
-/// REPLACECHECKSUM and REPLACEIRISVERSION are substituted with real values before XSLT compilation.
+/// <SystemRequirements Version="..."/> and the copied namespace mappings into a module XML stream.
+/// REPLACECHECKSUM, REPLACEIRISVERSION and REPLACEMAPPINGS are substituted before XSLT compilation.
 XData InjectDatabasePackagingTransform
 {
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -896,7 +940,8 @@ XData InjectDatabasePackagingTransform
        Drop LifecycleClass so the target derives the Database lifecycle from Packaging,
        because a custom class may not exist on the target before the swap.
        Inject Packaging + Checksum immediately after Version.
-       Inject SystemRequirements (with current IRIS version) after Checksum. -->
+       Inject SystemRequirements (with current IRIS version) after Checksum.
+       Inject the copied namespace mappings after SystemRequirements. -->
   <xsl:template match="*[local-name()='Module']">
     <xsl:copy>
       <xsl:apply-templates select="@*"/>
@@ -917,6 +962,7 @@ XData InjectDatabasePackagingTransform
               <xsl:copy/>
             </xsl:for-each>
           </xsl:element>
+          REPLACEMAPPINGS
         </xsl:if>
       </xsl:for-each>
       <xsl:text>&#10;    </xsl:text>
@@ -926,7 +972,11 @@ XData InjectDatabasePackagingTransform
 }
 
 /// Compiles InjectDatabasePackagingTransform with the real checksum and IRIS version substituted in.
-ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %String) As %XML.XSLT.CompiledStyleSheet
+/// copiedMappings holds the <Mapping> Names to add, each from the target's routines database.
+ClassMethod CompilePackagingTransform(
+	checksumHex As %String,
+	irisVersion As %String,
+	copiedMappings As %DynamicArray = "") As %XML.XSLT.CompiledStyleSheet
 {
     set xData = ##class(%Dictionary.CompiledXData).IDKEYOpen(
         $classname(), "InjectDatabasePackagingTransform", , .sc)
@@ -938,6 +988,7 @@ ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %St
     }
     set raw = $replace(raw, "REPLACECHECKSUM", checksumHex)
     set raw = $replace(raw, "REPLACEIRISVERSION", irisVersion)
+    set raw = $replace(raw, "REPLACEMAPPINGS", ..MappingElementsXSL(copiedMappings))
 
     set stream = ##class(%Stream.TmpCharacter).%New()
     $$$ThrowOnError(stream.Write(raw))
@@ -945,6 +996,25 @@ ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %St
 
     $$$ThrowOnError(##class(%XML.XSLT.CompiledStyleSheet).CreateFromStream(stream, .compiled))
     quit compiled
+}
+
+/// XSLT that writes one <Mapping> element per name. Values inside xsl:attribute are literal text,
+/// not attribute value templates, so the braces of {$namespaceRoutineDB} need no escaping.
+ClassMethod MappingElementsXSL(copiedMappings As %DynamicArray) As %String [ Private ]
+{
+    set xsl = ""
+    if '$isobject(copiedMappings) {
+        quit xsl
+    }
+    set iter = copiedMappings.%GetIterator()
+    while iter.%GetNext(, .name) {
+        set xsl = xsl _ "<xsl:text>&#10;      </xsl:text>"
+        set xsl = xsl _ "<xsl:element name=""Mapping"" namespace=""{namespace-uri(..)}"">"
+        set xsl = xsl _ "<xsl:attribute name=""Name"">" _ $zconvert(name, "O", "XML") _ "</xsl:attribute>"
+        set xsl = xsl _ "<xsl:attribute name=""Source"">{$namespaceRoutineDB}</xsl:attribute>"
+        set xsl = xsl _ "</xsl:element>"
+    }
+    quit xsl
 }
 
 /// Writes each dependency's IPM metadata to deps/<name>.xml as a standalone IRIS export,

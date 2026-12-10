@@ -906,6 +906,52 @@ Method AssertGlobalMapped(
     do $$$AssertEquals($get(props("Database")), "IRISTEMP", message _ ", from IRISTEMP")
 }
 
+/// Mappings that a dependency's code creates, rather than declares, are recreated on a database
+/// install and point at the target's routines database.
+/// The packaging namespace is its own: in a shared one, the fixture's mappings would ship in every
+/// other test's package.
+Method TestImplicitMappingsRecreatedOnInstall()
+{
+    set depDir = ..GetModuleDir("db-packaging", "dep-with-implicit-mappings")
+    set rootDir = ..GetModuleDir("db-packaging", "main-with-implicit-mappings")
+
+    set packagingNS = "TESTDBIMPPKG"
+    do $$$AssertStatusOK(..CreateTestNamespace(packagingNS), "Created packaging namespace")
+    new $namespace
+    set $namespace = packagingNS
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ depDir), "Loaded dep-with-implicit-mappings")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ rootDir), "Loaded main-with-implicit-mappings")
+    set output = ..CaptureCall("%IPM.Main", "Shell", "package-database main-with-implicit-mappings -v -path " _ ..PackageOutputDir)
+    do $$$AssertTrue(output [ "GBL DbPkgImplicitTemp -> IRISTEMP (maps to another database)", "-verbose lists the mapping it leaves out: " _ output)
+    do $$$AssertTrue(output [ "  DbPkgImplicitData.GBL", "-verbose lists the mappings it copies")
+    do $$$AssertNotTrue(output [ "DbPkgDeclaredTemp", "-verbose leaves out a dependency's declared mapping")
+    set package = ##class(%Library.File).NormalizeFilename("main-with-implicit-mappings-1.0.0-database.tgz", ..PackageOutputDir)
+
+    set installNS = "TESTDBIMPINS"
+    do ..InstallDatabasePackage(installNS, package)
+    set routinesDB = ##class(%IPM.Utils.Module).GetRoutineDatabase(installNS)
+
+    try {
+        do $$$AssertEquals(##class(%DbPkgMapped.Main).Hello(), "hello", "% class in IRIS.DAT is visible")
+    } catch ex {
+        do $$$AssertStatusOK(ex.AsStatus(), "% class in IRIS.DAT is visible")
+    }
+    do $$$AssertEquals($get(^DbPkgImplicitData), "packaged", "Mapped global holds the packaged data")
+    do $$$AssertEquals($get(^DbPkgImplicitSub("mapped")), "packaged", "Mapped subscript holds the packaged data")
+    set ^DbPkgImplicitSub("other") = 1
+    set globalsDir = ##class(%IPM.Utils.Module).GetGlobalDatabaseDir(installNS)
+    do $$$AssertEquals($data(^|"^^"_globalsDir|DbPkgImplicitSub("other")), 1, "Other subscripts still land in the globals database")
+
+    set $namespace = "%SYS"
+    do $$$AssertStatusOK(##class(Config.MapGlobals).Get(installNS, "DbPkgImplicitData", .props), "Global mapping recreated")
+    do $$$AssertEquals($get(props("Database")), routinesDB, "Global mapping points at the target's routines database")
+    do $$$AssertTrue(##class(Config.MapPackages).Exists(installNS, "%DbPkgMapped"), "% package mapping recreated")
+    do $$$AssertTrue(##class(Config.MapRoutines).Exists(installNS, "DbPkgImplicitRtn*"), "ALL routine mapping recreated")
+    do $$$AssertNotTrue(##class(Config.MapGlobals).Exists(installNS, "DbPkgImplicitTemp"), "Mapping to another database not copied")
+    do $$$AssertStatusOK(##class(Config.MapGlobals).Get(installNS, "DbPkgDeclaredTemp", .props), "Dependency's declared mapping applied")
+    do $$$AssertEquals($get(props("Database")), "IRISTEMP", "Dependency's declared mapping keeps its own source")
+}
+
 /// A module.xml declaring <Packaging>database</Packaging> with no IRIS.DAT beside it is rejected
 /// rather than loaded as source.
 Method TestSourceManifestDeclaringDatabaseRejected()

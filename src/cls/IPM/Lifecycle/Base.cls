@@ -613,9 +613,11 @@ Method %Initialize(ByRef pParams) As %Status
 }
 
 /// Adds each of module's <Mapping> elements to the current namespace.
+/// With skipActivation, the caller activates the namespace's mappings once after all its modules.
 ClassMethod ApplyModuleMappings(
 	module As %IPM.Storage.Module,
-	verbose As %Boolean = 0)
+	verbose As %Boolean = 0,
+	skipActivation As %Boolean = 0)
 {
     set key = ""
     for {
@@ -628,11 +630,11 @@ ClassMethod ApplyModuleMappings(
         set source = mapping.SourceResolved
 
         set sc = $case(extension,
-            "GBL":##class(%IPM.Utils.Module).AddGlobalMapping($namespace,name,source),
-            "INC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,,source),
-            "MAC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"MAC",source),
-            "PKG":##class(%IPM.Utils.Module).AddPackageMapping($namespace,name,source),
-            "":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"ALL",source))
+            "GBL":##class(%IPM.Utils.Module).AddGlobalMapping($namespace,name,source,,skipActivation),
+            "INC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,,source,skipActivation),
+            "MAC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"MAC",source,skipActivation),
+            "PKG":##class(%IPM.Utils.Module).AddPackageMapping($namespace,name,source,skipActivation),
+            "":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"ALL",source,skipActivation))
         $$$ThrowOnError(sc)
         if verbose {
             write !, "Added "_extension_" mapping "_name_" from database "_source
