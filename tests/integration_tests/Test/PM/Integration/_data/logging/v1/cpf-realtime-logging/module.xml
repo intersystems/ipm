@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+    <Document name="cpf-realtime-logging.ZPM">
+        <Module>
+            <Name>cpf-realtime-logging</Name>
+            <Version>1.0.0</Version>
+            <Packaging>module</Packaging>
+            <Resource Name="CPFRealTime.Hang.CLS" />
+            <CPF Name="hang.cpf" Phase="Compile" When="After" />
+        </Module>
+    </Document>
+</Export>
