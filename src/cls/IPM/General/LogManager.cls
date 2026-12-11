@@ -18,7 +18,7 @@ Property TxtFilePath As %String (MAXLEN = 255);
 Parameter MaxFileLength = 255;
 
 /// UTC timestamp marking the start time of logging
-Property TimeStampStart As %String (MAXLEN = "");
+Property TimeStampStart As %UTC;
 
 Property SchemaVersion As %String (MAXLEN = "") [ InitialExpression = "1.0.0" ];
 
@@ -69,9 +69,9 @@ Method InitializeLog(
         return $$$OK
     }
 
-    set ..TimeStampStart = $zdatetime($ztimestamp, 3, 7, 3)
+    set ..TimeStampStart = ##class(%UTC).NowUTC()
     // Strip : and whitespace so filename is normalized for different filesystems
-    set normalizedTimeStampStart = $translate(..TimeStampStart,":","-")
+    set normalizedTimeStampStart = $translate(..TimeStampStart,": ","-_")
     set ..Command = fullCommand
     set normalizedCommandForLogFileName = $zconvert($translate(fullCommand, " ", "_"), "O", "URI")
 
