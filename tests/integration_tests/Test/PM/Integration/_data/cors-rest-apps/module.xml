@@ -16,9 +16,7 @@
       JWTAuthEnabled="1"
       JWTRefreshTokenTimeout="900"
       CorsHeadersList="Access-Control-Allow-Origin, Access-Control-Allow-Methods, Access-Control-Allow-Headers, Access-Control-Allow-Credentials, Access-Control-Max-Age, Access-Control-Expose-Headers, Access-Control-Request-Method, Access-Control-Request-Headers"
-      PasswordAuthEnabled="1"
       Recurse="1"
-      UnauthenticatedEnabled="0"
       Url="/testcors"
       UseCookies="2"/>
       <LifecycleClass>%IPM.Lifecycle.Module</LifecycleClass>

@@ -1,4 +1,4 @@
-Include (%sySecurity, %occErrors, %occReference)
+Include (%sySecurity, %occErrors, %occReference, %IPM.Formatting)
 
 Class %IPM.ResourceProcessor.WebApplication Extends (%IPM.ResourceProcessor.Abstract, %XML.Adaptor) [ PropertyClass = %IPM.ResourceProcessor.PropertyParameters ]
 {
@@ -44,40 +44,6 @@ Method CopyAttributes() [ Private ]
     }
 }
 
-/// Called as phase <var>pPhase</var> is executed for the resource. If <var>pResourceHandled</var> is set to true,
-/// then the default behavior for that resource will be bypassed in the current phase.
-Method OnPhase(
-	pPhase As %String,
-	ByRef pParams,
-	Output pResourceHandled As %Boolean = 0) As %Status
-{
-    set sc = $$$OK
-    try {
-        if (pPhase = "Validate") {
-            if (..Name = "") {
-                return $$$ERROR($$$GeneralError,"Name is required for web applications")
-            }
-            set keyList = ""
-            set key = ""
-            while 1 {
-                set value = ..ResourceReference.Attributes.GetNext(.key)
-                if (key = "") {
-                    quit
-                }
-                set keyList = keyList _ $listbuild(key)
-            }
-            set badKeyList = ..DoPropertiesExist(keyList)
-            if ($listlength(badKeyList) > 0) {
-                set error = "The following invalid attributes were found for resource "_..ResourceReference.Name_": "_$listtostring(badKeyList)
-                $$$ThrowStatus($$$ERROR($$$GeneralError,error))
-            }
-        }
-    } catch (ex) {
-        set sc = ex.AsStatus()
-    }
-    return sc
-}
-
 Method OnBeforePhase(
 	pPhase As %String,
 	ByRef pParams) As %Status
@@ -92,7 +58,9 @@ Method OnBeforePhase(
 
         set tVerbose = $get(pParams("Verbose"))
 
-        if ((pPhase = "Configure") || (pPhase = "Activate")) {
+        if (pPhase = "Validate") {
+            do ..WarnUnknownAttributes()
+        } elseif ((pPhase = "Configure") || (pPhase = "Activate")) {
             // Create web application
             do ..CreateOrUpdateWebApp(tVerbose)
         } elseif ((pPhase = "Unconfigure") || (pPhase = "Clean")) {
@@ -213,6 +181,28 @@ Method OnExportItem(
 {
     set pItemHandled = 1
     quit $$$OK
+}
+
+/// Warns about every attribute that is not a Security.Applications property on this instance, because
+/// Security.Applications.Create() and Modify() ignore it without an error. Only a warning, because a module
+/// may set a property that older IRIS versions lack.
+/// Skips Url and the resource element's own XML attributes, such as Scope, which module.xml import also copies into Attributes.
+Method WarnUnknownAttributes() [ Private ]
+{
+    set keyList = ""
+    set key = ""
+    while 1 {
+        do ..ResourceReference.Attributes.GetNext(.key)
+        quit:key=""
+        if (key '= "Url") && '##class(%IPM.Storage.ResourceReference).IsXMLAttribute(key) {
+            set keyList = keyList _ $listbuild(key)
+        }
+    }
+    set badKeyList = ..DoPropertiesExist(keyList)
+    if ($listlength(badKeyList) > 0) {
+        set msg = "WARNING: Ignoring attributes of resource "_..ResourceReference.Name_" that are not Security.Applications properties on this instance: "_$listtostring(badKeyList, ", ")
+        write !, $$$FormattedLine($$$Yellow, msg)
+    }
 }
 
 /// Check if the provided properties exist in Security.Applications.

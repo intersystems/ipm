@@ -90,6 +90,30 @@ Method ResolvedProcessorClass() As %Dictionary.Classname
     return processorClass
 }
 
+/// Returns Name with an upper-case extension if the resource's processor sets NORMALIZEEXTENSION, e.g. Foo.cls becomes Foo.CLS.
+/// Other names, such as file paths, are returned as written. So is the name of a resource whose processor class is not
+/// compiled yet, such as one in the module's own preload directory, because module.xml is saved before preload runs.
+Method NormalizedName() As %String [ Internal ]
+{
+    if ($extract(..Name) = "/") {
+        return ..Name
+    }
+    set processorClass = ..ResolvedProcessorClass()
+    if (processorClass = "") || '$$$comClassDefined(processorClass) || '$parameter(processorClass, "NORMALIZEEXTENSION") {
+        return ..Name
+    }
+    return $piece(..Name,".",1,*-1)_"."_$zconvert($piece(..Name,".",*),"U")
+}
+
+/// Returns 1 if propertyName is a property of this class that module.xml sets with an XML attribute of the resource element, such as Scope.
+ClassMethod IsXMLAttribute(propertyName As %String) As %Boolean [ Internal ]
+{
+    if '$$$comMemberDefined($classname(), $$$cCLASSproperty, propertyName) {
+        return 0
+    }
+    return $zconvert($$$comMemberArrayGet($classname(), $$$cCLASSproperty, propertyName, $$$cPROPparameter, "XMLPROJECTION"), "U") = "ATTRIBUTE"
+}
+
 Method ProcessorClassGet() As %String
 {
     quit $replace(i%ProcessorClass, $$$DefaultProcessorPackageDot, "")
@@ -457,13 +481,7 @@ Method %OnBeforeSave(insert As %Boolean) As %Status [ Private, ServerOnly = 1 ]
         // Ensure OverrideName is set (if needed).
         set ..OverrideName = ..OverrideNameGet()
 
-        // Normalize resource extension for server resources - should always be upper case.
-        if (..ProcessorClass '= "FileCopy") {
-            if ($extract(..Name) '= "/") {
-                set tExt = $piece(..Name,".",*)
-                set ..Name = $piece(..Name,".",1,*-1)_"."_$zconvert($piece(..Name,".",*),"U")
-            }
-        }
+        set ..Name = ..NormalizedName()
 
         // See if resource already exists as part of a different module.
         if ..NonNullResourceNameExists(..UniqueName,.tExistingID) && (tExistingID '= ..%Id()) {

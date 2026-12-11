@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A `FileCopy` of a single file into a directory that doesn't exist yet no longer fails with "File not copied: -2"
+- A `WebApplication` resource with an attribute that is not a `Security.Applications` property, such as `Directory` instead of `Path`, now gets a warning at Validate. Before, IRIS silently ignored the attribute.
+- Resources whose processor does not handle server documents, such as `FileCopy` subclasses and `PythonWheel`, keep their names as written. Before, IPM upper-cased the text after the last dot, so `ng/app/` became `.NG/APP/`.
 
 ## [0.10.11] - 2026-12-02
 

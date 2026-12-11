@@ -8,7 +8,7 @@
       <SourcesRoot>src</SourcesRoot>
       <Resource Name="NSWebApp.Main.CLS" />
       <FileCopy Name="web/" Target="${cspdir}${namespaceLower}/nsapp/" />
-      <WebApplication Name="/csp/${namespaceLower}/nsapp" NameSpace="${namespace}" Path="${cspdir}${namespaceLower}/nsapp" Recurse="1" ServeFiles="1" AuthenticationMethods="32" IsNameSpaceDefault="0" MatchRoles=":${globalsDbRole}" />
+      <WebApplication Name="/csp/${namespaceLower}/nsapp" NameSpace="${namespace}" Path="${cspdir}${namespaceLower}/nsapp" Recurse="1" ServeFiles="1" IsNameSpaceDefault="0" MatchRoles=":${globalsDbRole}" />
     </Module>
   </Document>
 </Export>
