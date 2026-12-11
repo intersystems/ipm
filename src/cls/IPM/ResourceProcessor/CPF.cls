@@ -174,10 +174,9 @@ Method DoMerge(ByRef pParams) As %Status
         $$$ThrowOnError(outputStream.%Save())
 
         $$$LogLine("Merging CPF file: "_filename)
-        if verbose {
-            // OutputToDevice() without a len argument will rewind to the beginning of the stream
-            $$$ThrowOnError(outputStream.OutputToDevice())
-        }
+        // OutputToDevice() without a len argument will rewind to the beginning of the stream
+        $$$RedirectOutputToLog(verbose,set outputSC = outputStream.OutputToDevice())
+        $$$ThrowOnError(outputSC)
 
         do ..MergeCPF(tempFile, filename)
     } catch ex {
@@ -197,58 +196,20 @@ ClassMethod MergeCPF(
     //      Figure out why ##class(Config.CPF).Merge() doesn't work
     //      c.f. https://github.com/intersystems/ipm/pull/703#discussion_r1917290136
 
-    set args($increment(args)) = "merge"
-    set args($increment(args)) = ##class(%SYS.System).GetInstanceName()
-    set args($increment(args)) = file
+    set instanceName = ##class(%SYS.System).GetInstanceName()
+    do ##class(%SYS.System).WriteToConsoleLog("The InterSystems Package Manager (IPM) is running the following `iris` command: iris merge " _ instanceName _ " " _ file)
 
-    // Child process output bypasses IRIS device redirection, so read it through a pipe and log each line as it arrives
-    set device = "|CPIPE|MergeCPF"
-    set io = $io
-    // SetZEOF(1) configures current process to disable the <ENDOFFILE> error, and returns the prior ZEOF state
-    set oldZEOF = $system.Process.SetZEOF(1)
-    set output = ""
-    try {
-        do ##class(%SYS.System).WriteToConsoleLog("The InterSystems Package Manager (IPM) is running the following `iris` command: iris " _ args(1) _ " " _ args(2) _ " " _ args(3))
-
-        // Opens a read command pipe and starts the `iris merge <instance name> <cpf file>` child process, and sets a 10 second timeout for opening the pipe
-        open device:(/COMMAND="iris":/ARGS=args...:"R"):10
-        if '$test {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Unable to start 'iris merge' for CPF file '%1'", file)))
-        }
-        // Read each line of iris merge output, stripping whitespace + control characters and logging it with the
-        // appropriate log level
-        for {
-            use device // Select the command pipe for reading
-            read line
-            set atEnd = ($zeof = -1)
-            use io // Switch back to the caller's original device so logging doesn't go to the command pipe
-            set line = $zstrip(line, "<>WC")
-            set output = output _ $char(13, 10) _ line
-            $$$LogLine(line, $select($extract(line, 1, 5) = "ERROR": $$$Error, 1: $$$Info))
-            if atEnd {
-                quit
-            }
-        }
-        set exitCode = $system.Process.PipeExitCode(device, .exitCodeStatus)
-        close device
-    } catch ex {
-        close device
-        use io
-        do $system.Process.SetZEOF(oldZEOF)
-        throw ex
-    }
-    use io
-    do $system.Process.SetZEOF(oldZEOF)
-
-    // $system.Process.PipeExitCode() will always return an integer code except if no exit code is available, in which case it returns ""
-    if (exitCode '= 0) {
+    set output = ##class(%Stream.TmpCharacter).%New()
+    set exitCode = ##class(%IPM.Utils.Module).RunCommandAndStreamToLog($listbuild("iris", "merge", instanceName, file), output)
+    if exitCode '= 0 {
         set msg = $$$FormatText("Error merging CPF file '%1'. iris merge exited with '%2'", $select(sourceFile = "": file, 1: sourceFile), exitCode)
-        set details = output _ $char(13, 10) _ "See messages.log for details."
-        set sc = $$$ERROR($$$GeneralError, msg _ details)
-        if (exitCode = "") {
-            set sc = $$$EMBEDSC(sc, exitCodeStatus)
+        do output.Rewind()
+        set details = ""
+        while 'output.AtEnd {
+            set details = details _ $char(13, 10) _ output.ReadLine()
         }
-        $$$ThrowStatus(sc)
+        set details = details _ $char(13, 10) _ "See messages.log for details."
+        $$$ThrowStatus($$$ERROR($$$GeneralError, msg _ details))
     }
 }
 

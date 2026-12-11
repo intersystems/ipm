@@ -18,6 +18,9 @@ Parameter InterruptModule As String = "execution-interrupt-mod";
 /// Module with an <Invoke> that runs a nested ShellInternal() call during its install
 Parameter NestedShellModule As String = "nested-shell-mod";
 
+/// Module whose CPF file runs a method that hangs during the merge
+Parameter CPFRealTimeModule As String = "cpf-realtime-logging";
+
 /// Custom directory to use to store log files using the -log-dir flag
 Property CustomOutputDir As %String;
 
@@ -131,6 +134,22 @@ Method TestLoadCapturesAllResourceTypes()
         set $listbuild(text, description) = item
         do $$$AssertTrue(..FileContains(txtLogFile, text), "Output of " _ description _ " is present in the txt log file")
     }
+}
+
+/// Tests that the output of an iris merge is logged in real-time while the merge is still running.
+/// NOTE: IRIS merge does not output Execute output in real-time, so we can only compare the IRIS Merge start and end messages to ensure that there are at least 1.5 seconds (the length of the hang in the executed method) between them
+Method TestCPFMergeLogsInRealTime()
+{
+    set sc = ..ShellWithQuiesceRetry("load " _ ..GetModuleDir("logging", "v1", ..#CPFRealTimeModule))
+    do $$$AssertStatusOK(sc, "Loaded " _ ..#CPFRealTimeModule)
+
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    set txtLogFile = $listget(files.%Get("txt"), 1)
+    set startTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
+    set completedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed successfully")
+    do $$$AssertNotEquals(startTime, "", "Merge start message is in the log")
+    do $$$AssertNotEquals(completedTime, "", "Merge completion message is in the log")
+    do $$$AssertTrue(##class(%IPM.Test.Utils).SecondsBetween(startTime, completedTime) >= 1.5, "Merge start message is logged before the merge exits")
 }
 
 /// Tests creation of a log file on the 'update' command

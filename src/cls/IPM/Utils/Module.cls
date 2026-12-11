@@ -2545,6 +2545,145 @@ ClassMethod RunCommand(
     quit tSC
 }
 
+/// Runs an OS command and logs each line of its output as it is produced, and returns the exit code of the command.
+/// Throws an error if the command cannot be started or its exit code is unavailable.
+/// @Argument command			$List of the executable followed by its arguments.
+/// @Argument outputStream		Stream that receives every line of output.
+/// @Argument currentWorkingDir	Working directory to run the command in. Defaults to the current directory.
+/// @Argument writeToTerminal	Boolean; if 1 then writes each line to the terminal in addition to the log file regardless of command verbosity.
+/// @Argument mergeStderr		Include stderr in the output. A command pipe only reads stdout and runs the command without a shell, so this runs the command through sh on Unix and cmd.exe on Windows.
+ClassMethod RunCommandAndStreamToLog(
+	command As %List,
+	outputStream As %Stream.TmpCharacter,
+	currentWorkingDir As %String = "",
+	writeToTerminal As %Boolean = 0,
+	mergeStderr As %Boolean = 0) As %Integer [ Internal ]
+{
+    set outputStream.LineTerminator = $char(10)
+    set executable = ..GetPipeExecutableAndArguments(command, mergeStderr, .args)
+
+    set device = "|CPIPE|RunCommandAndStreamToLog"
+    set io = $io
+    set oldDirectory = ""
+    if currentWorkingDir '= "" {
+        set oldDirectory = ##class(%SYSTEM.Process).CurrentDirectory(currentWorkingDir)
+    }
+    // SetZEOF(1) disables the <ENDOFFILE> error and returns the prior ZEOF state
+    set oldZEOF = $system.Process.SetZEOF(1)
+    set exitCode = ""
+    set exception = ""
+    try {
+        open device:(/COMMAND=executable:/ARGS=args...:"R"):10
+        if '$test {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Unable to start command '%1'", $listtostring(command, " "))))
+        }
+        for {
+            use device
+            read line
+            set atEnd = ($zeof = -1)
+            // Switch back so logging doesn't go to the command pipe
+            use io
+            if (line '= "") || 'atEnd {
+                do ..LogCommandOutputLine(line, outputStream, writeToTerminal)
+            }
+            if atEnd {
+                quit
+            }
+        }
+        // PipeExitCode() returns "" while the process is still exiting after its output ends, so wait for it for up to 10 seconds
+        for attempt = 1:1:100 {
+            set exitCode = $system.Process.PipeExitCode(device, .exitCodeStatus)
+            if exitCode '= "" {
+                quit
+            }
+            hang 0.1
+        }
+        if exitCode = "" {
+            $$$ThrowStatus($$$EMBEDSC($$$ERROR($$$GeneralError, $$$FormatText("Unable to get the exit code of command '%1'", $listtostring(command, " "))), exitCodeStatus))
+        }
+    } catch ex {
+        set exception = ex
+    }
+    close device
+    use io
+    do $system.Process.SetZEOF(oldZEOF)
+    if oldDirectory '= "" {
+        do ##class(%SYSTEM.Process).CurrentDirectory(oldDirectory)
+    }
+    if $isobject(exception) {
+        throw exception
+    }
+    return exitCode
+}
+
+/// Returns the executable to open a command pipe with, and builds the arguments to pass it in args.
+/// With mergeStderr the command runs through a shell so that 2>&1 applies. Otherwise it runs directly.
+/// @Argument command		$List of the executable followed by its arguments.
+/// @Argument mergeStderr	Whether stderr is merged into stdout.
+/// @Argument args			Receives the arguments, subscripted from 1, with args holding the count.
+ClassMethod GetPipeExecutableAndArguments(
+	command As %List,
+	mergeStderr As %Boolean,
+	Output args) As %String [ Internal, Private ]
+{
+    kill args
+    set args = 0
+    if mergeStderr && $$$isWINDOWS {
+        // /S makes cmd strip only the outer quotes, so the quoted arguments inside are kept
+        set args($increment(args)) = "/S"
+        set args($increment(args)) = "/C"
+        set args($increment(args)) = """" _ ..QuoteForCmd(command) _ " 2>&1"""
+        return "cmd.exe"
+    }
+    if mergeStderr {
+        // "$0" is the executable and "$@" the remaining arguments, so no quoting is needed
+        set args($increment(args)) = "-c"
+        set args($increment(args)) = "exec ""$0"" ""$@"" 2>&1"
+        for i = 1:1:$listlength(command) {
+            set args($increment(args)) = $listget(command, i)
+        }
+        return "/bin/sh"
+    }
+    for i = 2:1:$listlength(command) {
+        set args($increment(args)) = $listget(command, i)
+    }
+    return $listget(command)
+}
+
+/// Returns command as a cmd.exe command line, with each element in double quotes.
+/// Throws an error if an element contains a double quote, which cannot be quoted reliably for cmd.exe.
+/// @Argument command	$List of the executable followed by its arguments.
+ClassMethod QuoteForCmd(command As %List) As %String [ Internal, Private ]
+{
+    set commandLine = ""
+    for i = 1:1:$listlength(command) {
+        set element = $listget(command, i)
+        if element [ """" {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Unable to quote '%1' for cmd.exe because it contains a double quote", element)))
+        }
+        set commandLine = commandLine _ $select(i = 1: "", 1: " ") _ """" _ element _ """"
+    }
+    return commandLine
+}
+
+/// Logs one line of command output and appends it to the output stream.
+/// @Argument line	The line of output. Trailing whitespace and control characters are removed.
+/// @Argument outputStream	Stream the line is appended to.
+/// @Argument writeToTerminal	Also write the line to the terminal regardless of verbosity.
+ClassMethod LogCommandOutputLine(
+	line As %String,
+	outputStream As %Stream.TmpCharacter,
+	writeToTerminal As %Boolean) [ Internal, Private ]
+{
+    set line = $zstrip(line, ">WC")
+    set level = $$$Info
+    if $extract($zstrip(line, "<W"), 1, 5) = "ERROR" {
+        set level = $$$Error
+    }
+    $$$ThrowOnError(outputStream.WriteLine(line))
+    $$$LogLine(line, level, writeToTerminal)
+}
+
 /// Runs `pip install` into target. pipArgs is the argument $list following
 /// the pip caller, starting with "install"; -t is inserted after it, so a -t
 /// in pipArgs takes precedence.
@@ -2567,21 +2706,21 @@ ClassMethod PipInstall(
 
         set args = $listbuild($listget(args, 1), "-t", target) _ $list(args, 2, *)
         set command = ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.params) _ args
-        if verbose {
-            write !,"Running "
-            zwrite command
-        }
-        // $zf(-100) output bypasses IRIS device redirection, so capture it and route each line to the log
+        $$$LogLine("Running the following command:")
+        $$$RedirectOutputToLog(verbose,zwrite command)
+
         set pipOutput = ##class(%Stream.TmpCharacter).%New()
-        set pipOutput.LineTerminator = $char(10)
-        set runStatus = ..RunCommand(cwd, command, .pipOutput, .pipOutput)
-        // pip's own diagnostics are what explains a failed install, so let them through the suppression
-        set writeToTerminal = 'quiet || $$$ISERR(runStatus)
-        do pipOutput.Rewind()
-        while 'pipOutput.AtEnd {
-            $$$LogLine($zstrip(pipOutput.ReadLine(), ">", $char(13)), , writeToTerminal)
+        set exitCode = ..RunCommandAndStreamToLog(command, pipOutput, cwd, 'quiet, 1)
+        if exitCode '= 0 {
+            if quiet {
+                // pip's own diagnostics are what explains a failed install, so let them through the suppression
+                do pipOutput.Rewind()
+                while 'pipOutput.AtEnd {
+                    write !,pipOutput.ReadLine()
+                }
+            }
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Running os command '" _ $listtostring(command, " ") _ "' failed with return code: " _ exitCode))
         }
-        $$$ThrowOnError(runStatus)
 
         // On Windows, pip stages the install in a directory Python creates with a protected ACL, and each entry it moves into target keeps that ACL
         if $$$isWINDOWS {

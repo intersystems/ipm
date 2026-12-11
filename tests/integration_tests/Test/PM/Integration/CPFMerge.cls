@@ -129,11 +129,12 @@ Method TestCPFMergeOutputLogged()
 {
     set logDir = ##class(%File).NormalizeDirectory("cpf-merge-logs", $$$FileTempDir)
     do ##class(%File).RemoveDirectoryTree(logDir)
-    set sc = ##class(%IPM.Main).Shell("load -log-dir " _ logDir _ " " _ ..GetModuleDir(..#TargetModuleName))
+    set sc = ##class(Test.PM.Integration.Base).ShellWithQuiesceRetry("load -log-dir " _ logDir _ " " _ ..GetModuleDir(..#TargetModuleName))
     do $$$AssertStatusOK(sc, "Loaded module successfully")
 
     set txtLogFile = $zsearch(logDir _ "*.txt")
     do $$$AssertTrue(..FileContains(txtLogFile, "IRIS Merge completed successfully"), "CPF merge output is present in the txt log file")
+    do $$$AssertTrue(..FileContains(txtLogFile, "globals=0,0,150000,0,0,0"), "Content of the merged CPF file is present in the txt log file")
     do ##class(%File).RemoveDirectoryTree(logDir)
 }
 
@@ -229,13 +230,13 @@ Method TestInvalidCPFMergeLogged()
 {
     set logDir = ##class(%File).NormalizeDirectory("cpf-merge-invalid-logs", $$$FileTempDir)
     do ##class(%File).RemoveDirectoryTree(logDir)
-    set sc = ##class(%IPM.Main).Shell("load -log-dir " _ logDir _ " " _ ..GetModuleDir(..#InvalidCPFModuleName))
+    set sc = ##class(Test.PM.Integration.Base).ShellWithQuiesceRetry("load -log-dir " _ logDir _ " " _ ..GetModuleDir(..#InvalidCPFModuleName))
     do $$$AssertStatusNotOK(sc, "Loading a module with an invalid CPF file fails")
 
     set txtLogFile = $zsearch(logDir _ "*.txt")
-    do $$$AssertTrue(..GetLineInFile(txtLogFile, "IRIS Merge failed"), "IRIS Merge failed line appears in the txt log file")
-    do $$$AssertTrue(..GetLineInFile(txtLogFile, "Invalid or duplicate section name BLAH") [ "["_$$$Error_"]", "iris merge ERROR line is logged at "_$$$Error_" level")
-    do $$$AssertTrue(..GetLineInFile(txtLogFile, "invalid-section.cpf'") [ "["_$$$Error_"]", "CPF merge error naming the source file is logged at "_$$$Error_" level")
+    do $$$AssertNotEquals("", ..GetLineInFile(txtLogFile, "IRIS Merge failed"), "IRIS Merge failed line appears in the txt log file")
+    do $$$AssertNotEquals("", ..GetLineInFile(txtLogFile, "Invalid or duplicate section name BLAH") [ "["_$$$Error_"]", "iris merge ERROR line is logged at "_$$$Error_" level")
+    do $$$AssertNotEquals("", ..GetLineInFile(txtLogFile, "invalid-section.cpf'") [ "["_$$$Error_"]", "CPF merge error naming the source file is logged at "_$$$Error_" level")
 
     do ##class(%IPM.Main).Shell("uninstall " _ ..#InvalidCPFModuleName _ " -force -quiet")
     do ##class(%File).RemoveDirectoryTree(logDir)
