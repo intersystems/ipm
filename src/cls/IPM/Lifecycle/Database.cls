@@ -268,10 +268,15 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
 
         if $tlevel = 0 {
             set modules = ..GetSelfAndDependencyModules()
+            set hasMappings = 0
             for i = 1:1:modules.Count() {
-                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(modules.GetAt(i), verbose, 1)
+                set module = modules.GetAt(i)
+                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(module, verbose, 1)
+                set hasMappings = hasMappings || (module.Mappings.Count() > 0)
             }
-            $$$ThrowOnError(##class(%IPM.Utils.Module).ActivateMappings($namespace))
+            if hasMappings {
+                $$$ThrowOnError(##class(%IPM.Utils.Module).ActivateMappings($namespace))
+            }
         } else {
             do ..WarnMappingsNotApplied()
         }

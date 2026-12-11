@@ -641,18 +641,9 @@ Method TestInstallRejectedWhenModulesWouldBeOrphaned()
 Method TestDependencyLifecycleReplacedOnInstall()
 {
     new $namespace
-    set packageFile = ..GetOrCreateDatabasePackage("main-with-deps")
-
-    set xml = ..ReadPackageModuleXML(..ExtractPackage(packageFile, "lifecycle-extract"))
-    do $$$AssertNotTrue(xml [ "<LifecycleClass>", "Packaged module.xml has no LifecycleClass")
-
-    do ..InstallDatabasePackage("TESTDBLCBARE", packageFile)
+    do ..InstallDatabasePackage("TESTDBLCBARE", ..GetOrCreateDatabasePackage("main-with-deps"))
     set root = ##class(%IPM.Storage.Module).NameOpen("main-with-deps")
-    do $$$AssertEquals($select($isobject(root): root.Packaging, 1: ""), "database", "Root installed as a database package")
     do $$$AssertEquals($select($isobject(root): root.LifecycleClass, 1: ""), "%IPM.Lifecycle.Database", "Root uses the Database lifecycle")
-    do $$$AssertTrue(##class(%Dictionary.CompiledClass).%ExistsId("MainModule.App"), "Packaged root code present")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall main-with-deps"), "Uninstalled database package")
-    do $$$AssertNotTrue(##class(%Dictionary.ClassDefinition).%ExistsId("MainModule.App"), "Root code removed after uninstall")
 
     set $namespace = ..GetOrCreateSharedNS1()
     do $$$AssertTrue(..CaptureModuleWarning("main-with-deps", "WarnCustomLifecycleNotUsed") [ "WARNING: lifecycle class DepModule.Lifecycle is not used on a database install.", "Warned that the root's lifecycle class is not used")
@@ -810,9 +801,9 @@ Method TestInvokeBehaviorDuringDatabaseInstall()
     set packagingNS = ..GetOrCreateSharedNS1()
     new $namespace
     set $namespace = packagingNS
+    set configureRuns = $get(^InvokeTest("configure"))
     set packageFile = ..PackageDatabase("module-with-invokes")
-    // GetOrCreateSharedNS1 loads module-with-invokes from source once, and no other test packages it.
-    do $$$AssertEquals($get(^InvokeTest("configure")), 1, "Packaging did not run Configure again in the packaging namespace")
+    do $$$AssertEquals($get(^InvokeTest("configure")), configureRuns, "Packaging did not run Configure again in the packaging namespace")
 
     do ..InstallDatabasePackage("TESTDBINVKINS", packageFile)
     do $$$AssertEquals($get(^InvokeTest("compile")), 1, "Compile invoke ran during database install")

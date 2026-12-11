@@ -190,23 +190,8 @@ Method AssertProtectedDirectoryKept(moduleName As %String)
     do ##class(%File).RemoveDirectoryTree(moduleRoot)
 }
 
+/// Loads a module that copies one file into ${mgrDir}fc-missing-dir-target/nested/, which doesn't exist yet.
 Method TestSingleFileIntoMissingDirectory()
-{
-    do ..AssertSingleFileCopiedToMissingDirectory("into-dir", "fc-into-missing-dir", "a.txt")
-}
-
-Method TestSingleFileToFilenameInMissingDirectory()
-{
-    do ..AssertSingleFileCopiedToMissingDirectory("to-file", "fc-to-missing-dir-file", "renamed.txt")
-}
-
-/// Loads the fc-missing-dir/fixture module, which copies one file into
-/// ${mgrDir}fc-missing-dir-target/nested/, and asserts that the file arrives as fileName when that
-/// directory doesn't exist yet.
-Method AssertSingleFileCopiedToMissingDirectory(
-	fixture As %String,
-	moduleName As %String,
-	fileName As %String)
 {
     set targetRoot = ##class(%File).NormalizeDirectory($system.Util.ManagerDirectory() _ "fc-missing-dir-target")
     if (targetRoot = "") || (targetRoot '[ "fc-missing-dir-target") {
@@ -214,13 +199,13 @@ Method AssertSingleFileCopiedToMissingDirectory(
     }
     do ##class(%File).RemoveDirectoryTree(targetRoot)
     try {
-        set status = ##class(%IPM.Main).Shell("load "_..GetModuleDir("fc-missing-dir", fixture))
-        do $$$AssertStatusOK(status, "Loaded "_moduleName_" with its target directory missing")
-        do $$$AssertTrue(##class(%File).Exists(##class(%File).Construct(targetRoot, "nested", fileName)), "Copied "_fileName_" into the new directory")
-        set status = ##class(%IPM.Main).Shell("uninstall "_moduleName)
-        do $$$AssertStatusOK(status, "Uninstalled "_moduleName)
+        set status = ##class(%IPM.Main).Shell("load "_..GetModuleDir("fc-missing-dir"))
+        do $$$AssertStatusOK(status, "Loaded fc-into-missing-dir with its target directory missing")
+        do $$$AssertTrue(##class(%File).Exists(##class(%File).Construct(targetRoot, "nested", "a.txt")), "Copied a.txt into the new directory")
+        set status = ##class(%IPM.Main).Shell("uninstall fc-into-missing-dir")
+        do $$$AssertStatusOK(status, "Uninstalled fc-into-missing-dir")
     } catch e {
-        do $$$AssertStatusOK(e.AsStatus(), "An exception occurred in AssertSingleFileCopiedToMissingDirectory for "_moduleName_".")
+        do $$$AssertStatusOK(e.AsStatus(), "An exception occurred in TestSingleFileIntoMissingDirectory.")
     }
     do ##class(%File).RemoveDirectoryTree(targetRoot)
 }

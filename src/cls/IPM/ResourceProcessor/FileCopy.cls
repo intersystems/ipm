@@ -138,7 +138,7 @@ Method NormalizeNames(
         set pSource = ##class(%File).NormalizeFilename(pSource)
         if ("\/"[$extract(pTarget, *)) {
             set pTargetDir = ##class(%File).NormalizeDirectory(pTarget)
-            set pTarget = $select(pTargetDir = "": "", 1: pTargetDir _ ##class(%File).GetFilename(pSource))
+            set pTarget = $select(pTargetDir = "": "", 1: ##class(%File).Construct(pTargetDir, ##class(%File).GetFilename(pSource)))
         } else {
             set pTarget = ##class(%File).NormalizeFilename(pTarget)
             set pTargetDir = $select(pTarget = "": "", 1: ##class(%File).GetDirectory(pTarget))

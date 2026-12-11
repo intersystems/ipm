@@ -105,7 +105,9 @@ Method TestPackagingTransformWithoutCopiedMappings()
 
     set compiled = ##class(%IPM.Lifecycle.Database).CompilePackagingTransform("abc", "2099.1")
     do $$$AssertStatusOK(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(source, compiled, .transformed), "Applied packaging transform")
-    do $$$AssertNotTrue(transformed.Read($$$MaxStringLength) [ "<Mapping", "No mapping added")
+    set result = transformed.Read($$$MaxStringLength)
+    do $$$AssertNotTrue(result [ "<Mapping", "No mapping added")
+    do $$$AssertNotTrue(result [ "REPLACEMAPPINGS", "Placeholder replaced: " _ result)
 }
 
 /// GetDependencyNames must place a dependency before its dependent. Module names sort against the

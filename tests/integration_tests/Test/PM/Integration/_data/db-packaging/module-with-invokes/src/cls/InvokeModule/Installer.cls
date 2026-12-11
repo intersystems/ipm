@@ -29,7 +29,7 @@ ClassMethod OnUnconfigureComponent(
 	pPurge As %Boolean,
 	ByRef pVars) As %Status
 {
-    set ^InvokeTest("onunconfigure") = 1
+    set ^InvokeTest("onunconfigure") = $get(^InvokeTest("onunconfigure")) + 1
     quit $$$OK
 }
 
@@ -37,7 +37,7 @@ ClassMethod OnUnInstallComponent(
 	pDatabase As %String,
 	pVerbose As %Boolean) As %Status
 {
-    set ^InvokeTest("onuninstall") = 1
+    set ^InvokeTest("onuninstall") = $get(^InvokeTest("onuninstall")) + 1
     quit $$$OK
 }
 

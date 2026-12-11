@@ -59,6 +59,8 @@ ClassMethod Classify(
         continue:(row.kind="GBL")&&($piece(row.name, ".")="IPM")
         continue:$data(declared(mappingName))
         if row.database = routinesDB {
+            // Packaging from a namespace whose routines and globals share a database is unsupported.
+            // Every mapping to it counts as restating the default, so its % mappings are dropped too.
             continue:routinesDB=globalsDB
             set reason = ""
             // AddGlobalMapping rewrites ":(" to an older subscript syntax, which mangles a range.

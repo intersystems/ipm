@@ -26,10 +26,10 @@ ClassMethod OnActivate() As %Status
     quit $$$OK
 }
 
-/// Unconfigure.After: sets the "unconfigure" marker.
+/// Unconfigure.After: counts runs in "unconfigure".
 ClassMethod OnUnconfigure() As %Status
 {
-    set ^InvokeTest("unconfigure") = 1
+    set ^InvokeTest("unconfigure") = $get(^InvokeTest("unconfigure")) + 1
     quit $$$OK
 }
 
