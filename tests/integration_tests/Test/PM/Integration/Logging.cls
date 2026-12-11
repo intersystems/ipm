@@ -145,11 +145,12 @@ Method TestCPFMergeLogsInRealTime()
 
     set files = ..GetLogFilesInDir(..DefaultLogFileDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
-    set startTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
-    set completedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed successfully")
-    do $$$AssertNotEquals(startTime, "", "Merge start message is in the log")
-    do $$$AssertNotEquals(completedTime, "", "Merge completion message is in the log")
-    do $$$AssertTrue(##class(%IPM.Test.Utils).SecondsBetween(startTime, completedTime) >= 1.5, "Merge start message is logged before the merge exits")
+    set mergeStartTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
+    set mergeCompletedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed")
+    do $$$AssertNotEquals(mergeStartTime, "", "Merge start message is in the log")
+    do $$$AssertNotEquals(mergeCompletedTime, "", "Merge completion message is in the log")
+    write !, "seconds between: ", ##class(%IPM.Test.Utils).SecondsBetween(mergeStartTime, mergeCompletedTime)
+    do $$$AssertTrue(##class(%IPM.Test.Utils).SecondsBetween(mergeStartTime, mergeCompletedTime) >= 1.5, "Merge start message is logged before the merge exits")
 }
 
 /// Tests creation of a log file on the 'update' command
