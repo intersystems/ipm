@@ -16,5 +16,5 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          echo "::error::Releases are published by the Release workflow, so $TAG has no installer assets and is not on pm.community. Delete the $TAG release and the $TAG tag, then run Actions > Release with version ${TAG#v}."
+          echo "::error::Releases are published by the Release workflow, not by hand. Delete the $TAG release and the $TAG tag, then run Actions > Release with version ${TAG#v}."
           exit 1
