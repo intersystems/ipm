@@ -30,7 +30,7 @@ Method TestSkipsSilently()
     do $$$AssertEquals(result.skipped.%Size(), 0)
 }
 
-/// A name the root already declares as a <Mapping> is left to the declared one.
+/// A name the root or a dependency already declares as a <Mapping> is left to the declared one.
 Method TestDeclaredNameNotCopied()
 {
     set rows = [{"kind": "GBL", "name": "Foo", "type": "", "database": "CODE"}]

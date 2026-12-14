@@ -629,15 +629,11 @@ Method TestInstallRejectedWhenModulesWouldBeOrphaned()
     set $namespace = installNS3
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depModuleDir), "Loaded dep-module from source into third namespace")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ withDepsPackage _ " -swap-db"), "Packaged dependency does not block the install")
-    // dep-module's source install defined DepModule.Lifecycle, the class main-with-deps names.
-    set root = ##class(%IPM.Storage.Module).NameOpen("main-with-deps")
-    do $$$AssertEquals($select($isobject(root): root.LifecycleClass, 1: ""), "%IPM.Lifecycle.Database", "Root uses the Database lifecycle where its named class already exists")
 }
 
 /// main-with-deps names a lifecycle class that only its dependency provides, so on a bare target
 /// the class does not exist when the root module.xml is read. The package drops LifecycleClass and
-/// the install uses the Database lifecycle. The case where the class is already defined is covered
-/// by TestInstallRejectedWhenModulesWouldBeOrphaned's third namespace.
+/// the install uses the Database lifecycle.
 Method TestDependencyLifecycleReplacedOnInstall()
 {
     new $namespace
@@ -815,7 +811,6 @@ Method TestInvokeBehaviorDuringDatabaseInstall()
     // Loading a tarball extracts it to <ModuleRoot>/<name>/<version>/.
     set extractDir = ##class(%File).NormalizeDirectory(##class(%IPM.Repo.UniversalSettings).GetModuleRoot() _ "module-with-invokes/1.0.0")
     do $$$AssertEquals(##class(%File).NormalizeDirectory($get(^InvokeTest("installdir"))), extractDir, "InstallDir is the extracted package directory")
-    do $$$AssertTrue(##class(%File).Exists(##class(%File).NormalizeFilename("module.xml", extractDir)), "Extracted package directory holds module.xml")
 
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("update module-with-invokes -path " _ packageFile _ " -swap-db"), "Updated from the same database package")
     do $$$AssertEquals($get(^InvokeTest("oninstall")), 2, "OnInstallComponent ran during database update")

@@ -36,7 +36,7 @@ ClassMethod Read(ns As %String) As %DynamicArray
 /// Sorts the rows Read returns. Returns {"copy": [<Mapping Name>, ...], "skipped": [{"kind", "name", "database", "reason"}, ...]}.
 /// declaredNames holds the Name of each <Mapping> element the root and its dependencies declare.
 /// Rows dropped silently appear in neither array: IPM's own mappings, which the target's IPM
-/// creates itself, declared names, and mappings that only restate the namespace's default database.
+/// creates itself, declared names, and mappings to the globals database.
 ClassMethod Classify(
 	rows As %DynamicArray,
 	routinesDB As %String,

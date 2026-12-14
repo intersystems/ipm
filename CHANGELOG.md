@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
 
 ### Fixed
-- A `FileCopy` of a single file into a directory that doesn't exist yet no longer fails with "File not copied: -2"
+- A `FileCopy` of a single file into a directory that doesn't exist yet no longer fails with "File not copied: -2".
 - A `WebApplication` resource with an attribute that is not a `Security.Applications` property, such as `Directory` instead of `Path`, now gets a warning at Validate. Before, IRIS silently ignored the attribute.
 - Resources whose processor does not handle server documents, such as `FileCopy` subclasses and `PythonWheel`, keep their names as written. Before, IPM upper-cased the text after the last dot, so `ng/app/` became `.NG/APP/`.
 

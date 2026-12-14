@@ -94,20 +94,22 @@ Method TestPackagingTransformAddsCopiedMappings()
     do $$$AssertTrue(result [ "Name=""Declared.GBL""", "Declared mapping kept")
 }
 
-/// With nothing copied, the transform adds no <Mapping> element.
-Method TestPackagingTransformWithoutCopiedMappings()
+/// The transform drops LifecycleClass, so the target derives the Database lifecycle from Packaging.
+/// With nothing copied, it adds no <Mapping> element.
+Method TestPackagingTransformDropsLifecycleClass()
 {
     set source = ##class(%Stream.TmpCharacter).%New()
-    do source.Write("<Export generator=""IRIS"" version=""26""><Document name=""mapping-check.ZPM""><Module>")
-    do source.Write("<Name>mapping-check</Name><Version>1.0.0</Version>")
+    do source.Write("<Export generator=""IRIS"" version=""26""><Document name=""lifecycle-check.ZPM""><Module>")
+    do source.Write("<Name>lifecycle-check</Name><Version>1.0.0</Version><LifecycleClass>Custom.Lifecycle</LifecycleClass>")
     do source.Write("</Module></Document></Export>")
     do source.Rewind()
 
     set compiled = ##class(%IPM.Lifecycle.Database).CompilePackagingTransform("abc", "2099.1")
     do $$$AssertStatusOK(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(source, compiled, .transformed), "Applied packaging transform")
     set result = transformed.Read($$$MaxStringLength)
+    do $$$AssertNotTrue(result [ "LifecycleClass", "LifecycleClass dropped: " _ result)
     do $$$AssertNotTrue(result [ "<Mapping", "No mapping added")
-    do $$$AssertNotTrue(result [ "REPLACEMAPPINGS", "Placeholder replaced: " _ result)
+    do $$$AssertNotTrue(result [ "REPLACEMAPPINGS", "Placeholder replaced")
 }
 
 /// GetDependencyNames must place a dependency before its dependent. Module names sort against the

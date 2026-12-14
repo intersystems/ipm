@@ -92,9 +92,9 @@ Method %Package(ByRef params) As %Status
     quit sc
 }
 
-/// Returns the <Mapping> Names of namespace ns's mappings that the package copies, and with verbose
-/// lists the ones it leaves out. Those aren't a warning, as most exist on the target already, such as
-/// the ENSLIB mappings of an Interoperability namespace.
+/// Returns the <Mapping> Names of namespace ns's mappings that the package copies. With verbose,
+/// lists the copied and skipped mappings. Skipped ones aren't a warning, because most exist on the
+/// target already, such as the ENSLIB mappings of an Interoperability namespace.
 Method CollectNamespaceMappings(
 	ns As %String,
 	verbose As %Boolean) As %DynamicArray [ Private ]

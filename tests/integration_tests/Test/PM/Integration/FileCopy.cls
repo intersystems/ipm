@@ -200,10 +200,10 @@ Method TestSingleFileIntoMissingDirectory()
     do ##class(%File).RemoveDirectoryTree(targetRoot)
     try {
         set status = ##class(%IPM.Main).Shell("load "_..GetModuleDir("fc-missing-dir"))
-        do $$$AssertStatusOK(status, "Loaded fc-into-missing-dir with its target directory missing")
+        do $$$AssertStatusOK(status, "Loaded fc-missing-dir with its target directory missing")
         do $$$AssertTrue(##class(%File).Exists(##class(%File).Construct(targetRoot, "nested", "a.txt")), "Copied a.txt into the new directory")
-        set status = ##class(%IPM.Main).Shell("uninstall fc-into-missing-dir")
-        do $$$AssertStatusOK(status, "Uninstalled fc-into-missing-dir")
+        set status = ##class(%IPM.Main).Shell("uninstall fc-missing-dir")
+        do $$$AssertStatusOK(status, "Uninstalled fc-missing-dir")
     } catch e {
         do $$$AssertStatusOK(e.AsStatus(), "An exception occurred in TestSingleFileIntoMissingDirectory.")
     }
