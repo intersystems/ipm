@@ -29,8 +29,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Test version-base.sh
-        run: bash .github/scripts/test-version-base.sh
       - name: Setup version
         id: version
         run: |

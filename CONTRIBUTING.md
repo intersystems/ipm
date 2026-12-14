@@ -294,47 +294,14 @@ Before creating a Github PR, make sure you document the changes involved in `CHA
 
 ## Releasing
 
-1. Merge a release-prep PR that adds `## [X.Y.Z] - <date>` to `CHANGELOG.md`. `module.xml` already says `X.Y.Z-SNAPSHOT`, so the PR doesn't touch it.
-2. Wait for push CI on the merge commit to pass on every image. If one image fails on a flake, rerun that job.
-3. In the Actions tab, run the `Release` workflow. Pick the branch under "Use workflow from" and enter `X.Y.Z`.
+1. Merge a release-prep PR that adds `## [X.Y.Z] - <date>` to `CHANGELOG.md`.
+2. Wait for push CI on the merge commit to pass on every image.
+3. In the Actions tab, run the `Release` workflow. Pick the branch under "Use workflow from" and enter `X.Y.Z`. Don't publish releases from the GitHub UI.
 
-```
-maintainer: merge release-prep PR (CHANGELOG "## [X.Y.Z] - date")
-maintainer: run "Release" workflow (Use workflow from: <branch>, version=X.Y.Z)
-   |
-   v
-prepare   SHA = head of <branch> at dispatch
-          check: X.Y.Z is plain semver, tag vX.Y.Z absent,
-                 X.Y.Z == version base at SHA, CHANGELOG has [X.Y.Z]
-          gate:  every image in the current matrix has a successful
-                 "build (<image>)" check run on SHA
-   |
-   v
-release   one job, on the main image only:
-          build the zpm image from SHA with X.Y.Z stamped,
-          publish it to a temporary registry, download the installer XML
-          load the installer into a clean container, assert zpm reports X.Y.Z
-          create DRAFT release vX.Y.Z at SHA, notes from CHANGELOG,
-          upload zpm-X.Y.Z.xml and zpm.xml
-          publish zpm to pm.community from the same image  (skipped if present)
-          draft -> published, latest only if highest stable version
-```
-
-The release stays a draft until the last step, so a failure leaves at most a draft. Rerunning the failed job is safe.
+The release stays a draft until its last step, so a failure leaves at most a draft. Rerunning the failed job is safe.
 
 ### Bumping the version
-`module.xml` holds `X.Y.Z-SNAPSHOT`, the next unreleased version. CI fails unless `X.Y.Z` is newer than the highest stable tag (`vX.Y.Z` with no suffix) in the branch's history. The first PR after a release must bump `module.xml` to the next `-SNAPSHOT`, and CI names the version to use. A minor or major bump is setting `X.Y.0-SNAPSHOT` or `X.0.0-SNAPSHOT`, at any time.
-
-| Last stable tag reachable | `module.xml` | Result | Why |
-|---|---|---|---|
-| v0.10.10 | 0.10.11-SNAPSHOT | base 0.10.11 | release pending |
-| v0.10.11 | 0.10.11-SNAPSHOT | fail: "bump it to 0.10.12-SNAPSHOT" | first PR after the release |
-| v0.10.11 | 0.11.0-SNAPSHOT | base 0.11.0 | minor bump, any time |
-| none | 0.10.0-SNAPSHOT | base 0.10.0 | new line, no tags yet |
-| v0.10.9 | 0.10.10-SNAPSHOT | base 0.10.10 | numeric, not string, compare |
+`module.xml` holds the next unreleased version as `X.Y.Z-SNAPSHOT`. After a release, CI fails until a PR bumps it, and the error names the version to use. For example, once v0.10.11 is released, CI rejects `0.10.11-SNAPSHOT` and asks for `0.10.12-SNAPSHOT`. For a minor or major bump, set `X.Y.0-SNAPSHOT` or `X.0.0-SNAPSHOT` at any time.
 
 ### Maintenance releases
-Run `Release` from the maintenance branch, for example `v0.10.x`. That branch needs `.github/workflows/release.yml` and `.github/scripts/version-base.sh`, and it must be in the `on:` branch lists in `main.yml` and `changelog.yml`. A maintenance release isn't marked latest on GitHub when a newer version exists.
-
-### Releases published by hand
-A release published from the GitHub UI gets no installer assets and no pm.community package, and the `Release Guard` workflow fails on it. To recover, delete that release and its tag, then run `Release`.
+Run `Release` from the maintenance branch, for example `v0.10.x`, after porting `release.yml`, `version-base.sh`, and `main.yml` from `main` to it. A maintenance release isn't marked latest on GitHub when a newer version exists.
