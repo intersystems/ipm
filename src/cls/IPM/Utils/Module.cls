@@ -90,7 +90,8 @@ ClassMethod LoadModuleReference(
             quit
         }
         set tModRef = ##class(%IPM.Storage.ModuleInfo).%New()
-        set tModRef.Name = pModuleName
+        // Pulled by the name the repository has it under, which can differ from a dependency's name
+        set tModRef.Name = $listget($get(pDependencyGraph(pModuleName)), 8, pModuleName)
         set tModRef.VersionString = pVersion
         set tModRef.Deployed = pDeployed
         set tModRef.PlatformVersion = pPlatformVersion
@@ -204,12 +205,7 @@ ClassMethod LoadModuleReference(
         }
     }
     if $isobject($get(log)) && (prelogged=0) {
-		if $data(tDeveloperMode) # 2 {
-			set devMode = $get(tDeveloperMode, 0)
-		} else {
-			set devMode = $get(pParams("DeveloperMode"), 0)
-		}
-		set tSC = $$$ADDSC(tSC, log.Finalize(tSC, devMode))
+		set tSC = $$$ADDSC(tSC, log.Finalize(tSC))
 	}
     quit tSC
 }
@@ -270,6 +266,30 @@ ClassMethod LoadModuleFromArchive(
     quit tSC
 }
 
+/// Returns the status of a <code>$system.OBJ.ImportDir</code> call without errors for files IRIS
+/// cannot import (such as .DS_Store), so they do not fail the load. ImportDir still loads every other
+/// file, but its returned status holds only the first error, so a real error is rebuilt from the log.
+ClassMethod RemoveUnsupportedFileErrors(
+	importSC As %Status,
+	ByRef errorLog) As %Status
+{
+    if $$$ISOK(importSC) || '$get(errorLog) {
+        return importSC
+    }
+    set sc = $$$OK
+    for i=1:1:errorLog {
+        if errorLog(i, "code") = $$$ImportUnknownType {
+            continue
+        }
+        set entrySC = $system.Status.Error(errorLog(i, "code"), $get(errorLog(i, "param", 1)), $get(errorLog(i, "param", 2)), $get(errorLog(i, "param", 3)))
+        if $data(errorLog(i, "embeddedstatus"), embeddedSC) {
+            set entrySC = $$$EMBEDSC(entrySC, embeddedSC)
+        }
+        set sc = $$$ADDSC(sc, entrySC)
+    }
+    return sc
+}
+
 ClassMethod LoadModuleFromDirectory(
 	pDirectory As %String,
 	ByRef pParams,
@@ -321,7 +341,8 @@ ClassMethod GetModuleObjectFromPath(
     if '##class(%Library.File).Exists(modulePath) {
         $$$ThrowStatus($$$ERROR($$$GeneralError,"File not found to obtain module object: "_modulePath))
     }
-    set stream = ##class(%Stream.FileCharacter).%New()
+    // Binary so the XML parser decodes per the encoding declaration, not the process's default file translation table
+    set stream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(stream.LinkToFile(modulePath))
     return ..GetModuleObjectFromStream(stream,.pFound)
 }
@@ -357,7 +378,7 @@ ClassMethod GetModuleObjectFromString(
 
 /// Returns a semantic version expression capturing all version requirements for a given module name in the current namespace.
 /// A list of modules to exclude may be provided (for example, if these modules would be updated at the same time).
-/// 
+///
 /// If provided a dependency graph, will use versions defined there instead of what the SQL call returns.
 /// This is especially important for the update command, where we want to check requirements with post-update versions as opposed to what's currently installed.
 ClassMethod GetRequiredVersionExpression(
@@ -630,13 +651,20 @@ ClassMethod BuildAllDependencyGraphs(
                     #dim tModRef As %IPM.Storage.ModuleInfo
                     set tModRef = tList.GetAt(i)
 
-                    // Retrieve module manifest
-                    set tManifest = tPackageService.GetModuleManifest(tModRef)
+                    // Retrieve module manifest. A missing or unreadable manifest for one module must
+                    // not abort discovery across every repository, so record it and move on.
+                    try {
+                        set tManifest = tPackageService.GetModuleManifest(tModRef)
+                    } catch manifestEx {
+                        set pErrorList($increment(pErrorList)) = $listbuild(tRepoName,tModRef.Name,tModRef.VersionString,manifestEx.AsStatus())
+                        continue
+                    }
 
                     set tReader = ##class(%XML.Reader).%New()
                     set tSC = tReader.OpenStream(tManifest)
                     if $$$ISERR(tSC) {
-                        quit
+                        set pErrorList($increment(pErrorList)) = $listbuild(tRepoName,tModRef.Name,tModRef.VersionString,tSC)
+                        continue
                     }
                     do tReader.Correlate("Module","%IPM.Storage.Module")
                     do tReader.Next(.tModule,.tCorrSC)
@@ -870,7 +898,7 @@ ClassMethod GetAvailableModuleNamesClose(ByRef qHandle As %Binary) As %Status [ 
 
 Query GetModuleList(
 	pServer As %String,
-	pShowAllVersions As %Boolean) As %Query(ROWSPEC = "Name:%String,Version:%String,Repository:%String,Description:%String,Origin:%String,AllVersions:%String") [ SqlProc ]
+	pShowAllVersions As %Boolean) As %Query(ROWSPEC = "Name:%String,Version:%String,Repository:%String,Description:%String,Origin:%String,AllVersions:%String,PlatformVersions:%String") [ SqlProc ]
 {
 }
 
@@ -891,22 +919,26 @@ ClassMethod GetModuleListExecute(
         }
 
         set tClient = tServer.GetPackageService()
-        if tClient.IsAvailable() {
-            set tSearchCriteria = ##class(%IPM.Repo.SearchCriteria).%New()
-            set tSearchCriteria.IncludePrerelease = tServer.Prereleases
-            set tSearchCriteria.IncludeSnapshots = tServer.Snapshots
-            set tSearchCriteria.AllVersions = pShowAllVersions
-            set tList = ""
-            try {
+        set tList = ""
+        try {
+            if tClient.IsAvailable() {
+                set tSearchCriteria = ##class(%IPM.Repo.SearchCriteria).%New()
+                set tSearchCriteria.IncludePrerelease = tServer.Prereleases
+                set tSearchCriteria.IncludeSnapshots = tServer.Snapshots
+                set tSearchCriteria.AllVersions = pShowAllVersions
                 set tList = tClient.ListModules(tSearchCriteria)
-            } catch e {
-                write !, "Skipping repo '" _ pServer _ "': " _ $system.Status.GetErrorText(e.AsStatus())
             }
-            if $isobject(tList) {
-                for i=1:1:tList.Count() {
-                    set tMod = tList.GetAt(i)
-                    set qHandle($increment(qHandle)) = $listbuild(tMod.Name,tMod.Version.ToString(),tMod.Repository,tMod.Description, tMod.Origin, tMod.AllVersions)
+        } catch e {
+            write !, "Skipping repo '" _ pServer _ "': " _ $system.Status.GetErrorText(e.AsStatus())
+        }
+        if $isobject(tList) {
+            set platformVersion = $$$CurrentPlatformVersion
+            for i=1:1:tList.Count() {
+                set tMod = tList.GetAt(i)
+                if 'pShowAllVersions && 'tMod.IsCompatibleWithPlatform(platformVersion) {
+                    continue
                 }
+                set qHandle($increment(qHandle)) = $listbuild(tMod.Name,tMod.Version.ToString(),tMod.Repository,tMod.Description, tMod.Origin, tMod.AllVersions, tMod.FormatPlatformVersions())
             }
         }
 
@@ -1006,7 +1038,7 @@ ClassMethod GetModuleNameFromXML(
 ///     <Parameter Name="NoLock">1</Parameter>
 /// </Defaults>
 /// ```
-/// 
+///
 /// Returns results as multidimensional array
 ClassMethod GetModuleDefaultsFromXML(
 	pDirectory As %String,
@@ -1129,7 +1161,10 @@ ClassMethod LoadNewModule(
     set tSC = $$$OK
     set tInitTLevel = $tlevel
     try {
-        do ..GetModuleDefaultsFromXML(pDirectory, .defaults)
+        set newModuleObj = ..GetModuleObjectFromPath(pDirectory,.foundNewModuleObj)
+        if foundNewModuleObj {
+            do newModuleObj.GetDefaultParameters(.defaults)
+        }
         merge params = defaults
         merge params = pParams
 
@@ -1160,7 +1195,6 @@ ClassMethod LoadNewModule(
             tstart
         }
 
-        set newModuleObj = ..GetModuleObjectFromPath(pDirectory,.foundNewModuleObj)
         set toVersion = ""
         set toVersionString = ""
         set fromVersion = ""
@@ -1175,6 +1209,11 @@ ClassMethod LoadNewModule(
         if moduleCurrent '= "" {
             set fromVersion = moduleCurrent.Version
             set fromVersionString = moduleCurrent.VersionString
+            if foundNewModuleObj && (newModuleObj.Packaging = "database") {
+                // Captured before the load below overwrites this module's manifest, so the database
+                // install can tell a dependency this package dropped from a module the user installed.
+                set params("PreviousDependencies") = moduleCurrent.GetDependencyNames()
+            }
         }
         if (fromVersion '= "") && (toVersion '= "") {
             if fromVersion.Follows(toVersion) {
@@ -1186,6 +1225,11 @@ ClassMethod LoadNewModule(
                 set msg = $$$FormatText("Cannot perform an update of %1 from version %2 to %3 using the 'install' or 'load' commands. Please use the 'update' command instead. If you are intentionally trying to bypass running update steps, please use the -force flag for 'install' or 'load'.", newModuleObj.Name, fromVersionString, toVersionString)
                 $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
             }
+        }
+
+        // Without a transaction, everything written from here on is kept even if the load fails.
+        if 'tUseTransactions && $isobject(pLog) {
+            do pLog.SetCommitted()
         }
 
         // Mark relevant resources for update
@@ -1270,6 +1314,9 @@ ClassMethod LoadNewModule(
         if (tDeveloperMode && tUseTransactions) {
             // In developer mode, save the module manifest so we can fix it even if errors occur afterward.
             tcommit
+            if $isobject(pLog) {
+                do pLog.SetCommitted()
+            }
 
             // Nested transactions in underlying calls to LoadNewModule during the dependency resolution process may be rolled back at the end of this method.
             // To debug a dependency, that module itself should be loaded in "developer mode"
@@ -1293,6 +1340,12 @@ ClassMethod LoadNewModule(
             do ##class(%IPM.General.LockFile).InstallDependenciesFromLockFile(pDirectory, .params)
         }
 
+        // For database packages, all dependencies are compiled into IRIS.DAT — skip LoadDependencies.
+        // Fetching deps from a registry would fail (code isn't installed yet before the DB swap).
+        // %Reload registers their metadata from the deps/ directory once the swap completes.
+        if tModule.Packaging '= "database" {
+            do ..LoadDependencies(tModule,, .params)
+        }
 
         set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList)
         $$$ThrowOnError(tSC)
@@ -1310,9 +1363,17 @@ ClassMethod LoadNewModule(
         }
         // We're running everything up through ApplyUpdateSteps (including Activate) so idempotent Invokes are still a good way to add new features with automation needed.
         set lifeCyclePhase = $select(isUpdate: "ApplyUpdateSteps", 1: "Activate")
+        // A database install commits this transaction once its swap lands.
+        set params("InstallTLevel") = tInitTLevel
         set tSC = ##class(%IPM.Storage.Module).ExecutePhases(tModuleName, $listbuild(lifeCyclePhase), 1, .params, pLog)
-        if $$$ISOK(tSC) && 'tDeveloperMode && tUseTransactions {
-            tcommit
+        if 'tDeveloperMode && tUseTransactions {
+            if $$$ISOK(tSC) && ($tlevel > tInitTLevel) {
+                tcommit
+            }
+            // Also true when a database install committed and then failed. Its changes are kept.
+            if ($tlevel = tInitTLevel) && $isobject(pLog) {
+                do pLog.SetCommitted()
+            }
         }
         $$$ThrowOnError(tSC)
         do tModule.WriteAfterInstallMessage()
@@ -1386,6 +1447,46 @@ ClassMethod LoadDependencies(
     }
 }
 
+/// Builds a dependency graph of module's installed transitive dependencies from local records only,
+/// in the layout of <method>%IPM.Storage.Module.BuildDependencyGraph</method>. Every dependency is
+/// included regardless of Scope. Declared dependencies with no installed record and module itself
+/// are left out.
+ClassMethod BuildInstalledDependencyGraph(
+	module As %IPM.Storage.Module,
+	Output dependencyGraph)
+{
+    kill dependencyGraph
+    set modules(module.Name) = module
+    // Walk from module's in-memory dependencies, which can differ from its stored record.
+    for i = 1:1:module.Dependencies.Count() {
+        set names = ##class(%IPM.Storage.Module).GetKnownDependencies(module.Dependencies.GetAt(i).Name)
+        set ptr = 0
+        while $listnext(names, ptr, name) {
+            if $data(modules(name)) || '##class(%IPM.Storage.Module).NameExists(name) {
+                continue
+            }
+            set depModule = ##class(%IPM.Storage.Module).NameOpen(name, , .sc)
+            $$$ThrowOnError(sc)
+            set modules(name) = depModule
+            set dependencyGraph(name) = $listbuild(1, "", depModule.VersionString, depModule.DisplayName, "", depModule.Deployed, depModule.PlatformVersion)
+        }
+    }
+
+    // Edges only between nodes: the sort never resolves an edge to a missing node.
+    set parentName = ""
+    for {
+        set parentName = $order(modules(parentName), 1, parent)
+        quit:parentName=""
+        set parentInfo = parent.Name _ " " _ parent.VersionString
+        for i = 1:1:parent.Dependencies.Count() {
+            set dep = parent.Dependencies.GetAt(i)
+            if $data(dependencyGraph(dep.Name)) {
+                set dependencyGraph(dep.Name, parentInfo) = dep.VersionString
+            }
+        }
+    }
+}
+
 /// Construct an inverted dependency graph from the dependency graph of a module. <br />
 /// @Argument	pDependencyGraph			Dependency graph constructed. <br />
 /// @Argument	pInvertedDependencyGraph	Inverted dependency graph constructed. <br />
@@ -1399,8 +1500,10 @@ ClassMethod ConstructInvertedDependencyGraph(
         if (moduleName = "") {
             quit
         }
-        // Invert dependency graph, subscripts (<module>, <depends on>)
-        set pInvertedDependencyGraph(moduleName) = $list(data, 2, 3)
+        // pInvertedDependencyGraph(<module>) holds repository, version, deployed flag and
+        // platform version (see BuildDependencyGraph for the full node layout).
+        // pInvertedDependencyGraph(<module>, <depends on>) = "" marks a remaining dependency edge.
+        set pInvertedDependencyGraph(moduleName) = $list(data, 2, 3) _ $list(data, 6, 7)
         set dependentKey = ""
         for {
             set dependentKey = $order(pDependencyGraph(moduleName, dependentKey))
@@ -1421,26 +1524,42 @@ ClassMethod GetFlatDependencyListFromInvertedDependencyGraph(ByRef pInvertedDepe
     #dim moduleReference As %IPM.Storage.QualifiedModuleInfo
     set orderedDependencyList = ##class(%Library.ListOfObjects).%New()
     set moduleName = ""
+    set removedThisPass = 0
     while 1 {
-        // Note that all nodes have to be killed eventually because no cyclic dependencies
-        // are allowed to exist
         if '$data(pInvertedDependencyGraph) {
             quit
         }
         set moduleName = $order(pInvertedDependencyGraph(moduleName))
         if (moduleName = "") {
+            // A pass that removed nothing means a cycle, which only installed records can hold.
+            // Drop the remaining edges so the next pass emits the rest in name order. Valueless
+            // nodes (dependents outside the graph) go with them.
+            if 'removedThisPass {
+                for {
+                    set moduleName = $order(pInvertedDependencyGraph(moduleName), 1, data)
+                    quit:moduleName=""
+                    set hasValue = $data(pInvertedDependencyGraph(moduleName)) # 2
+                    kill pInvertedDependencyGraph(moduleName)
+                    set:hasValue pInvertedDependencyGraph(moduleName) = data
+                }
+                continue
+            }
+            set removedThisPass = 0
             set moduleName = $order(pInvertedDependencyGraph(moduleName))
         }
 
         // If it has no remaining dependencies
         if $data(pInvertedDependencyGraph(moduleName)) < 10 {
-            set $listbuild(repositoryName, versionString) = $get(pInvertedDependencyGraph(moduleName))
+            set $listbuild(repositoryName, versionString, deployed, platformVersion) = $get(pInvertedDependencyGraph(moduleName))
             // Create qualified module reference to add to list
             set moduleReference = ##class(%IPM.Storage.QualifiedModuleInfo).%New()
             set moduleReference.Name = moduleName
             set moduleReference.VersionString = versionString
             set moduleReference.ServerName = repositoryName
+            set moduleReference.Deployed = deployed
+            set moduleReference.PlatformVersion = platformVersion
             $$$ThrowOnError(orderedDependencyList.Insert(moduleReference))
+            set removedThisPass = 1
             // Remove node from graph
             kill pInvertedDependencyGraph(moduleName)
             // Remove from all entries in graph
@@ -1791,39 +1910,42 @@ ClassMethod CreateAllNamespace() As %Status
     return tSC
 }
 
+/// Returns the Config.Databases key for a namespace's routines database.
 ClassMethod GetRoutineDatabase(pNamespace As %String) As %String
 {
     new $namespace
     set $namespace="%SYS"
-    quit ##class(Config.Namespaces).Open(pNamespace).Routines
+    $$$ThrowOnError(##class(Config.Namespaces).Get(pNamespace, .nsProps))
+    quit $get(nsProps("Routines"))
 }
 
+/// Returns the Config.Databases key for a namespace's globals database.
 ClassMethod GetGlobalDatabase(pNamespace As %String) As %String
 {
     new $namespace
     set $namespace="%SYS"
-    quit ##class(Config.Namespaces).Open(pNamespace).Globals
+    $$$ThrowOnError(##class(Config.Namespaces).Get(pNamespace, .nsProps))
+    quit $get(nsProps("Globals"))
 }
 
 ClassMethod GetRoutineDatabaseDir(pNamespace As %String) As %String
 {
-    new $namespace
-    set $namespace="%SYS"
     quit ..GetDatabaseDirectory(..GetRoutineDatabase(pNamespace))
 }
 
 ClassMethod GetGlobalDatabaseDir(pNamespace As %String) As %String
 {
-    new $namespace
-    set $namespace="%SYS"
     quit ..GetDatabaseDirectory(..GetGlobalDatabase(pNamespace))
 }
 
+/// Returns the normalized directory path of a registered database. Callers that need the
+/// conventional path of a database that may not be registered must build it themselves.
 ClassMethod GetDatabaseDirectory(pDatabase As %String) As %String
 {
     new $namespace
     set $namespace="%SYS"
-    quit ##class(Config.Databases).Open(pDatabase).Directory
+    $$$ThrowOnError(##class(Config.Databases).Get(pDatabase, .dbProps))
+    quit ##class(%Library.File).NormalizeDirectory($get(dbProps("Directory")))
 }
 
 ClassMethod ActivateMappings(pNamespace = {$namespace}) As %Status [ Internal ]
@@ -2439,6 +2561,123 @@ ClassMethod RunCommand(
     quit tSC
 }
 
+/// Runs `pip install` into target. pipArgs is the argument $list following
+/// the pip caller, starting with "install"; -t is inserted after it, so a -t
+/// in pipArgs takes precedence.
+ClassMethod PipInstall(
+	pipArgs As %List,
+	target As %String,
+	quiet As %Boolean = 0,
+	verbose As %Boolean = 0,
+	cwd As %String = "",
+	ByRef params) As %Status
+{
+    set sc = $$$OK
+    try {
+        // A trailing or repeated space in a flag string yields an empty argument, which pip rejects as a requirement
+        set args = ""
+        for i = 1:1:$listlength(pipArgs) {
+            set arg = $listget(pipArgs, i)
+            set:arg'="" args = args _ $listbuild(arg)
+        }
+
+        set args = $listbuild($listget(args, 1), "-t", target) _ $list(args, 2, *)
+        set command = ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.params) _ args
+        if verbose {
+            write !,"Running "
+            zwrite command
+        }
+        if quiet {
+            // Redirect pip stdout/stderr to a sink stream so subprocess output doesn't bypass device suppression
+            set pipOutput = ##class(%Stream.TmpCharacter).%New()
+            set runStatus = ..RunCommand(cwd, command, .pipOutput, .pipOutput)
+            if $$$ISERR(runStatus) {
+                // pip's own diagnostics are what explains a failed install, so let them through the suppression
+                do pipOutput.Rewind()
+                while 'pipOutput.AtEnd {
+                    write !,pipOutput.ReadLine()
+                }
+                $$$ThrowStatus(runStatus)
+            }
+        } else {
+            $$$ThrowOnError(..RunCommand(cwd, command))
+        }
+
+        // On Windows, pip stages the install in a directory Python creates with a protected ACL, and each entry it moves into target keeps that ACL
+        if $$$isWINDOWS {
+            try {
+                do ..ResetProtectedPermissions(target, verbose)
+            } catch ex {
+                write !,$$$FormattedLine($$$Yellow, $$$FormatText("WARNING: Unable to reset the permissions of Python packages in %1. They may be unreadable to other users. %2", target, ex.DisplayString())),!
+            }
+        }
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
+/// Makes each top-level entry of directory that has a protected ACL, and everything under it,
+/// inherit its permissions from directory. Windows only.
+/// Resetting every entry takes seconds on each pip install into a large directory, so only the protected entries are reset.
+ClassMethod ResetProtectedPermissions(
+	directory As %String,
+	verbose As %Boolean = 0) [ Internal ]
+{
+    // An empty directory would list and reset the process's current directory instead
+    if (directory = "") || '##class(%File).DirectoryExists(directory) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Directory does not exist: " _ directory))
+    }
+    set aclFile = ##class(%File).TempFilename("txt")
+    set sc = $$$OK
+    try {
+        // Keep icacls' progress messages out of the terminal. /Q drops the line per file, which /reset /T would write for every file in a package.
+        set output = ##class(%Stream.TmpCharacter).%New()
+
+        // Find the entries with a protected ACL
+        // With /C, an entry this process cannot read fails on its own and the others are still listed, so reset those regardless.
+        set sc = ..RunCommand(, $listbuild("icacls", ##class(%File).NormalizeFilename("*", directory), "/save", aclFile, "/C", "/Q"), .output)
+        // Only when verbose, since /T below can fail on every file in a package
+        if $$$ISERR(sc) && verbose {
+            write !
+            do output.OutputToDevice()
+        }
+
+        // /save writes each entry as a line with its name, then a line with its ACL in SDDL, such as "D:P(A;OICI;FA;;;SY)...", whatever the system language
+        set aclStream = ##class(%Stream.FileCharacter).%New()
+        set aclStream.TranslateTable = "UnicodeLittle"
+        // icacls ends lines with CRLF, whatever the system default for streams is
+        set aclStream.LineTerminator = $char(13,10)
+        $$$ThrowOnError(aclStream.LinkToFile(aclFile))
+        while 'aclStream.AtEnd {
+            set name = aclStream.ReadLine()
+            set sddl = aclStream.ReadLine()
+            // An empty name would resolve to directory itself
+            continue:(name = "")
+            // The flags between "D:" and the first ACE include "P" when the ACL is protected from inheritance
+            continue:($piece($piece(sddl, "D:", 2), "(") '[ "P")
+
+            // Reset the protected entry
+            set entry = ##class(%File).NormalizeFilename(name, directory)
+            write:verbose !,"Resetting permissions of ",entry
+            // /reset replaces the ACL with the inherited one, /T does the same for everything under entry, and /C carries on past any that fail
+            set resetStatus = ..RunCommand(, $listbuild("icacls", entry, "/reset", "/T", "/C", "/Q"), .output)
+            if $$$ISERR(resetStatus) && verbose {
+                write !
+                do output.OutputToDevice()
+            }
+            set sc = $$$ADDSC(sc, resetStatus)
+        }
+    } catch ex {
+        set sc = $$$ADDSC(sc, ex.AsStatus())
+    }
+    // Release the file before deleting it
+    set aclStream = ""
+    // Result ignored, since a leftover temp file is harmless
+    do ##class(%File).Delete(aclFile)
+    $$$ThrowOnError(sc)
+}
+
 ClassMethod GetFilename4Output(
 	pOutput As %Stream.Object,
 	Output pAsTemporary = 0) As %String
@@ -2661,6 +2900,17 @@ ClassMethod GetDeployedProjectPath(root As %String) As %String
 {
     set deployedDirectory = ##class(%File).NormalizeDirectory($$$DeployedXMLDir, root)
     quit deployedDirectory_$$$DeployedXMLName
+}
+
+/// Returns whether documents of this type install from the deployed project. Other types are packaged
+/// and installed as source, even when their resource sets Deploy="true".
+/// <example>
+/// write ##class(%IPM.Utils.Module).IsDeployableType("cls") // 1
+/// write ##class(%IPM.Utils.Module).IsDeployableType("INC") // 0
+/// </example>
+ClassMethod IsDeployableType(type As %String) As %Boolean [ CodeMode = expression ]
+{
+''$listfind($listbuild("CLS", "MAC", "INT"), $zconvert(type, "U"))
 }
 
 ClassMethod GetDeployedProjectName(moduleName As %String) As %String [ CodeMode = expression ]

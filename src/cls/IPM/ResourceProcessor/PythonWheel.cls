@@ -46,20 +46,10 @@ Method OnPhase(
             write !,"Installing wheel package """_wheel_"""..."
         }
 
-        set pipCaller = ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.pParams)
         set target = ##class(%File).NormalizeDirectory("python", ##class(%File).ManagerDirectory())
-        set command = pipCaller _ $listbuild("install", wheel, "-t", target) _ $listfromstring(..ExtraPipFlags, " ")
-        if verbose {
-            write !,"Running command: ",command
-        }
-        set explicitQuiet = ($data(pParams("Verbose")) && (pParams("Verbose") = 0))
-        if explicitQuiet {
-            // Redirect pip stdout/stderr to a sink stream so subprocess output doesn't bypass device suppression
-            set pipOutput = ##class(%Stream.TmpCharacter).%New()
-            $$$ThrowOnError(##class(%IPM.Utils.Module).RunCommand(, command, .pipOutput, .pipOutput))
-        } else {
-            $$$ThrowOnError(##class(%IPM.Utils.Module).RunCommand(, command))
-        }
+        set quiet = ($data(pParams("Verbose")) && (pParams("Verbose") = 0))
+        set pipArgs = $listbuild("install", wheel) _ $listfromstring(..ExtraPipFlags, " ")
+        $$$ThrowOnError(##class(%IPM.Utils.Module).PipInstall(pipArgs, target, quiet, verbose, , .pParams))
     } catch ex {
         set pResourceHandled = 0
         // Special case: we want the installation of IPM to continue, even if the wheel package fails to install
@@ -107,6 +97,25 @@ Method OnExportItem(
         return $$$ERROR($$$GeneralError, "Failed to copy "_source_" to "_pFullExportPath_", OS returned code: "_-return)
     }
     quit $$$OK
+}
+
+/// Stages the wheel at Directory/Name, unless Python dependencies are not exported.
+Method OnStageForDatabasePackage(
+	targetDir As %String,
+	ByRef params) As %Status
+{
+    if '$get(params("ExportPythonDependencies"), 1) {
+        quit $$$OK
+    }
+    set sc = $$$OK
+    try {
+        set sourcePath = ##class(%File).NormalizeFilename(..Name, ##class(%File).NormalizeDirectory(..Directory, ..ResourceReference.Module.Root))
+        set destPath = ##class(%File).Construct(targetDir, ..Directory, ..Name)
+        do ##class(%IPM.Utils.File).StageResourceFile(..ResourceReference.Name, sourcePath, destPath)
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
 }
 
 Method OnResolveChildren(

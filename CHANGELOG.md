@@ -5,18 +5,79 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.10.10] - Unreleased
+## [0.11.0] - Unreleased
+
+### Added
+- #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
+
+## [0.10.11] - 2026-12-02
+
+### Added
+- #1019: `show` displays an installed module's details, resources, and dependencies
+- #1290: `-skip-sync` flag on `load`, `install`, `update`, and `reinstall` skips recording the file hashes `sync` uses to detect changes in developer mode
+- #1135: `KeepOnUninstall` attribute on `FileCopy` resources leaves the copied files in place on `uninstall` and `clean` for files other modules may share
+- #1232: `FileCopy`, `CSPApplication`, and `ArtifactoryTarball` resources warn when they copy into the instance's install directory, which can be read-only, for example via `{$cspDir}` or `{$libDir}`. Instances whose install directory is also their data directory do not warn.
+- #150: `generate` asks for a tests folder (default `tests`) and adds a `UnitTest` resource for the test classes in it
+
+### Fixed
+- #1023: `test` on a module with a `Scope="test"` class no longer fails in Compile with "Class does not exist". The class loads and compiles in the Test phase, as with `test -only`.
+- #1043: Loading a package resource or a `preload` directory skips files IRIS cannot import, such as macOS `.DS_Store` files, instead of failing or leaving preloaded classes uncompiled
+- #1248: Published module manifests no longer include `MarkedForUpdate`, so IPM versions before 0.10.7 can resolve them as dependencies
+- #1005: `test` and `verify` warn and skip a `UnitTest` resource whose directory holds no test classes, instead of failing with "Nothing to compile"
+- #1197: IPM installs on IRIS 2023.1 and earlier, which failed to compile `%IPM.Storage.ModuleTemplate`
+- #1083: IPM installs on IRIS 2022.1, which failed to compile the repository definition classes with a SAX parser error and `%IPM.General.LockFile` with `<NOLINE>`
+- #1274: A failed CPF merge now reports the source CPF file and the output of the merge in the error
+- #934: `FileCopy` and `CSPApplication` copies that would clear or copy into their own source (for example through a symlink or a Docker bind mount) fail without deleting anything, instead of deleting source files
+- `uninstall` and `clean` no longer delete a module's source folder when a `FileCopy` target or `CSPApplication` directory overlaps it
+- #435: Copying or removing a directory on Windows now fails when ROBOCOPY cannot be run, instead of reporting success with no files copied
+- #1242: Deployed code is now installed into the database IPM maps each resource to, even on first install when an existing namespace mapping covers it
+- #634: Module parameter values, template folders, and other stored strings longer than 50 characters no longer fail to save with `ERROR #7201`
+- #300: `FileCopy` and `CSPApplication` resources no longer delete IRIS or IPM system directories, such as `${cspdir}` or `${mgrdir}python/`, or any directory containing one. IPM copies into them without clearing them first, leaves them in place on uninstall, and warns.
+- #1115: Improve ORAS registry error reporting and authentication:
+    - ORAS registry errors now name the repo and show the HTTP status and the registry's message
+    - ORAS registries using Basic authentication work
+    - Lookups warn about a repo whose credentials are rejected and continue with the other repos
+    - Shell errors are shown in full, including every error in a combined status, instead of being cut off at a trailing bracket
+    - `unpublish` now fails when the module or version is not found or the registry refuses the request, instead of printing the error and reporting success
+    - Credential checks no longer follow redirects from a registry's token endpoint, so credentials are not sent to another host
+- #1183: `load` of a tarball handles pax headers (written by macOS and Windows tar) and cleans up its temp directory on failure
+- #1236: `install` from filesystem repos and `load` read a module.xml in the encoding its XML declaration names, so multi-byte characters (such as Japanese text) no longer cause a SAX parser error when the system's default file encoding differs
+- #1283: `repo -o` rejects a URL with a path, such as `https://ghcr.io/myorg`, and suggests the equivalent `-url https://ghcr.io -namespace myorg`. An existing repo with a path shows that suggestion on `repo -list` and in a warning on lookups, which continue with the other repos.
+- #1281: Repos on one ORAS registry can use different namespaces, and repo URLs that differ only in form (scheme omitted, case of the host, default port, trailing slash) are rejected as duplicates, naming the existing repo. The generated `URLExists` and `URLOpen` methods of `%IPM.Repo.Http.Definition` are removed along with the `URL` index.
+- #1269: A dependency found in an ORAS repo under its other name (`Name` or `ExternalName`), or nested below the repo's namespace, installs instead of failing to pull
+- A repo URL with no scheme whose host contains "http", such as `myhttp.example.com`, is no longer misread as having a scheme
+- #1279: Loading a package installs its deployed code when the module sets `SourcesRoot` and every code resource is `Deploy="true"`
+- #1125: Loading a package installs `Deploy="true"` resources that packaging exports as source, such as include files, instead of skipping them
+- #1237: The `Committed` column of `history` now shows whether a failed `load`, `install` or `update` kept any changes. A `-dev` action rolled back before its first commit reads uncommitted, and one run with `-DNoTransaction=1` or `-DNoJournal=1` reads committed.
+- #806: Web applications in a module.xml from `generate` now load instead of failing with "The following invalid attributes were found". A CSP application's source files are deployed with a `FileCopy` resource, and enabling JWT no longer fails with `<UNDEFINED>`.
+- #503: `generate` names each package resource after the deepest package its classes share, such as `MyApp.Local.PKG` instead of `MyApp.PKG`
+- `generate` stops with an error when the source folder does not exist, instead of writing a module.xml with no code resources
+- #1338: language = python is now declared at the method level, not at the class level.
+- `history find` and `history delete` apply filters on columns with an underscore, such as `-DVersion_Major=1`, and reject malformed column names. Before, such a filter and every later one were ignored, so a filtered `history delete` could delete every record.
+- The daily history purge deletes records older than `HistoryRetain` days. Before, it deleted nothing.
+- The `%IPM.General.History:GlobalRecords` query returns each namespace's own records and can close before the caller reads every row.
+- `update` treats only classes named `<UpdatePackage>.V<number>` as update steps. Before, a class such as `V3Helper` replaced step `V3`, which then never ran, and a class such as `Validator` made every update of the module fail with `<SUBSCRIPT>`.
+
+## [0.10.10] - 2026-10-14
 
 ### Added
 - #1117: Add `sync` command for incremental loading of changed files in dev-mode modules. Detects modified files since last sync using SHA-1 hash and recompiles only what is stale. Supports `-delete` for processing removed files and `-test` for running changed test-phase unit tests.
 - #106: A module can now specify `<SystemRequirements SYSNamespace="true"/>` to prevent installation in non-%SYS namespaces.
-
-### Changed
-- Minimum supported Python version is now 3.9
+- #1158: Searching for or installing modules with deployed code will automatically filter for the currently installed IRIS version
+- `ArtifactoryTarball` resources download without credentials from Artifactory servers that allow anonymous read access, using the artifact and property search APIs instead of AQL. Only `ARTI_SERVER` is required: `ARTI_PORT` defaults to 443 and `ARTI_AQL_URL` to `/artifactory/api/search/aql`.
+- Minimum supported Python version is now 3.9 (was previously 3.10)
 
 ### Fixed
+- #1260: ensure appropriate error reported if -env file does not exist.
 - Performance: Studio project creation on package load in dev mode is now 80% faster.
 - #994: Prevent crash in `zn` command when target namespace lacks IPM mappings
+- #1137: On Windows, Python packages installed into `mgr/python` are reset to inherit that directory's permissions, keeping them readable to non-elevated processes, which had failed with a `PermissionError` when using ORAS registries. Reinstalling IPM repairs an affected instance. If IRIS runs as a dedicated service account, entries created by another account (e.g. a manual `irispip`) still need an elevated `icacls /reset`.
+- #1227: IPM commands no longer exit the shell with "IPM has been uninstalled from this namespace" after IPM is uninstalled and reinstalled in the same process
+- #1228: `uninstall zpm` now prompts to remove IPM metadata even when no other module is installed, so downgrading IPM does not require installing an unrelated module first
+- #987: Fixed issue where installing dependencies with ORAS would fail due to failure to properly get the manifest
+- #1215: Installer is synchronous rather than jobbed for simplified logging/debugging
+- #1261: Modules containing CPF resources can now be packaged
+- #1267: Dependencies of modules installed from an ORAS repository with a namespace now resolve within that namespace. Search results from such a repository list modules without the namespace prefix, and the namespace is lowercased with leading or trailing slashes ignored.
 
 ## [0.10.9] - 2026-08-05
 

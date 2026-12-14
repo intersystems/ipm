@@ -1,3 +1,5 @@
+Include %IPM.Common
+
 Class Test.PM.Integration.Base Extends %UnitTest.TestCase
 {
 
@@ -7,11 +9,22 @@ Parameter CLIENTNS As STRING = "UTCLIENT";
 
 Parameter NEEDSREGISTRY As BOOLEAN = 1;
 
+/// Set to 1 in subclasses that load interoperability resources (DTL, BPL, productions) into
+/// the client namespace. Off by default.
+Parameter NEEDSINTEROP As BOOLEAN = 0;
+
 Property UserCreated As %Boolean [ InitialExpression = 0 ];
 
 Property ClientNSCreated As %Boolean [ InitialExpression = 0 ];
 
 Property RegistryAdded As %Boolean [ InitialExpression = 0 ];
+
+/// Runs an IPM shell command, retrying once on a namespace activation failure.
+/// Use it for commands that merge CPF files or change mappings. See <class>%IPM.Test.Utils</class>:<method>CallWithQuiesceRetry</method>.
+ClassMethod ShellWithQuiesceRetry(command As %String) As %Status
+{
+	return ##class(%IPM.Test.Utils).CallWithQuiesceRetry("%IPM.Main", "Shell", command)
+}
 
 Method Setup() As %Status
 {
@@ -21,7 +34,7 @@ Method Setup() As %Status
 		do $$$AssertStatusOK(##class(%IPM.Repo.Filesystem.Definition).%DeleteExtent())
 		do $$$AssertStatusOK(##class(%IPM.Repo.Remote.Definition).%DeleteExtent())
 
-		if '$$$AssertStatusOK(##class(%IPM.Test.Utils).CreateNamespace(..#CLIENTNS)) {
+		if '$$$AssertStatusOK(##class(%IPM.Test.Utils).CreateNamespace(..#CLIENTNS, ..#NEEDSINTEROP)) {
 			quit
 		}
 		set ..ClientNSCreated = 1
@@ -144,6 +157,18 @@ ClassMethod FindStringInMultiDimArray(
 		}
 	}
 	return 0
+}
+
+/// Returns true if any configured repository offers the named module
+ClassMethod ModuleAvailableInRepositories(moduleName As %String) As %Boolean
+{
+	set criteria = ##class(%IPM.Repo.SearchCriteria).%New()
+	set criteria.Name = $$$lcase(moduleName)
+	set sc = ##class(%IPM.Repo.Utils).SearchRepositoriesForModule(criteria, .results)
+	if $$$ISERR(sc) || '$isobject(results) {
+		return 0
+	}
+	return results.Count() > 0
 }
 
 ClassMethod HttpGet(pPath As %String = "/") As %Status

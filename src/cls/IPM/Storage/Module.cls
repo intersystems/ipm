@@ -27,7 +27,7 @@ Property Keywords As %String(MAXLEN = "");
 Property Author As %IPM.Storage.ModuleAuthorInfo;
 
 /// Typically "module" or "application", but intentionally not enforced with VALUELIST.
-Property Packaging As %String [ Required ];
+Property Packaging As %String(MAXLEN = 255) [ Required ];
 
 Property Dependencies As list Of %IPM.Storage.ModuleReference(STORAGEDEFAULT = "array");
 
@@ -63,7 +63,7 @@ Property InstallerClass As %Dictionary.Classname;
 
 Property Lifecycle As %IPM.Lifecycle.Base(XMLPROJECTION = "NONE") [ Transient ];
 
-Property Hash As %Binary(ForceCodeGenerate = 0, XMLPROJECTION = "NONE");
+Property Hash As %Binary(ForceCodeGenerate = 0, MAXLEN = 20, XMLPROJECTION = "NONE");
 
 Property LastModifiedTimestamp As %TimeStamp(ForceCodeGenerate = 0, XMLPROJECTION = "NONE") [ InitialExpression = {$zdatetime($horolog,3)} ];
 
@@ -554,6 +554,7 @@ ClassMethod ExecutePhases(
                 set tOnePhase = tNormalizedPhaseName
             }
             set tStart = $zhorolog
+            // Refresh checkpoint, not a real phase (see %IPM.DataType.PhaseName).
             if tOnePhase="*" {
                 kill tModule,tLifecycle
                 set tModule = ..NameOpen(pModuleName,,.tSC)
@@ -632,7 +633,7 @@ ClassMethod ExecutePhases(
                     if isSelfUninstall && $isobject(pLog) {
                         // Log the Clean phase completion and finalize now
                         do pLog.FinalizePhase(tOnePhase, $$$OK)
-                        set tSC = pLog.Finalize($$$OK, 0)
+                        set tSC = pLog.Finalize($$$OK)
                         $$$ThrowOnError(tSC)
                         // Explicitly persist to twin while History classes still exist
                         $$$ThrowOnError(pLog.PersistToTwin())
@@ -746,11 +747,10 @@ ClassMethod Uninstall(
     } catch e {
         set tSC = e.AsStatus()
     }
-	set devMode = $get(pParams("DeveloperMode", 0))
 	// Only finalize if log wasn't already finalized and deleted (e.g., during self-uninstall)
 	if $isobject(log) {
 		try {
-			set tSC = $$$ADDSC(tSC, log.Finalize(tSC, devMode))
+			set tSC = $$$ADDSC(tSC, log.Finalize(tSC))
 		} catch {
 			// Skip if log was already deleted during self-uninstall
 		}
@@ -881,6 +881,10 @@ ClassMethod HasScope(
 /// <li>Version string of the module to be installed</li>
 /// <li>Display name of the module</li>
 /// <li>Scope of the module, or empty string if the dependency is not scoped</li>
+/// <li>Whether the module is deployed</li>
+/// <li>Platform version the deployed module was built for, or empty string if not deployed</li>
+/// <li>Name of the module in the repository, which can differ from the dependency's name, e.g. an ORAS
+/// repository matches a module's ExternalName too. Empty if already installed.</li>
 /// </ul>
 /// <p>
 /// <b>Parameters:</b><br>
@@ -1141,7 +1145,7 @@ Method ProcessSingleDependencyIterative(
                 localObj.Version.Satisfies(searchExpr) &&
                 ((version = "") || (version = localObj.VersionString))
             if installedVersionValid && '(localObj.Version.IsSnapshot() && pForceSnapshotReload) {
-                set pDependencyGraph(pDep.Name) = $listbuild(pDepth,"",localObj.VersionString,pDep.DisplayName,pDep.Scope)
+                set pDependencyGraph(pDep.Name) = $listbuild(pDepth,"",localObj.VersionString,pDep.DisplayName,pDep.Scope,localObj.Deployed,localObj.PlatformVersion)
                 set pDependencyGraph(pDep.Name,pParentInfo) = pDep.VersionString
 
                 // Add to work queue for next depth
@@ -1165,6 +1169,9 @@ Method ProcessSingleDependencyIterative(
         set searchCriteria.Name = pDep.Name
         set searchExprStr = searchExpr.ToResolvedString()
         set searchCriteria.VersionExpression = searchExprStr
+        // Dependencies are always resolved as source packages regardless of top-level -swap-db.
+        // A database-packaged module already includes its dependencies in the tgz.
+        set searchCriteria.Packaging = "source"
         if searchExprStr = "" {
             set searchExprStr = "*"
         }
@@ -1203,7 +1210,8 @@ Method ProcessSingleDependencyIterative(
             }
 
             set pDependencyGraph(pDep.Name) = $listbuild(
-                pDepth, qualifiedReference.ServerName, moduleObj.VersionString, pDep.DisplayName, pDep.Scope
+                pDepth, qualifiedReference.ServerName, moduleObj.VersionString, pDep.DisplayName, pDep.Scope,
+                qualifiedReference.Deployed, qualifiedReference.PlatformVersion, qualifiedReference.Name
             )
             set pDependencyGraph(pDep.Name,pParentInfo) = pDep.VersionString
 
@@ -1223,9 +1231,7 @@ Method ProcessSingleDependencyIterative(
                 if '$data(pManifestCache(manifestKey), moduleObj) {
                     // Cache miss so retrieve
                     set tSC = repoManager.RetrieveModuleManifest(qualifiedReference,.manifest)
-                    if $$$ISERR(tSC) {
-                        quit
-                    }
+                    $$$ThrowOnError(tSC)
 
                     set moduleObj = ##class(%IPM.Utils.Module).GetModuleObjectFromStream(manifest,.found)
                     if 'found {
@@ -1238,7 +1244,8 @@ Method ProcessSingleDependencyIterative(
                 // occurs if needed.
                 set depth = $select(previousDepth=0:pDepth,previousDepth>pDepth:previousDepth,1:pDepth)
                 set dependencyGraph(pDep.Name) = $listbuild(
-                    depth,qualifiedReference.ServerName,moduleObj.VersionString,pDep.DisplayName,pDep.Scope
+                    depth,qualifiedReference.ServerName,moduleObj.VersionString,pDep.DisplayName,pDep.Scope,
+                    qualifiedReference.Deployed,qualifiedReference.PlatformVersion,qualifiedReference.Name
                 )
                 set dependencyGraph(pDep.Name,pParentInfo) = pDep.VersionString
 
@@ -1294,6 +1301,10 @@ Method ProcessSingleDependencyIterative(
 }
 
 /// Retrieves all known dependencies for a module, including transitive dependencies.
+/// Takes a name and queries stored dependency rows, so it works without opening the module and the
+/// returned list includes pModuleName itself. Callers use it only as a membership test.
+/// Use <method>GetDependencyNames</method> instead when you need the dependencies of a module you
+/// already have open, without the module itself, in dependency order.
 ClassMethod GetKnownDependencies(pModuleName As %String) As %List
 {
     set tStatement = ##class(%SQL.Statement).%New()
@@ -1335,6 +1346,37 @@ ClassMethod GetKnownDependencies(pModuleName As %String) As %List
         set tSearchList = tNewSearchList
     }
     quit tKnownDependencyList
+}
+
+/// Returns installed transitive dependencies as %IPM.Storage.Module objects, dependencies before
+/// dependents, excluding this module. Uninstalled dependencies are omitted rather than reported: a
+/// module with no local record has nothing to inspect.
+Method GetDependencyModules() As %ListOfObjects(ELEMENTTYPE="%IPM.Storage.Module")
+{
+    set names = ..GetDependencyNames()
+    set deps = ##class(%ListOfObjects).%New()
+    set ptr = 0
+    while $listnext(names, ptr, name) {
+        set depModule = ..NameOpen(name, , .sc)
+        $$$ThrowOnError(sc)
+        do deps.Insert(depModule)
+    }
+    quit deps
+}
+
+/// Returns the installed transitive dependency names, dependencies before dependents, excluding
+/// this module. Resolves from local records only.
+/// See <method>GetKnownDependencies</method> for the name-only, self-inclusive variant.
+Method GetDependencyNames() As %List
+{
+    do ##class(%IPM.Utils.Module).BuildInstalledDependencyGraph($this, .dependencyGraph)
+    do ##class(%IPM.Utils.Module).ConstructInvertedDependencyGraph(.dependencyGraph, .invertedDependencyGraph)
+    set flatDepList = ##class(%IPM.Utils.Module).GetFlatDependencyListFromInvertedDependencyGraph(.invertedDependencyGraph)
+    set names = ""
+    for i = 1:1:flatDepList.Count() {
+        set names = names _ $listbuild(flatDepList.GetAt(i).Name)
+    }
+    quit names
 }
 
 /// Builds a module's immediate dependency graph and array of resources.<br />
@@ -1521,11 +1563,24 @@ Method %OnValidateObject() As %Status [ Private, ServerOnly = 1 ]
             if (..Packaging = "") {
                 set ..Packaging = tPackaging
             } elseif (..Packaging '= tPackaging) {
-                set tSC = $$$ERROR($$$GeneralError,$$$FormatText("Module's packaging is set to '%1', but lifecycle class '%2' has packaging '%3'.",..Packaging,..LifecycleClass,tPackaging))
-                quit
+                // A declared lifecycle class wins. Only the default is derived from Packaging.
+                set tDerived = ""
+                if (..LifecycleClass = ($$$DefaultLifecyclePackageDot _ "Module")) {
+                    set tSC = ##class(%IPM.Lifecycle.Base).GetBaseClassForPackaging(..Packaging, .tDerived)
+                    quit:$$$ISERR(tSC)
+                }
+                if (tDerived = "") {
+                    set tSC = $$$ERROR($$$GeneralError,$$$FormatText("Module's packaging is set to '%1', but lifecycle class '%2' has packaging '%3'.",..Packaging,..LifecycleClass,tPackaging))
+                    quit
+                }
+                set ..LifecycleClass = tDerived
             }
         } elseif (..LifecycleClass = "") && (..Packaging '= "") {
-              set ..LifecycleClass = $case(..Packaging,"application": "Application", : "Module")
+            // Derive lifecycle from packaging; fall back to the generic Module lifecycle
+            // for "module" and any packaging with no dedicated lifecycle class.
+            set tSC = ##class(%IPM.Lifecycle.Base).GetBaseClassForPackaging(..Packaging, .tDerived)
+            quit:$$$ISERR(tSC)
+            set ..LifecycleClass = $select(tDerived '= "": tDerived, 1: $$$DefaultLifecyclePackageDot _ "Module")
         } elseif (..Packaging = "") {
             // Default to "module"
             set ..Packaging = "module"

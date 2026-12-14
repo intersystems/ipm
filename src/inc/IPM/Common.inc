@@ -70,6 +70,14 @@ ROUTINE %IPM.Common [Type=INC]
 #; Variable to mark deprecation warning has been shown in the current process
 #define DeprecationWarned %IPMModuleDeprecatedResource
 
+#; Repo lookup state for the current shell command, defined only while %IPM.Main.ShellInternal runs one
+#define RepoLookupState %IPMRepoLookupState
+
+#; Results of %IPM.Repo.Oras.PackageService:ProbeCredentials
+#define OrasCredentialsAccepted "accepted"
+#define OrasCredentialsRejected "rejected"
+#define OrasCredentialsUnknown "unknown"
+
 #; Convert module version from/to OCI tag
 #def1arg Semver2Tag(%semver) $Replace(%semver,"+","_")
 #def1arg Tag2Semver(%tag) $Replace(%tag,"_","+")
@@ -77,6 +85,9 @@ ROUTINE %IPM.Common [Type=INC]
 #; Separator for package version and platform version in OCI tag , e.g. "1.0.0__2024.1"
 #Define OrasTagPlatformSeparator "__"
 #Define OrasRequiresFlexiblePython "Flexible Python Runtime is not configured. You must configure it with Python 3.9+ and reinstall IPM to use ORAS registries."
+#; Platform version deployed code is built for and tagged with, e.g. "2024.1"
+#Define CurrentPlatformVersion ($System.Version.GetMajor()_"."_$System.Version.GetMinor())
+#Define OrasPythonPackagesUnreadable "Unable to read IPM's Python packages. Reinstall IPM to repair the installation."
 
 #; Place where Deployed.xml is stored
 #Define DeployedXMLDir "studio-project"
