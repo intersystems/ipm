@@ -291,3 +291,17 @@ Now you have zpm.xml at the top level of your git repo and can test installation
 ---
 ### Pull Request (PR)
 Before creating a Github PR, make sure you document the changes involved in `CHANGELOG.md` and add unit/integration tests in the `tests/` folder.
+
+## Releasing
+
+1. Merge a release-prep PR that adds `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md`.
+2. Wait for push CI on the merge commit to pass on every image.
+3. In the Actions tab, run the `Release` workflow. Pick the branch under "Use workflow from" and enter `X.Y.Z`. Don't publish releases from the GitHub UI.
+
+A failed run leaves at most a draft release, plus the pm.community package if only the last step failed. Rerunning the failed job finishes the release.
+
+### Bumping the version
+`module.xml` holds the next unreleased version as `X.Y.Z-SNAPSHOT`. After a release, CI fails until a PR bumps it, and the error names the version to use. For example, once v0.10.11 is released, CI rejects `0.10.11-SNAPSHOT` and asks for `0.10.12-SNAPSHOT`. For a minor or major bump, set `X.Y.0-SNAPSHOT` or `X.0.0-SNAPSHOT` at any time.
+
+### Maintenance releases
+Run `Release` from the maintenance branch, for example `v0.10.x`, after porting `release.yml`, `release-guard.yml`, `version-base.sh`, and `main.yml` from `main` to it. A maintenance release isn't marked latest on GitHub when a newer version exists.
