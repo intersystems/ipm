@@ -1239,7 +1239,7 @@ ClassMethod LoadNewModule(
         if (fromVersion '= "") && (toVersion '= "") {
             set cmd = $get(params("cmd"))
             // Check for same-version install/load
-            if ((cmd = "install") || (cmd = "load")) && (fromVersionString = toVersionString) {
+            if ((cmd = "install") || (cmd = "load")) && (mode = "prod") && (fromVersionString = toVersionString) {
                 set permitReinstall = $get(params("PermitReinstall"), 0)
                 set forceFlag = $get(params("Force"), 0)
                 set isReinstall = $get(params("Reinstall"), 0)

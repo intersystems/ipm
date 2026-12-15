@@ -472,6 +472,10 @@ Method TestMixedPackaging()
     set installNS = "TESTDBMIXEDINS"
     do ..InstallDatabasePackage(installNS, dbPackageFile)
 
+    set sc = ##class(%IPM.Main).Shell("load " _ dbPackage2 _ " -swap-db")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "Only one database package", "Second database package in the same namespace rejected by the one-package-per-namespace constraint")
+    do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("dep-module"), "Rejected database package left no module behind")
+
     // dep-module is pre-loaded in shared NS1; package it as source first (no cache — source flow)
     set $namespace = packagingNS
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package dep-module -path " _ ..PackageOutputDir _ "dep-module-1.0.0/"), "Packaged as source")
@@ -481,9 +485,6 @@ Method TestMixedPackaging()
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ sourcePackageFile), "Installed source package alongside database package")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("simple-db-module"), "Database package still installed")
     do $$$AssertTrue(##class(%IPM.Storage.Module).NameExists("dep-module"), "Source package installed")
-
-    set sc = ##class(%IPM.Main).Shell("load " _ dbPackage2 _ " -swap-db")
-    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "Only one database package", "Second database package in the same namespace rejected by the one-package-per-namespace constraint")
 }
 
 /// A database install replaces the namespace's routines DB wholesale, so any module whose code
@@ -842,7 +843,7 @@ Method TestNamespaceRelativeWebAppAppliedDuringInstall()
     do $$$AssertStatusOK(##class(Security.Applications).Modify(appName, .staleProps), "Pointed the web application at a stale path")
 
     set $namespace = installNS
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ packageFile _ " -swap-db"), "Reinstalled database package over the existing install")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ packageFile _ " -swap-db -DPermitReinstall=1"), "Reinstalled database package over the existing install")
 
     set $namespace = "%SYS"
     do $$$AssertStatusOK(##class(Security.Applications).Get(appName, .updatedProps), "Read web application properties after reinstall")

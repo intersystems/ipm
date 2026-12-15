@@ -233,6 +233,23 @@ Method TestSameVersionLoadPrevention()
     $$$ThrowOnError(##class(%IPM.Main).Shell("uninstall SimpleModule"))
 }
 
+/// Same-version reloads are only refused in prod mode
+Method TestSameVersionLoadInDevAndBuild()
+{
+    set tTestRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
+    set tModuleDir = ##class(%File).NormalizeDirectory(##class(%File).GetDirectory(tTestRoot)_"/_data/simple-module/")
+
+    for mode = "dev", "build" {
+        set sc = ##class(%IPM.Main).Shell("load "_tModuleDir_" -"_mode)
+        do $$$AssertStatusOK(sc, "Loaded SimpleModule in "_mode_" mode")
+
+        set sc = ##class(%IPM.Main).Shell("load "_tModuleDir)
+        do $$$AssertStatusOK(sc, "Reloading the same version in "_mode_" mode succeeds")
+
+        $$$ThrowOnError(##class(%IPM.Main).Shell("uninstall SimpleModule"))
+    }
+}
+
 /// Verify that PermitReinstall parameter allows same-version installation without -force flag
 Method TestPermitReinstallParameter()
 {

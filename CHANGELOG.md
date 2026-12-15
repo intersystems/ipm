@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #1253: `package` and `publish` no longer deploy `Deploy="true"` resources, so run `makedeployed` first to ship deployed code
 
 ### Changed
-- #889: The `load` and `install` commands can no longer be used to reinstall the same version as a currently installed module. Instead, use the `-force` flag, the `reinstall` command, or include the `PermitReinstall` default parameter in module.xml
+- #889: The `load` and `install` commands can no longer reinstall the same version of a module installed in prod mode. Instead, use the `-force` flag, the `reinstall` command, or include the `PermitReinstall` default parameter in module.xml
 
 ## [0.10.11] - 2026-12-02
 
