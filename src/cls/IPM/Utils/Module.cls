@@ -378,7 +378,7 @@ ClassMethod GetModuleObjectFromString(
 
 /// Returns a semantic version expression capturing all version requirements for a given module name in the current namespace.
 /// A list of modules to exclude may be provided (for example, if these modules would be updated at the same time).
-///
+/// 
 /// If provided a dependency graph, will use versions defined there instead of what the SQL call returns.
 /// This is especially important for the update command, where we want to check requirements with post-update versions as opposed to what's currently installed.
 ClassMethod GetRequiredVersionExpression(
@@ -1038,7 +1038,7 @@ ClassMethod GetModuleNameFromXML(
 ///     <Parameter Name="NoLock">1</Parameter>
 /// </Defaults>
 /// ```
-///
+/// 
 /// Returns results as multidimensional array
 ClassMethod GetModuleDefaultsFromXML(
 	pDirectory As %String,
@@ -1331,20 +1331,19 @@ ClassMethod LoadNewModule(
             set params("LockFileModule") = tModule.Name
         }
 
-        // If no "FromLockFile" param, load dependencies as normal
-        // If "FromLockFile" set to 1, then install dependencies from this module's lock file
-        //                             this sets "FromLockFile" to 0 so dependency modules don't try installing their lock files (just the base module)
-        if ('$data(params("FromLockFile"))) {
-            do ..LoadDependencies(tModule,,.params)
-        } elseif $get(params("FromLockFile"), 0) {
-            do ##class(%IPM.General.LockFile).InstallDependenciesFromLockFile(pDirectory, .params)
-        }
 
         // For database packages, all dependencies are compiled into IRIS.DAT — skip LoadDependencies.
         // Fetching deps from a registry would fail (code isn't installed yet before the DB swap).
         // %Reload registers their metadata from the deps/ directory once the swap completes.
         if tModule.Packaging '= "database" {
-            do ..LoadDependencies(tModule,, .params)
+            // If no "FromLockFile" param, load dependencies as normal
+            // If "FromLockFile" set to 1, then install dependencies from this module's lock file
+            //                             this sets "FromLockFile" to 0 so dependency modules don't try installing their lock files (just the base module)
+            if ('$data(params("FromLockFile"))) {
+                do ..LoadDependencies(tModule,,.params)
+            } elseif $get(params("FromLockFile"), 0) {
+                do ##class(%IPM.General.LockFile).InstallDependenciesFromLockFile(pDirectory, .params)
+            }
         }
 
         set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList)
