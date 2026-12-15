@@ -2560,7 +2560,6 @@ ClassMethod RunCommandAndStreamToLog(
 	mergeStderr As %Boolean = 0) As %Integer [ Internal ]
 {
     set outputStream.LineTerminator = $char(10)
-    set executable = ..GetPipeExecutableAndArguments(command, mergeStderr, .args)
 
     set device = "|CPIPE|RunCommandAndStreamToLog"
     set io = $io
@@ -2573,7 +2572,13 @@ ClassMethod RunCommandAndStreamToLog(
     set exitCode = ""
     set exception = ""
     try {
-        open device:(/COMMAND=executable:/ARGS=args...:"R"):10
+        if mergeStderr && $$$isWINDOWS {
+            // The classic form of CPIPE passes cmd.exe the command line as written, with no re-quoting of arguments
+            open device:(..GetWindowsCommandLineWithStderr(command):"R"):10
+        } else {
+            set executable = ..GetPipeExecutableAndArguments(command, mergeStderr, .args)
+            open device:(/COMMAND=executable:/ARGS=args...:"R"):10
+        }
         if '$test {
             $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Unable to start command '%1'", $listtostring(command, " "))))
         }
@@ -2617,7 +2622,8 @@ ClassMethod RunCommandAndStreamToLog(
 }
 
 /// Returns the executable to open a command pipe with, and builds the arguments to pass it in args.
-/// With mergeStderr the command runs through a shell so that 2>&1 applies. Otherwise it runs directly.
+/// With mergeStderr on Unix the command runs through sh so that 2>&1 applies. Otherwise it runs directly.
+/// Merging stderr on Windows is handled in <method>GetWindowsCommandLineWithStderr</method>.
 /// @Argument command		$List of the executable followed by its arguments.
 /// @Argument mergeStderr	Whether stderr is merged into stdout.
 /// @Argument args			Receives the arguments, subscripted from 1, with args holding the count.
@@ -2628,13 +2634,6 @@ ClassMethod GetPipeExecutableAndArguments(
 {
     kill args
     set args = 0
-    if mergeStderr && $$$isWINDOWS {
-        // /S makes cmd strip only the outer quotes, so the quoted arguments inside are kept
-        set args($increment(args)) = "/S"
-        set args($increment(args)) = "/C"
-        set args($increment(args)) = """" _ ..QuoteForCmd(command) _ " 2>&1"""
-        return "cmd.exe"
-    }
     if mergeStderr {
         // "$0" is the executable and "$@" the remaining arguments, so no quoting is needed
         set args($increment(args)) = "-c"
@@ -2650,16 +2649,30 @@ ClassMethod GetPipeExecutableAndArguments(
     return $listget(command)
 }
 
-/// Returns command as a cmd.exe command line, with each element in double quotes.
-/// Throws an error if an element contains a double quote, which cannot be quoted reliably for cmd.exe.
+/// Returns a cmd.exe command line that runs command with stderr merged into stdout.
+/// /S makes cmd.exe strip only the outer quotes, so the quoted elements inside are kept.
 /// @Argument command	$List of the executable followed by its arguments.
-ClassMethod QuoteForCmd(command As %List) As %String [ Internal, Private ]
+ClassMethod GetWindowsCommandLineWithStderr(command As %List) As %String [ Internal, Private ]
+{
+    return "cmd.exe /S /C """ _ ..FormatCommandAsWindowsCmdLine(command) _ " 2>&1"""
+}
+
+/// Returns command as a cmd.exe command line, with each element in double quotes.
+/// Backslashes at the end of an element are doubled so that they do not escape the closing quote.
+/// Throws an error if an element contains a double quote, which cannot be quoted reliably for cmd.exe.
+/// cmd.exe still expands %VAR% inside quotes, so elements must not contain it.
+/// @Argument command	$List of the executable followed by its arguments.
+ClassMethod FormatCommandAsWindowsCmdLine(command As %List) As %String [ Internal, Private ]
 {
     set commandLine = ""
     for i = 1:1:$listlength(command) {
         set element = $listget(command, i)
         if element [ """" {
             $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Unable to quote '%1' for cmd.exe because it contains a double quote", element)))
+        }
+        set numTrailingBackslashes = $length(element) - $length($zstrip(element, ">", "\"))
+        for j = 1:1:numTrailingBackslashes {
+            set element = element _ "\"
         }
         set commandLine = commandLine _ $select(i = 1: "", 1: " ") _ """" _ element _ """"
     }
