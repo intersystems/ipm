@@ -38,9 +38,19 @@
                 "lock-mod-b-no-deps": "^1.0.0"
             }
         },
+        "lock-mod-e-1-dep-0-transient": {
+            "version": "1.0.0",
+            "repository": "lock-file-base",
+            "dependencies": {
+                "lock-mod-a-no-deps": "^1.0.0"
+            }
+        },
         "lock-mod-remote": {
             "version": "1.0.0",
-            "repository": "lock-file-remote"
+            "repository": "lock-file-remote",
+            "dependencies": {
+                "lock-mod-e-1-dep-0-transient": "^1.0.0"
+            }
         }
     }
 }
