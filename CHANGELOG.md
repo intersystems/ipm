@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `package` needs a build-mode install. Build pipelines should use `load <dir> -build`.
     - `-nodev`, `-dev` on phase commands, `-DDeveloperMode`, and `-DIsKitBuild` are removed.
 - #1156: Mappings to the default routine database are created in dev and prod mode only when `-map` is given
+- #1253: `package` and `publish` no longer deploy `Deploy="true"` resources, so run `makedeployed` first to ship deployed code
 
 ## [0.10.11] - 2026-12-02
 

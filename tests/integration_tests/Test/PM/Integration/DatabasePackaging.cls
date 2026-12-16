@@ -1254,6 +1254,24 @@ Method TestWarnsWhenDependencyCodeMissing()
     do $$$AssertTrue(..CaptureModuleWarning("main-with-deps", "WarnMissingDependencyCode") [ missingWarning, "Warned that the dependency's code is missing")
 }
 
+Method TestWarnsAboutUndeployedItems()
+{
+    set appDir = ..GetModuleDir("manual-makedeployed", "app")
+    set undeployedNS = "TESTDBUNDEPLOYED"
+    do $$$AssertStatusOK(..CreateTestNamespace(undeployedNS), "Created namespace for undeployed test")
+    new $namespace
+    set $namespace = undeployedNS
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ appDir _ " -build"), "Loaded manual-deploy-app in build mode")
+
+    set header = "manual-deploy-app has items that makedeployed would deploy"
+    set output = ..CaptureModuleWarning("manual-deploy-app", "WarnUndeployedItems", 1)
+    do $$$AssertTrue(output [ header, "Warning contains the header for undeployed items")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("makedeployed manual-deploy-app"), "Ran makedeployed")
+    set output = ..CaptureModuleWarning("manual-deploy-app", "WarnUndeployedItems", 1)
+    do $$$AssertNotTrue(output [ header, "No warning after makedeployed")
+}
+
 /// A namespace holding an unrelated module warns that the unrelated code ships too.
 Method TestWarnsAboutUnrelatedModulesInDatabase()
 {

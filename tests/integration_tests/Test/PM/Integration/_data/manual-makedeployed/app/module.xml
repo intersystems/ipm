@@ -1,0 +1,14 @@
+<Export generator="IRIS" version="26">
+  <Document name="manual-deploy-app.ZPM">
+    <Module>
+      <Name>manual-deploy-app</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <Resource Name="ManualDeploy.Main.CLS" Deploy="true"/>
+      <Resource Name="ManualDeploy.Kept.CLS" Deploy="true"/>
+      <Resource Name="ManualDeployPkg.PKG" Deploy="true"/>
+      <Resource Name="ManualDeploy.Routine.MAC" Deploy="true"/>
+      <Resource Name="ManualDeploy.After.CLS" CompileAfter="ManualDeploy.Main.CLS"/>
+    </Module>
+  </Document>
+</Export>

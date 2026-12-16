@@ -137,6 +137,7 @@ Method %Package(ByRef pParams) As %Status
     try {
         do ..CheckPackageable()
         do ..UnloadTestResources(.pParams)
+        do ..WarnUndeployedItems(+$get(pParams("ExportDependencies")), .pParams)
         // <UnitTest> directories need no load, since the export copies them from the module root
         if $get(pParams("IncludeTests"), ..Module.IncludeTests) {
             do ..LoadTestResources(.pParams, 0)
@@ -145,9 +146,6 @@ Method %Package(ByRef pParams) As %Status
             set pParams("Recurse") = 1
         }
         set tVerbose = $get(pParams("Verbose"))
-        if ..Module.HaveToDeploy() {
-            $$$ThrowOnError(..MakeDeployed(.pParams))
-        }
 
         set tExportDirectory = $get(pParams("Path"))
         if (tExportDirectory'="") {

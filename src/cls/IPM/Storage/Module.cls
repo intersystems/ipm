@@ -328,19 +328,6 @@ Method GetOrderedResourceList() As %ListOfObjects
     return orderedResourceList
 }
 
-Method HaveToDeploy() As %Boolean
-{
-    set deploy = 0
-    set key = ""
-    for {
-        set ref = ..Resources.GetNext(.key)
-        quit:key=""
-        set deploy = +ref.Deploy
-        quit:deploy
-    }
-    quit ''deploy
-}
-
 /// Throws if a unit test has a Mode. Parsing the manifest already rejects any other invalid Mode.
 Method ValidateUnitTestModes()
 {

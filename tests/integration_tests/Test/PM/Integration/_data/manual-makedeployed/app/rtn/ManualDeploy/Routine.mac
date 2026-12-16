@@ -1,0 +1,2 @@
+ROUTINE ManualDeploy.Routine
+Hello() public { quit "routine" }

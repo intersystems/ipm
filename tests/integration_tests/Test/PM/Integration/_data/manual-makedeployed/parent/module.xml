@@ -1,0 +1,16 @@
+<Export generator="IRIS" version="26">
+  <Document name="manual-deploy-parent.ZPM">
+    <Module>
+      <Name>manual-deploy-parent</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <Resource Name="ManualDeployParent.Main.CLS" Deploy="true"/>
+      <Dependencies>
+        <ModuleReference>
+          <Name>manual-deploy-app</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
+    </Module>
+  </Document>
+</Export>
