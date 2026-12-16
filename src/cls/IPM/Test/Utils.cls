@@ -280,6 +280,38 @@ ClassMethod CloseConnectionsForNamespace(pNamespace As %String) As %Status
     quit tStatus
 }
 
+/// Returns the UTC timestamp of format $zdatetime($ztimestamp, 3, 7, 3), such as "2026-12-10T14:42:33.123Z", at which the first line of the .txt log file
+/// containing text was logged, or "" if no line contains it.
+/// @Argument txtLogFile	Path of the .txt log file.
+/// @Argument text			Text to look for in each log line.
+ClassMethod GetLogTimestamp(
+	txtLogFile As %String,
+	text As %String) As %String [ Internal ]
+{
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(txtLogFile))
+    while 'stream.AtEnd {
+        // Log lines look like "2026-12-10T14:42:33.123Z [INFO] message"
+        set line = stream.ReadLine()
+        if line [ text {
+            return $piece(line, " ", 1)
+        }
+    }
+    return ""
+}
+
+/// Returns the seconds, including fractions, from firstTimeStamp to secondTimeStamp. Negative if secondTimeStamp is before firstTimeStamp.
+/// @Argument firstTimeStamp	UTC timestamp in the log format, such as "2026-12-10T14:42:33.123Z".
+/// @Argument secondTimeStamp	UTC timestamp in the log format.
+ClassMethod SecondsBetween(
+	firstTimeStamp As %String,
+	secondTimeStamp As %String) As %Numeric [ Internal ]
+{
+    set firstH = $zdatetimeh(firstTimeStamp, 3, 7)
+    set secondH = $zdatetimeh(secondTimeStamp, 3, 7)
+    return (($piece(secondH, ",", 1) - $piece(firstH, ",", 1)) * 86400) + ($piece(secondH, ",", 2) - $piece(firstH, ",", 2))
+}
+
 /// Retrieves a %DynamicObject containing the names of .txt and .jsonl log files in the specified directory.
 ///
 /// Return object:
@@ -320,18 +352,18 @@ ClassMethod GetLogFilesInDir(directory As %String) As %DynamicObject [ Internal 
 /// Throws an error if a file cannot be deleted.
 ClassMethod CleanLogFileDir() [ Internal ]
 {
-    Set directories = $ListBuild($Get($$$IPMTestDefaultLogDir), $Get($$$IPMTestCustomLogDir))
-    Set directoryPtr = 0
-    While $ListNext(directories, directoryPtr, directory) {
-        If directory = "" {
-            Continue
+    set directories = $listbuild($get($$$IPMTestDefaultLogDir), $get($$$IPMTestCustomLogDir))
+    set directoryPtr = 0
+    while $listnext(directories, directoryPtr, directory) {
+        if directory = "" {
+            continue
         }
-        Set files = ..GetLogFilesInDir(directory)
-        For extension = "txt", "jsonl" {
-            Set fileList = files.%Get(extension)
-            Set filePtr = 0
-            While $ListNext(fileList, filePtr, file) {
-                If '##class(%File).Delete(file) {
+        set files = ..GetLogFilesInDir(directory)
+        for extension = "txt", "jsonl" {
+            set fileList = files.%Get(extension)
+            set filePtr = 0
+            while $listnext(fileList, filePtr, file) {
+                if '##class(%File).Delete(file) {
                     $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to delete file: %1", file)))
                 }
             }

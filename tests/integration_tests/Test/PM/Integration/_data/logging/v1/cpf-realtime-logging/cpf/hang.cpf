@@ -1,0 +1,2 @@
+[Actions]
+Execute:Namespace="${namespace}",ClassName="CPFRealTime.Hang",MethodName="Run"
