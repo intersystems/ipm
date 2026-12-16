@@ -8,15 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.11.0] - Unreleased
 
 ### Added
+
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
-- #1240: Add logging to .txt and .jsonl files under <instance install dir>/mgr/ipm-logs/<namespace>/ for any `write` statements touched by the zpm `load`, `install`, `update`, and `uninstall` commands.
+- #1240: Add logging to .txt and .jsonl files under <instance install dir>/mgr/ipm-logs/<namespace>/ for any `write` statements, $system call output, `pip install` output, and CPF merge output touched by the zpm `load`, `install`, `update`, and `uninstall` commands.
 
 ### Deprecated
+
 - #1240: Deprecated several %IPM.General.LogManager properties, methods, and %IPM.General.LogManager.Message in favor of the new logging framework which writes straight to files on the file system using the $$$LogLine macro.
 
 ## [0.10.11] - 2026-12-02
 
 ### Added
+
 - #1019: `show` displays an installed module's details, resources, and dependencies
 - #1290: `-skip-sync` flag on `load`, `install`, `update`, and `reinstall` skips recording the file hashes `sync` uses to detect changes in developer mode
 - #1135: `KeepOnUninstall` attribute on `FileCopy` resources leaves the copied files in place on `uninstall` and `clean` for files other modules may share
@@ -24,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #150: `generate` asks for a tests folder (default `tests`) and adds a `UnitTest` resource for the test classes in it
 
 ### Fixed
+
 - #1023: `test` on a module with a `Scope="test"` class no longer fails in Compile with "Class does not exist". The class loads and compiles in the Test phase, as with `test -only`.
 - #1043: Loading a package resource or a `preload` directory skips files IRIS cannot import, such as macOS `.DS_Store` files, instead of failing or leaving preloaded classes uncompiled
 - #1248: Published module manifests no longer include `MarkedForUpdate`, so IPM versions before 0.10.7 can resolve them as dependencies
@@ -38,12 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #634: Module parameter values, template folders, and other stored strings longer than 50 characters no longer fail to save with `ERROR #7201`
 - #300: `FileCopy` and `CSPApplication` resources no longer delete IRIS or IPM system directories, such as `${cspdir}` or `${mgrdir}python/`, or any directory containing one. IPM copies into them without clearing them first, leaves them in place on uninstall, and warns.
 - #1115: Improve ORAS registry error reporting and authentication:
-    - ORAS registry errors now name the repo and show the HTTP status and the registry's message
-    - ORAS registries using Basic authentication work
-    - Lookups warn about a repo whose credentials are rejected and continue with the other repos
-    - Shell errors are shown in full, including every error in a combined status, instead of being cut off at a trailing bracket
-    - `unpublish` now fails when the module or version is not found or the registry refuses the request, instead of printing the error and reporting success
-    - Credential checks no longer follow redirects from a registry's token endpoint, so credentials are not sent to another host
+  - ORAS registry errors now name the repo and show the HTTP status and the registry's message
+  - ORAS registries using Basic authentication work
+  - Lookups warn about a repo whose credentials are rejected and continue with the other repos
+  - Shell errors are shown in full, including every error in a combined status, instead of being cut off at a trailing bracket
+  - `unpublish` now fails when the module or version is not found or the registry refuses the request, instead of printing the error and reporting success
+  - Credential checks no longer follow redirects from a registry's token endpoint, so credentials are not sent to another host
 - #1183: `load` of a tarball handles pax headers (written by macOS and Windows tar) and cleans up its temp directory on failure
 - #1236: `install` from filesystem repos and `load` read a module.xml in the encoding its XML declaration names, so multi-byte characters (such as Japanese text) no longer cause a SAX parser error when the system's default file encoding differs
 - #1283: `repo -o` rejects a URL with a path, such as `https://ghcr.io/myorg`, and suggests the equivalent `-url https://ghcr.io -namespace myorg`. An existing repo with a path shows that suggestion on `repo -list` and in a warning on lookups, which continue with the other repos.
@@ -65,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.10.10] - 2026-10-14
 
 ### Added
+
 - #1117: Add `sync` command for incremental loading of changed files in dev-mode modules. Detects modified files since last sync using SHA-1 hash and recompiles only what is stale. Supports `-delete` for processing removed files and `-test` for running changed test-phase unit tests.
 - #106: A module can now specify `<SystemRequirements SYSNamespace="true"/>` to prevent installation in non-%SYS namespaces.
 - #1158: Searching for or installing modules with deployed code will automatically filter for the currently installed IRIS version
@@ -72,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minimum supported Python version is now 3.9 (was previously 3.10)
 
 ### Fixed
+
 - #1260: ensure appropriate error reported if -env file does not exist.
 - Performance: Studio project creation on package load in dev mode is now 80% faster.
 - #994: Prevent crash in `zn` command when target namespace lacks IPM mappings
@@ -86,12 +92,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.10.9] - 2026-08-05
 
 ### Added
+
 - #1178: Add `-password-env` and `-token-env` modifiers to the `repo` command to read the password/token from a named environment variable (secure alternatives to `-password` and `-token`).
 
 ### Changed
+
 - #1186: Change %IPM.Main:ShellScript() to return a status.
 
 ### Fixed
+
 - #1207: Zero-byte files are now supported in IPM modules
 - #1209: Fix IPM installer failing on certain environments with (partially) installed older IPM versions
 - #1212: Fix improper parsing of module versions with dashes in the pre-release string
@@ -99,11 +108,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.10.8] - 2026-07-08
 
 ### Fixed
+
 - #1192: Fix dependency resolution dropping incompatibilities and along with that fix a bug where
-semver Intersection would incorrectly pass if an exact version is compared against a range even with
-no overlap.
+  semver Intersection would incorrectly pass if an exact version is compared against a range even with
+  no overlap.
 - #1077: Fixed error handling of dependency resolution to correctly report what the offending
-modules are.
+  modules are.
 - #1187: Remove extra path entries in output of %IPM.Storage.ResourceReference:ResolveChildren() that broke unguarded downstream callers.
 - #1191: Fixed issue where configured Python version would not be used automatically during calls to pip
 - #1198: Fixed bug where using `-password-stdin` would leave the IPM terminal in secret mode
@@ -111,7 +121,8 @@ modules are.
 ## [0.10.7] - 2026-05-29
 
 ### Added
-- #408: Modules can now list dependencies without specifying version; will be assumed to be "*"
+
+- #408: Modules can now list dependencies without specifying version; will be assumed to be "\*"
 - #945: When loading from a tarball, the `load` command now unpacks into the configured module root (defaults to `$System.Util.DataDirectory()/ipm/`) under `<packagename>/<version>/` instead of a temporary directory, matching the behavior of the `install` command. Directory loads are unaffected and continue to load in-place.
 - #992: Implement automatic history purge logic
 - #973: Enables CORS and JWT configuration for WebApplications in module.xml
@@ -126,6 +137,7 @@ modules are.
 - #1152: Adds information about scoped dependencies in the output array of BuildDependencyGraph()
 
 ### Fixed
+
 - #1175: Fix issue parsing version for packages with both deployed and non-deployed versions
 - #964: Fix poor error handling on some install failures due to incorrect error message variable in embedded SQL
 - #1130: Fix issue with ORAS repositories pointing to some OCI registries that require authentication (e.g. ghcr.io) not accepting credentials properly. `repo -list` now shows an `Authenticated?` status for ORAS repos with credentials configured.
@@ -144,6 +156,7 @@ modules are.
 - #1179: IPM will no longer erroneously complain about Python 3.13+ on compatible versions of IRIS. The lower bound check (3.10+) remains, but the upper bound is left to the user. There is a compatibility matrix in the README.
 
 ### Security
+
 - urllib Python wheel updated to 2.7.0
 - requests Python wheel updated to 2.33.0
 - #1138: Warn when using `-password` instead of `-password-stdin`.
@@ -151,9 +164,11 @@ modules are.
 ## [0.10.6] - 2026-02-24
 
 ### Added
+
 - #1024: Added flag -export-python-deps to publish command
 
 ### Fixed
+
 - #996: Ensure COS commands execute in exec under a dedicated, isolated context
 - #1002: When listing configured repositories, only show the TokenAuthMethod when a token is defined.
 - #1024: Modules with PythonWheels have wheels packaged correctly under -export-python-deps
@@ -164,6 +179,7 @@ modules are.
 ## [0.10.5] - 2026-01-15
 
 ### Added
+
 - #938: Added flag -export-python-deps to package command
 - #462: The `repo` command for repository configuration now supports secret input terminal mode for passwords with the `-password-stdin` flag
 - #935: Adding a generic JFrog Artifactory tarball resource processor for bundling artifact with a package and deploying it to a final location on install.
@@ -176,19 +192,22 @@ modules are.
 - #1018: Require module name for uninstall when not using the -all flag
 
 ### Changed
+
 - #316: All parameters, except developer mode, included with a `load`, `install` or `update` command will be propagated to dependencies
 - #885: Always synchronously load dependencies and let each module do multi-threading as needed
-to load using multicompile instead of trying to do own multi-threading of item load which causes
-lock contention by bypassing IRIS compiler.
+  to load using multicompile instead of trying to do own multi-threading of item load which causes
+  lock contention by bypassing IRIS compiler.
 - #481: Improve BuildDependencyGraph performance by doing the following:
-    - Eliminate recursion and use iteration.
-    - Remove depth first search and do pure breadth first search.
-    - Have better caching of results for module searches by collapsing search expressions (reducing expressions that are intersections).
+  - Eliminate recursion and use iteration.
+  - Remove depth first search and do pure breadth first search.
+  - Have better caching of results for module searches by collapsing search expressions (reducing expressions that are intersections).
 
 ### Removed
+
 - #938: Removed secret flag NewVersion handling in %Publish()
 
 ### Fixed
+
 - #943: The `load` command when used with a GitHub repository URL accepts a `branch` argument again
 - #701: Fix misleading help comments about `search` command
 - #958: Update command should not fail early if external name is used
@@ -203,21 +222,25 @@ lock contention by bypassing IRIS compiler.
 - #1036: The `update` command no longer propagates developer mode to dependencies
 
 ### Deprecated
+
 - #828: The `CheckStatus` flag for `<Invoke>` action has been deprecated. Default behavior is now to always check the status of the method if and only if the method signature returns %Library.Status
 - #885: `-synchronous` flag since loading dependencies synchronously is now the default behavior.
 
 ### Security
+
 - urllib3 wheel has been updated to 2.6.3
 
 ## [0.10.4] - 2025-10-21
 
 ### Added
+
 - #874: Modules can now specify required Python version in `<SystemRequirements>` in `module.xml`
 - #909: IPM now warns when Python 3.13 or higher is installed (IRIS incompatibility)
 - #850: Re-added `<SystemSetting>` Resource Processor for backwards compatibility
 - #550: Add a new "update" command and framework to support in-place module updates. install/load of a module to newer version than currently installed will be blocked by default if module has UpdatePackage defined.
 
 ### Fixed
+
 - #899: Fixed CLI parser parses modifiers incorrectly
 - #299: Prevent Japanese (and other UNICODE) characters from being garbled when outputting unit test results
 - #819: Drastically increase `zpm "info"` speed when many dependent packages have been installed
@@ -236,6 +259,7 @@ lock contention by bypassing IRIS compiler.
 - #1014: After FileCopy respects scope change #864, compileable resources with specified Scope cause Compile phase to fail on install
 
 ### Changed
+
 - #639: All modules installed in developer mode can now be edited, even if they do not contain "snapshot" in the version string
 - #706: `load` now only accepts absolute paths
 - #278: Modules will now be installed at a well-defined default location: `$System.Util.DataDirectory()/ipm/<packagename>/<version>/`
@@ -248,6 +272,7 @@ lock contention by bypassing IRIS compiler.
 ## [0.10.3] - 2025-09-17
 
 ### Fixed
+
 - #829: Fixed export of resources with null Directory attribute
 - #832: Fixed places that export to possibly-nonexistent directories by adding /createdirs (needed in 2025.2+)
 - #823: Fixed selectively undeploying classes within a package
@@ -259,6 +284,7 @@ lock contention by bypassing IRIS compiler.
 - #839: SemVer expression "And" (as used in dependency resolution) fixed for complex ranges
 
 ### Changed
+
 - Format all files and add consistent formatting settings, format on save etc.
 - #848: Resource processing should be done in order of granularity
 - #779: Module parameters specified in `<Defaults>` in the module.xml are used when loading/installing the module and not just when the module itself runs its lifecycle phases
@@ -266,6 +292,7 @@ lock contention by bypassing IRIS compiler.
 ## [0.10.2] - 2025-06-04
 
 ### Fixed
+
 - #809: Fixed installation of rpds.py in containers using durable %SYS
 - #811: Issues when upgrading from earlier IPM versions with cross-namespace differences
 - #796: Installation on environments without Flexible Python Runtime
@@ -275,13 +302,15 @@ lock contention by bypassing IRIS compiler.
 ## [0.10.1] - 2025-04-24
 
 ### Fixed
+
 - #797 Windows: IPM now uses the Python Runtime Library path from iris.cpf if defined
 
 ## [0.10.0] - 2025-04-16
 
-*Important*: The minimum supported InterSystems IRIS version is now *2022.1*. For earlier IRIS versions, use IPM 0.9.x.
+_Important_: The minimum supported InterSystems IRIS version is now _2022.1_. For earlier IRIS versions, use IPM 0.9.x.
 
 ### Added
+
 - #474 Added compatibility to load ".tar.gz" archives in addition to ".tgz"
 - #469 Added ability to include an `IPMVersion` in `SystemRequirement` of module.xml
 - #530 Added a `CustomPhase` attribute to `<Invoke>` that doesn't require a corresponding %method in lifecycle class.
@@ -305,6 +334,7 @@ lock contention by bypassing IRIS compiler.
 - #793: Add support for -synchronous flag to install command (added to load in #746)
 
 ### Changed
+
 - The minimum supported IRIS version for this release is 2022.1.
 - #702 Preload now happens as part of the new `Initialize` lifecycle phase. `zpm "<module> reload -only"` will no longer auto compile resources in `/preload` directory.
 - #726 When running `zpm "load ..."` on a nonexistent path, it now returns an error instead of silently failing with a $$$OK status.
@@ -314,6 +344,7 @@ lock contention by bypassing IRIS compiler.
 - #769: Lifecycle phase `Package` is now run as part of `Publish`.
 
 ### Fixed
+
 - #474: When loading a .tgz/.tar.gz package, automatically locate the top-most module.xml in case there is nested directory structure (e.g., GitHub releases)
 - #635: When calling the "package" command, the directory is now normalized to include trailing slash (or backslash).
 - #696: Fix a bug that caused error status to be ignored when publishing a module.
@@ -340,9 +371,11 @@ lock contention by bypassing IRIS compiler.
 ## [0.9.2] - 2025-02-24
 
 ### Added
+
 - #682 When downloading IPM via the `enable` command from a remote registry, allow user to pass in the registry name (or get the only existent one), instead of the deployment enabled registry.
 
 ### Fixed
+
 - #684 Fixed banner display issues in interactive `zpm` shell.
 - #682 When enabling IPM in a namespace using local IPM caches, check for existence of `<iris-root>/lib/ipm/` beforing querying it.
 - #682 Use more standard wording of mapping when enabling IPM
@@ -353,23 +386,27 @@ lock contention by bypassing IRIS compiler.
 - #745 Allow publishing of deployments without developer mode
 
 ### Security
+
 - #697 When publishing modules, will get an status with error message (instead of just a boolean) in case of failures.
 
 ## [0.9.1] - 2024-12-18
 
 ### Added
+
 - #663 Added support for mapping of repository settings along with, or in addition to, IPM package and routines
 - #663 Added functionality to always unmap repository settings when IPM package and routines are unmapped
 - #663 Added support for unmapping of repository settings alone
 - #663 Added support for `enable -community`, which resets repository settings to default and maps IPM along with repo settings globally
 
 ### Fixed
+
 - #663 Improved error output and instructions in the language extension when "zpm" is run from a namespace without IPM
 - #757: Fixed a bug where mappings are not getting created when they should.
 
 ## [0.9.0] - 2024-12-16
 
 ### Added
+
 - #364 Added ability to restrict the installation to IRIS or IRIS for Health platform to the SystemRequirements attribute
 - #518 Added ability to show source file location when running `list-installed`. E.g., `zpm "list-installed -showsource"`.
 - #538 Added ability to customize caller to PipCaller and UseStandalonePip through `config set`, which are empty by default and can be used to override the auto-detection of pip.
@@ -379,6 +416,7 @@ lock contention by bypassing IRIS compiler.
 - #647 Added ability to add extra flags when installing python dependencies using pip
 
 ### Changed
+
 - IPM is now namespace-specific rather than being installed in %SYS and being available instance-wide.
 - HSIEO-9484: Add additional argument to buildDepsGraph to allow putting in an additional list element of dependency's DisplayName
 - HSIEO-9484: Add additional property DisplayName to %IPM.Storage.ModuleReference
@@ -388,6 +426,7 @@ lock contention by bypassing IRIS compiler.
 - #527: IPM 0.9.x+ ignores the casing of resources when matching files on disk even on case-sensitive filesystems
 
 ### Fixed
+
 - HSIEO-11006: Fix conditions for marking code as deployed
 - HSIEO-10884: Bug Fix - FileCopy to check for $ variables in path
 - HSIEO-11006: Fix conditions for marking code as deployed
@@ -429,4 +468,5 @@ lock contention by bypassing IRIS compiler.
 - #776: Loading packages fails on 8-bit IRIS installations in certain locales
 
 ### Deprecated
+
 - #593 CSPApplication is deprecated in favor of WebApplication. User will be warned when installing a package containing CSPApplication.
