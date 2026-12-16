@@ -105,7 +105,7 @@ Method TestLoadCapturesPipOutput()
     set moduleDir = ..GetModuleDir("python-deps-tests", "lune-wheel-no-reqs")
     $$$ThrowOnError(##class(%IPM.Main).Shell("load " _ moduleDir))
 
-    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    set files = ..GetLogFilesInDir($$$IPMTestDefaultLogDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
     do $$$AssertTrue(..FileContains(txtLogFile, "lune-1.6.2"), "pip output is present in the txt log file")
 }
@@ -141,7 +141,7 @@ Method TestCPFMergeLogsInRealTime()
     set sc = ..ShellWithQuiesceRetry("load " _ ..GetModuleDir("logging", "v1", ..#CPFRealTimeModule))
     do $$$AssertStatusOK(sc, "Loaded " _ ..#CPFRealTimeModule)
 
-    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    set files = ..GetLogFilesInDir($$$IPMTestDefaultLogDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
     set mergeStartTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
     set mergeCompletedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed")
@@ -191,6 +191,8 @@ Method TestUpdateLogContents()
     do $$$AssertTrue(..FileContains(txtLogFile, "DepMod.Class2"), "Compile output of the " _ ..#DepModule _ " class added in 2.0.0 is present in the txt log file")
     do $$$AssertNotTrue(..FindStringInMultiDimArray("BaseMod.Class2", .terminal), "Compile output of the " _ ..#BaseModule _ " class added in 2.0.0 is not in the terminal output")
     do $$$AssertNotTrue(..FindStringInMultiDimArray("DepMod.Class2", .terminal), "Compile output of the " _ ..#DepModule _ " class added in 2.0.0 is not in the terminal output")
+    do $$$AssertTrue(..FileContains(txtLogFile, "This is BaseMod.UpdatePackage.V2::LogStep()"), "Update step log line is present in the txt log file.")
+    break
 }
 
 /// Tests creation of a log file on the 'uninstall' command
