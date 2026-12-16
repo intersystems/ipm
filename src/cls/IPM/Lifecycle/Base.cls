@@ -596,7 +596,7 @@ Method %Initialize(ByRef pParams) As %Status
         set preloadRoot = $get(pParams("RootDirectory"))_"preload"
         set verbose = $get(pParams("Verbose"))
         if ##class(%File).DirectoryExists(preloadRoot) {
-            $$$RedirectOutputToLog(verbose,set tSC = $system.OBJ.ImportDir(preloadRoot, "*", $select(verbose:"d",1:"-d")_$select($tlevel:"/multicompile=0", 1: ""), .errorLog, 1, .tImported))
+            $$$RedirectOutputToLog(verbose,set tSC = $system.OBJ.ImportDir(preloadRoot, "*", "d"_$select($tlevel:"/multicompile=0", 1: ""), .errorLog, 1, .tImported))
             set tSC = ##class(%IPM.Utils.Module).RemoveUnsupportedFileErrors(tSC, .errorLog)
             if $$$ISERR(tSC) { quit }
             set tSC = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tImported)
@@ -656,7 +656,7 @@ Method %Reload(ByRef pParams) As %Status
         quit:tRoot=""
 
         set tRoot = ##class(%File).NormalizeDirectory("",tRoot)
-        $$$RedirectOutputToLog(0,set tSC = $system.OBJ.Load(tRoot_"module.xml","/nodisplay",.error,.tLoadedList))
+        $$$RedirectOutputToLog(0,set tSC = $system.OBJ.Load(tRoot_"module.xml","d",.error,.tLoadedList))
         quit:$$$ISERR(tSC)
 
         // Validate loaded module

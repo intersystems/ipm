@@ -75,7 +75,7 @@ ClassMethod LoadModuleReference(
         set tVerbose = $get(pParams("Verbose"))
 
         if '$data(pParams("qstruct")) {
-            set qstruct = "ck"_$select(tVerbose:"d",1:"-d")
+            set qstruct = "ckd"
         } else {
             merge qstruct = pParams("qstruct")
         }
@@ -1238,7 +1238,7 @@ ClassMethod LoadNewModule(
         }
 
         // This loads the new version of the module into storage. Overrides the module context of the currently installed module, if it exists.
-        $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList))
+        $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(pDirectory_"module.xml","d",,.tLoadedList))
         $$$ThrowOnError(tSC)
 
         set tFirstLoaded = $order(tLoadedList(""))
@@ -1320,7 +1320,7 @@ ClassMethod LoadNewModule(
             do ..LoadDependencies(tModule,, .params)
         }
 
-        $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList))
+        $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(pDirectory_"module.xml","d",,.tLoadedList))
         $$$ThrowOnError(tSC)
         set tSC = tModule.%Reload()
         $$$ThrowOnError(tSC)

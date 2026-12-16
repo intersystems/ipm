@@ -3448,7 +3448,7 @@ ClassMethod Import(ByRef pCommandInfo)
 
         set tSourceDir = ##class(%Library.File).NormalizeDirectory(tSource)
         set tSourceFile = ##class(%Library.File).NormalizeFilename(tSource)
-        set tLoadFlags = $select(tCompile:"c",1:"")_$select(tQuiet:"-d",tVerbose:"d",1:"")_"k"
+        set tLoadFlags = $select(tCompile:"c",1:"")_"dk"
         for tListOnly = 1,0 {
             continue:tListOnly&&'$isobject(%SourceControl)
             set tLoadedList = ""
@@ -3459,7 +3459,7 @@ ClassMethod Import(ByRef pCommandInfo)
                     if 'tQuiet {
                         $$$LogLine("Loading "_tSourceDir,,1)
                     }
-                    $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.ImportDir(tSourceDir,,tLoadFlags,,tRecurse,.tImportedArray,tListOnly))
+                    $$$RedirectOutputToLog(tVerbose && 'tQuiet,set tSC = $system.OBJ.ImportDir(tSourceDir,,tLoadFlags,,tRecurse,.tImportedArray,tListOnly))
 
                     // Build $ListBuild list of loaded items
                     set tLoadedKey = ""
@@ -3475,7 +3475,7 @@ ClassMethod Import(ByRef pCommandInfo)
                     if 'tQuiet {
                         $$$LogLine("Loading "_tSourceFile,,1)
                     }
-                    $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(tSourceFile,tLoadFlags,,.tLoadedList,tListOnly))
+                    $$$RedirectOutputToLog(tVerbose && 'tQuiet,set tSC = $system.OBJ.Load(tSourceFile,tLoadFlags,,.tLoadedList,tListOnly))
                     set tLoadedList = $listfromstring(tLoadedList)
                 }
             } else {

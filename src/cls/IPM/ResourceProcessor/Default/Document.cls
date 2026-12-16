@@ -337,7 +337,7 @@ Method OnLoad(
     try {
         // Workaround: need to clean up after other UDL import/export operations
         kill ^||%oddDEF
-        set tFlags = $select(pVerbose:"/display",1:"/nodisplay")_
+        set tFlags = "/display"_
             $select(pCompile:"/compile",1:"/nocompile")_
             $select($tlevel||..ResourceReference.Deploy:"/multicompile=0",1:"")
 
@@ -357,7 +357,7 @@ Method OnLoad(
         } elseif (..Format = "%RO") {
             // This tolerates some unusual %RO header formats that $System.OBJ.Load does not respect.
             set pLoadedList = ""
-            $$$RedirectOutputToLog(pVerbose,set tSC = $$Import^%apiRTN(pFullResourcePath,"replace,compile="_pCompile,,,.tResult,$select(pVerbose:"d",1:"-d")))
+            $$$RedirectOutputToLog(pVerbose,set tSC = $$Import^%apiRTN(pFullResourcePath,"replace,compile="_pCompile,,,.tResult,"d"))
         } else {
             set tProcessed = 0
             set fileExt = $$$UPPER($piece(pFullResourcePath, ".", *))
