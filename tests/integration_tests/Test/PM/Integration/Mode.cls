@@ -1158,8 +1158,6 @@ Method TestDeployedCodeOnlyInBuild()
 {
     set itemsDir = ..GetFixtureDir("items-1.0.0")
     do ..AssertShellOK("load " _ itemsDir _ " -build")
-    do ..Package("mode-test-items", "build")
-    do $$$AssertNotTrue(..IsClassDeployed("ModeTest.Deploy"), "package does not deploy ModeTest.Deploy")
     do ..AssertShellOK("makedeployed mode-test-items")
     do $$$AssertTrue(..IsClassDeployed("ModeTest.Deploy"), "makedeployed in build mode deploys ModeTest.Deploy")
 

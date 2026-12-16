@@ -1163,6 +1163,7 @@ Method %Compile(ByRef pParams) As %Status
                     // Just copy the first level of subscripts (resource names), not all the gory details.
                     set tOneResourceKey = ""
                     set tAnyToCompile = 0
+                    set tAnyDeployed = 0
                     for {
                         set tOneResourceKey = $order(tOneResourceList(tOneResourceKey))
                         quit:(tOneResourceKey="")
@@ -1171,7 +1172,7 @@ Method %Compile(ByRef pParams) As %Status
                             continue
                         }
                         if ##class(%IPM.Utils.Module).IsDeployed(tOneResourceKey) {
-                            set tDeployedSkipped(tResource.Name) = ""
+                            set tAnyDeployed = 1
                             continue
                         }
                         set tCompileFlagMap(tFlags,tResource.Name,tOneResourceKey) = ""
@@ -1184,17 +1185,11 @@ Method %Compile(ByRef pParams) As %Status
                     if 'tAnyToCompile {
                         kill tCompilableMap(tResource.Name)
                         set tNothingToCompile(tResource.Name) = ""
+                        if tAnyDeployed {
+                            write !, tResource.Name, " is deployed in this namespace, so Compile skips it."
+                        }
                     }
                 }
-            }
-        }
-
-        set tKey = ""
-        for {
-            set tKey = $order(tDeployedSkipped(tKey))
-            quit:tKey=""
-            if $data(tNothingToCompile(tKey)) {
-                write !, tKey, " is deployed in this namespace, so Compile skips it."
             }
         }
 
@@ -1465,15 +1460,17 @@ Method %Export(
                     set tDeployedProjectPath = ##class(%IPM.Utils.Module).GetDeployedProjectPath(tDeployTargetDirectory)
                     $$$ThrowOnError(tDeployedProject.DeployToFile(tDeployedProjectPath, $select(tVerbose:"d",1:"-d")_"/createdirs"))
                     set ..HasDeployedResources = 1
-                    // Deployed code runs only on the platform version that compiled it
-                    do ##class(%IPM.Utils.Manifest).PinFile(##class(%File).NormalizeFilename("module.xml", tDeployTargetDirectory))
-                    set pinnedModules(tModuleName) = ""
+                    // Deployed code runs only on the platform version that compiled it. The root
+                    // module is pinned after the loop.
+                    if tModuleName '= ..Module.Name {
+                        do ##class(%IPM.Utils.Manifest).PinFile(##class(%File).NormalizeFilename("module.xml", tDeployTargetDirectory))
+                    }
                 }
             }
         }
         // An artifact with any deployed code is deployed, so its root manifest is pinned even when
         // only a dependency ships a Deployed.xml
-        if ..HasDeployedResources && '$data(pinnedModules(..Module.Name)) {
+        if ..HasDeployedResources {
             do ##class(%IPM.Utils.Manifest).PinFile(##class(%File).NormalizeFilename("module.xml", pTargetDirectory))
         }
 
@@ -1952,21 +1949,6 @@ Method %Publish(ByRef pParams) As %Status
         if $$$ISERR(tSC) {
             quit
         }
-        // Pin the registry manifest the way the export pinned the payload's root module.xml
-        if tModule.Deployed {
-            set pinned = ##class(%IPM.Utils.Manifest).Transform(tModule.Manifest, $$$CurrentPlatformVersion)
-            set manifestBytes = ""
-            while 'pinned.AtEnd {
-                set manifestBytes = manifestBytes _ pinned.Read()
-            }
-            set manifestText = $zconvert(manifestBytes, "I", "UTF8")
-            // The text is decoded now, so drop the declaration naming its byte encoding
-            if $extract(manifestText, 1, 5) = "<?xml" {
-                set manifestText = $piece(manifestText, "?>", 2, *)
-            }
-            $$$ThrowOnError(tModule.Manifest.Clear())
-            $$$ThrowOnError(tModule.Manifest.Write(manifestText))
-        }
         set tSC = tModule.Payload.CopyFrom(..Payload)
         if $$$ISERR(tSC) {
             quit
@@ -2226,7 +2208,7 @@ Method WarnUndeployedItems(
                 quit:item=""
                 write !,"    ", item
             }
-            set instruction = "Run makedeployed " _ $select((moduleName = ..Module.Name) && 'recurse: moduleName, 1: ..Module.Name _ " -r")
+            set instruction = "Run makedeployed " _ ..Module.Name _ $select(moduleName '= ..Module.Name: " -r", 1: "")
             if $data(params("Deploy","Parameter"), paramValue) && (paramValue '= "") {
                 set instruction = instruction _ " -DDeploy.Parameter=" _ paramValue
             }

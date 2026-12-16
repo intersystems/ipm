@@ -26,29 +26,23 @@ ClassMethod Transform(
 {
     set xData = ##class(%Dictionary.CompiledXData).IDKEYOpen($classname(), "ManifestTransform", , .sc)
     $$$ThrowOnError(sc)
-    set raw = ""
-    while 'xData.Data.AtEnd {
-        set raw = raw _ xData.Data.Read()
-    }
-    set raw = $replace(raw, "REPLACECHECKSUM", checksum)
-    set raw = $replace(raw, "REPLACEIRISVERSION", platformVersion)
+    $$$ThrowOnError(##class(%XML.XSLT.CompiledStyleSheet).CreateFromStream(xData.Data, .compiled))
 
-    set stylesheet = ##class(%Stream.TmpCharacter).%New()
-    $$$ThrowOnError(stylesheet.Write(raw))
-    $$$ThrowOnError(stylesheet.Rewind())
-    $$$ThrowOnError(##class(%XML.XSLT.CompiledStyleSheet).CreateFromStream(stylesheet, .compiled))
-
+    set params("checksum") = checksum
+    set params("platformVersion") = platformVersion
     $$$ThrowOnError(manifest.Rewind())
-    $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(manifest, compiled, .transformed))
+    $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(manifest, compiled, .transformed, , .params, , , 1))
     return transformed
 }
 
-/// Used by Transform(), which substitutes REPLACECHECKSUM and REPLACEIRISVERSION before compiling it.
+/// Used by Transform(), which passes the checksum and platformVersion parameters.
 XData ManifestTransform
 {
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
   <xsl:output method="xml" indent="no"/>
   <xsl:strip-space elements="*"/>
+  <xsl:param name="checksum"/>
+  <xsl:param name="platformVersion"/>
 
   <!-- Identity transform -->
   <xsl:template match="@*|node()">
@@ -85,20 +79,20 @@ XData ManifestTransform
   <xsl:template match="*[local-name()='Module']">
     <xsl:copy>
       <xsl:apply-templates select="@*"/>
-      <xsl:for-each select="*[local-name()!='Checksum' and local-name()!='SystemRequirements' and ('REPLACECHECKSUM' = '' or local-name()!='Packaging')]">
+      <xsl:for-each select="*[local-name()!='Checksum' and local-name()!='SystemRequirements' and ($checksum = '' or local-name()!='Packaging')]">
         <xsl:text>&#10;      </xsl:text>
         <xsl:apply-templates select="."/>
         <xsl:if test="local-name()='Version'">
-          <xsl:if test="'REPLACECHECKSUM' != ''">
+          <xsl:if test="$checksum != ''">
             <xsl:text>&#10;      </xsl:text>
             <xsl:element name="Packaging" namespace="{namespace-uri(..)}">database</xsl:element>
             <xsl:text>&#10;      </xsl:text>
             <xsl:element name="Checksum" namespace="{namespace-uri(..)}">
-              <xsl:attribute name="Algorithm">SHA-256</xsl:attribute>REPLACECHECKSUM</xsl:element>
+              <xsl:attribute name="Algorithm">SHA-256</xsl:attribute><xsl:value-of select="$checksum"/></xsl:element>
           </xsl:if>
           <xsl:text>&#10;      </xsl:text>
           <xsl:element name="SystemRequirements" namespace="{namespace-uri(..)}">
-            <xsl:attribute name="Version">REPLACEIRISVERSION</xsl:attribute>
+            <xsl:attribute name="Version"><xsl:value-of select="$platformVersion"/></xsl:attribute>
             <!-- Carry all non-Version attributes from any existing SystemRequirements element -->
             <xsl:for-each select="../*[local-name()='SystemRequirements']/@*[local-name()!='Version']">
               <xsl:copy/>

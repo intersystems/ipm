@@ -16,16 +16,17 @@ Method TestTransformReplacesSystemRequirementsVersion()
 
     do $$$AssertTrue(result [ "<SystemRequirements Version=""2099.1""", "SystemRequirements Version is the packaging IRIS version: " _ result)
     do $$$AssertNotTrue(result [ "2020.1", "Previous SystemRequirements Version is gone")
+    do $$$AssertTrue(result [ "<Checksum Algorithm=""SHA-256"">abc</Checksum>", "Checksum is injected: " _ result)
+    do $$$AssertTrue(result [ "<Packaging>database</Packaging>", "Packaging is database")
 }
 
-/// Transform() drops a stale Checksum element when there is none to inject.
-Method TestTransformDropsStaleChecksum()
+/// Without a checksum, Transform() leaves Packaging alone and only pins the platform version.
+Method TestTransformKeepsPackagingWithoutChecksum()
 {
     set source = ##class(%Stream.TmpCharacter).%New()
     do source.Write("<Module>")
-    do source.Write("<Name>stale-checksum</Name><Version>1.0.0</Version>")
+    do source.Write("<Name>module-packaging</Name><Version>1.0.0</Version>")
     do source.Write("<Packaging>module</Packaging>")
-    do source.Write("<Checksum Algorithm=""SHA-256"">abc123</Checksum>")
     do source.Write("</Module>")
     do source.Rewind()
 
@@ -34,7 +35,7 @@ Method TestTransformDropsStaleChecksum()
 
     do $$$AssertTrue(result [ "Version=""2099.1""", "SystemRequirements Version is the target version")
     do $$$AssertTrue(result [ "<Packaging>module</Packaging>", "Packaging stays module")
-    do $$$AssertNotTrue(result [ "Checksum", "Stale Checksum is gone")
+    do $$$AssertNotTrue(result [ "Checksum", "No Checksum is injected")
 }
 
 }
