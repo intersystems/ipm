@@ -143,7 +143,7 @@ Method TestUpdateNonMatchingTarballFails()
 
   do ..AssertModuleInstalledCorrectly(moduleToUpdate, fromVersion)
 
-  set sc = ##class(%IPM.Main).Shell("update "_moduleToUpdate_" -path "_exportDir_" -v")
+  set sc = ##class(%IPM.Main).Shell(""_moduleToUpdate_" -no-log -path "_exportDir_" -v")
   do $$$AssertStatusNotOK(sc, "Attempting to update module "_moduleToUpdate_" FAILED because the module in the path provided does not match the module to update.")
 
   do ..CleanUp()
@@ -171,7 +171,7 @@ Method TestUpdateAfterInterruptedUpdate()
   do $$$AssertTrue(sc = 1, "Updating module "_..#ModuleNoDependencies_" from "_..#ModuleOneVersion_" to "_..#ModuleTwoVersion_" was interrupted.")
 
   // Perform another update
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
   do $$$AssertStatusOK(sc, "Update of module "_..#ModuleNoDependencies_" version "_..#ModuleTwoVersion_" after interrupted update succeeded.")
 
   // Assert it completed
@@ -207,7 +207,7 @@ Method TestUpdateOfUninstalledModule()
   }
 
   // Update non-existent module
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleOneVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log"_..#ModuleNoDependencies_" "_..#ModuleOneVersion)
   do $$$AssertStatusNotOK(sc, "Update of uninstalled module "_..#ModuleNoDependencies_" version "_..#ModuleOneVersion_" failed.")
 }
 
@@ -217,7 +217,7 @@ Method TestUpdateToOlderVersion()
   do ..AssertModuleInstalledCorrectly(..#ModuleNoDependencies, ..#ModuleTwoVersion)
 
   // Update module
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleOneVersion)
+  set sc = ##class(%IPM.Main).Shell("update -no-log "_..#ModuleNoDependencies_" "_..#ModuleOneVersion)
   do $$$AssertStatusNotOK(sc, "Attempt at updating module to older version failed.")
   do $$$AssertTrue((sc [ "version"), "Error message is descriptive and correctly mentions 'version'")
 
@@ -230,7 +230,7 @@ Method TestUpdateToInvalidVersion()
   do ..AssertModuleInstalledCorrectly(..#ModuleNoDependencies, ..#ModuleOneVersion)
 
   // Update module
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" 1.0.0")
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" 1.0.0")
   do $$$AssertStatusNotOK(sc, "Attempt at updating module to non-existent version failed.")
 
   do ..CleanUp()
@@ -242,11 +242,11 @@ Method TestUpdateToNewVersionTwice()
   do ..AssertModuleInstalledCorrectly(..#ModuleNoDependencies, ..#ModuleOneVersion)
 
   // Update module to a 2.x version
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
   do $$$AssertStatusOK(sc, "Updated module to "_..#ModuleTwoVersion_" without error")
 
   // Update module to a 3.x version
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleThreeVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" "_..#ModuleThreeVersion)
   do $$$AssertStatusOK(sc, "Updated module to "_..#ModuleThreeVersion_" without error")
 
   do ..CleanUp()
@@ -263,7 +263,7 @@ Method TestUpdateToSameVersionTwiceNoMirror()
   do ..AssertModuleInstalledCorrectly(..#ModuleNoDependencies, ..#ModuleOneVersion)
 
   // Update module to a 2.x version
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
   do $$$AssertStatusOK(sc, "Updated module to "_..#ModuleTwoVersion_"without error")
 
   // Get timestamps of the V2 methods
@@ -281,7 +281,7 @@ Method TestUpdateToSameVersionTwiceNoMirror()
   set twoCEnd = stepTwoC.TimeStampEnd
 
   // Update module to SAME version
-  set sc = ##class(%IPM.Main).Shell("update -v "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" "_..#ModuleTwoVersion)
   do $$$AssertStatusOK(sc, "Updated module to "_..#ModuleTwoVersion_"without error")
 
   // Reload UpdateStep persistence to get the (hopefully not updated) version
@@ -475,7 +475,7 @@ Method SingleNormalUpdateTest(
   // Update module (with appropriate flags)
   set devFlag = $select(developerMode: "-dev ", 1: "")
   set pathFlag = $select((pathToModule '= ""): "-path "_pathToModule_".tgz ", 1: "")
-  set sc = ##class(%IPM.Main).Shell("update -v "_devFlag_pathFlag_moduleName_" "_toVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_devFlag_pathFlag_moduleName_" "_toVersion)
   do $$$AssertStatusOK(sc, "Updated module "_moduleName_" without error")
 
   // Check that seeded methods were not re-run
@@ -564,7 +564,7 @@ ClassMethod InterruptedUpdateJobWrapper(
   // Send job ID to the named resource
   do $system.Event.Signal(resourceName, $system.SYS.ProcessID())
 
-  set sc = ##class(%IPM.Main).Shell("update "_moduleName_" "_toVersion_" -v")
+  set sc = ##class(%IPM.Main).Shell("update -no-log "_moduleName_" "_toVersion_" -v")
 }
 
 ClassMethod GetUpdateStep(
@@ -620,7 +620,7 @@ Method TestInterchangeableNameUpdate()
     do $$$AssertStatusOK(sc, "Loaded module succesfully!")
 
     // Update to version 0.0.2 using external name
-    set sc = ##class(%IPM.Main).Shell("update " _ ..#ExternalName _ " 0.0.2")
+    set sc = ##class(%IPM.Main).Shell("update -no-log " _ ..#ExternalName _ " 0.0.2")
     do $$$AssertStatusOK(sc, "Updated module succesfully!")
 
     //Cleanup
@@ -645,7 +645,7 @@ Method TestInterchangeableNameUpdate()
     do $$$AssertStatusOK(sc, "Loaded module succesfully!")
 
     // Update to version 0.0.2 using default name
-    set sc = ##class(%IPM.Main).Shell("update " _ ..#DefaultName _ " 0.0.2")
+    set sc = ##class(%IPM.Main).Shell("update -no-log " _ ..#DefaultName _ " 0.0.2")
     do $$$AssertStatusOK(sc, "Updated module succesfully!")
 
     //Cleanup
@@ -676,7 +676,7 @@ Method TestSharedTransitiveDependencyUpdate()
     set sc = ##class(%IPM.Main).Shell("load " _ v1Dir)
     do $$$AssertStatusOK(sc, "Loaded update-shared-transitive-dep 1.0.0")
 
-    set sc = ##class(%IPM.Main).Shell("update update-shared-transitive-dep-parent -path " _ v2Dir)
+    set sc = ##class(%IPM.Main).Shell("update update-shared-transitive-dep-parent -no-log -path " _ v2Dir)
     do $$$AssertStatusOK(sc, "Updated to 1.1.0 without version conflict error")
 
     for modName = "update-shared-transitive-dep-parent","update-shared-transitive-dep-a","update-shared-transitive-dep-b","update-shared-transitive-dep-base" {
@@ -711,7 +711,7 @@ Method TestOffsetDiamondUpdate()
     set sc = ##class(%IPM.Main).Shell("load " _ v1Dir)
     do $$$AssertStatusOK(sc, "Loaded offset-diamond 1.0.0")
 
-    set sc = ##class(%IPM.Main).Shell("update update-shared-transitive-dep-od-parent -path " _ v2Dir)
+    set sc = ##class(%IPM.Main).Shell("update update-shared-transitive-dep-od-parent -no-log -path " _ v2Dir)
     do $$$AssertStatusOK(sc, "Updated to 1.1.0 without version conflict error")
 
     for modName = "update-shared-transitive-dep-od-parent","update-shared-transitive-dep-od-a","update-shared-transitive-dep-od-b","update-shared-transitive-dep-od-d","update-shared-transitive-dep-od-mid","update-shared-transitive-dep-od-c","update-shared-transitive-dep-od-base" {
@@ -733,7 +733,7 @@ Method TestDevModePropagation()
     do $$$AssertStatusOK(sc, "Successfully load from folder")
 
     set moduleDirTwo = ..GetModuleDir("simplest-module") _ "/3.0.0"
-    set sc = ##class(%IPM.Main).Shell("update simplest-module -v -dev -path " _ moduleDirTwo)
+    set sc = ##class(%IPM.Main).Shell("update simplest-module -v -dev -no-log -path " _ moduleDirTwo)
     do $$$AssertStatusOK(sc, "Successfully updated from folder")
 
     // Check that the main module has dev mode enabled
@@ -788,7 +788,7 @@ Method TestDependencyVersionsUpdated()
     do $$$AssertStatusOK(sc, "Successfully installed " _ modD)
 
     // Update base module module-a. Update should error due to version incompatabilities caused by module-d
-    set sc = ##class(%IPM.Main).Shell("update -v " _ modA _ " " _ modAPostVersion)
+    set sc = ##class(%IPM.Main).Shell("update -v -no-log " _ modA _ " " _ modAPostVersion)
     do $$$AssertStatusNotOK(sc, "Updating " _ modA _ " fails due to version errors with previously installed " _ modD)
 
     // Uninstall module-d since we don't need it anymore
@@ -796,11 +796,11 @@ Method TestDependencyVersionsUpdated()
     do $$$AssertStatusOK(sc, "Successfully uninstalled " _ modD)
 
     // Try updating module-a to a version that will fail with the same resource defined in module-a and module-c post-update
-    set sc = ##class(%IPM.Main).Shell("update -v " _ modA _ " " _ modAErrorVersion)
+    set sc = ##class(%IPM.Main).Shell("update -v -no-log " _ modA _ " " _ modAErrorVersion)
     do $$$AssertStatusNotOK(sc, "Updating " _ modA _ " to version " _ modAErrorVersion _ " fails due to same resource in modules a and c")
 
     // Now do an update that should succeed
-    set sc = ##class(%IPM.Main).Shell("update -v " _ modA _ " " _ modAPostVersion)
+    set sc = ##class(%IPM.Main).Shell("update -v -no-log " _ modA _ " " _ modAPostVersion)
     do $$$AssertStatusOK(sc, "Successfully updated " _ modA _ " and its dependencies")
 
     // Confirm that module-a and dependencies were updated to the correct versions

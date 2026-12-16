@@ -10,6 +10,13 @@ ROUTINE %IPM.Common [Type=INC]
 #; Useful because each install/load/uninstall command can potentially affect multiple packages
 #; The log entry for each package should include the same command
 #define ZPMCommandToLog %IPMCommandToLog
+#define Error "ERROR"
+#define Trace "TRACE"
+#define Info "INFO"
+#define Warning "WARNING"
+
+#; Descriptive $zutil macros
+#define CurrentRedirectionHandlerRoutine $zutil(96,12)
 
 #; Default packages for package manager, module lifecycle classes and resource processors
 #define ZPMRootPackage "%IPM"
@@ -42,10 +49,34 @@ ROUTINE %IPM.Common [Type=INC]
 #define ZPMLogWARNING	2
 #define ZPMLogERROR		3
 
+#; Log file tools
+#def1arg LogLine(%args) if ('##class(%IPM.General.LogManager).%Get().WriteLogLine(%args)) { do ##class(%IPM.General.LogManager).%Get().WriteLogLine("Error in writing to log manager", $$$Error) }
+
+#; Process-private state for the chained output-capture tee (see %IPM.General.LogManager)
+#define IPMLogCapture ^||%IPM.LogCapture
+
+#; Process-private globals holding the log directories that log tests clean (see %IPM.Test.Utils)
+#define IPMTestDefaultLogDir ^||%IPM.Test.DefaultLogDir
+#define IPMTestCustomLogDir ^||%IPM.Test.CustomLogDir
+
+#; Runs %statement with its output captured to the log, ending the capture even if %statement throws
+#define RedirectOutputToLog(%writeToTerminal,%statement) ##continue
+    do ##class(%IPM.General.LogManager).BeginChainedCaptureToLog(%writeToTerminal) ##continue
+    try { ##continue
+        %statement ##continue
+    } catch redirectOutputToLogEx { ##continue
+        do ##class(%IPM.General.LogManager).EndChainedCaptureToLog() ##continue
+        throw redirectOutputToLogEx ##continue
+    } ##continue
+    do ##class(%IPM.General.LogManager).EndChainedCaptureToLog()
+
 #; System method/special variable wrappers
 #define InProgrammerMode ##class(%SYSTEM.Process).IsProgrammerMode()
 
 #; CLI tools
+#define HasData(%array,%x) ''$Data(%array("data",%x))
+#define GetData(%array,%x) $Get(%array("data",%x))
+#define GetDataDef(%array,%x,%y) $Get(%array("data",%x),%y)
 #define HasModifier(%array,%x) ''$Data(%array("modifiers",%x))
 #define GetModifier(%array,%x) $Get(%array("modifiers",%x))
 #define GetModifierDef(%array,%x,%y) $Get(%array("modifiers",%x),%y)
@@ -72,6 +103,9 @@ ROUTINE %IPM.Common [Type=INC]
 
 #; Repo lookup state for the current shell command, defined only while %IPM.Main.ShellInternal runs one
 #define RepoLookupState %IPMRepoLookupState
+
+#; Nesting depth of %IPM.Main.ShellInternal calls on the stack. 1 is the outermost shell command.
+#define ShellInternalDepth %IPMShellInternalDepth
 
 #; Results of %IPM.Repo.Oras.PackageService:ProbeCredentials
 #define OrasCredentialsAccepted "accepted"

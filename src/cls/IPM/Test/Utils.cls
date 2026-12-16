@@ -1,4 +1,4 @@
-Include %sySecurity
+Include (%sySecurity, %IPM.Common)
 
 Class %IPM.Test.Utils
 {
@@ -278,6 +278,77 @@ ClassMethod CloseConnectionsForNamespace(pNamespace As %String) As %Status
         set tStatus = e.AsStatus()
     }
     quit tStatus
+}
+
+/// Retrieves a %DynamicObject containing the names of .txt and .jsonl log files in the specified directory.
+///
+/// Return object:
+/// {
+///     "txt": <List of .txt log file names>,
+///     "jsonl": <List of .jsonl log file names>
+/// }
+///
+/// @Argument   directory   Directory to search for log files.
+ClassMethod GetLogFilesInDir(directory As %String) As %DynamicObject [ Internal ]
+{
+    set files = {}
+
+    // Compile all .txt files
+    set txtFiles = ""
+    set file = $zsearch(directory _ "*.txt")
+    while file '="" {
+        set txtFiles = txtFiles _ $listbuild(file)
+        set file = $zsearch("")
+    }
+
+    // Compile all .jsonl files
+    set jsonlFiles = ""
+    set file = $zsearch(directory _ "*.jsonl")
+    while file '="" {
+        set jsonlFiles = jsonlFiles _ $listbuild(file)
+        set file = $zsearch("")
+    }
+
+    do files.%Set("txt", txtFiles)
+    do files.%Set("jsonl", jsonlFiles)
+    return files
+}
+
+/// Deletes the .txt and .jsonl log files in the default log directory and the custom log directory,
+/// which tests record in <var>$$$IPMTestDefaultLogDir</var> and <var>$$$IPMTestCustomLogDir</var>.
+/// A directory whose global is unset is skipped.
+/// Throws an error if a file cannot be deleted.
+ClassMethod CleanLogFileDir() [ Internal ]
+{
+    Set directories = $ListBuild($Get($$$IPMTestDefaultLogDir), $Get($$$IPMTestCustomLogDir))
+    Set directoryPtr = 0
+    While $ListNext(directories, directoryPtr, directory) {
+        If directory = "" {
+            Continue
+        }
+        Set files = ..GetLogFilesInDir(directory)
+        For extension = "txt", "jsonl" {
+            Set fileList = files.%Get(extension)
+            Set filePtr = 0
+            While $ListNext(fileList, filePtr, file) {
+                If '##class(%File).Delete(file) {
+                    $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to delete file: %1", file)))
+                }
+            }
+        }
+    }
+}
+
+
+/// Returns the normalized path to a test data directory under `_data`.
+/// @Argument subfolders	Subdirectory names to append under `_data`.
+ClassMethod GetModuleDir(subfolders... As %String) As %String
+{
+  set testRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
+  set testRoot = ##class(%File).GetDirectory(testRoot)
+  set moduleDir = ##class(%File).Construct(testRoot, "_data", subfolders...)
+  set moduleDir = ##class(%File).NormalizeDirectory(moduleDir)
+  quit moduleDir
 }
 
 }

@@ -1,0 +1,146 @@
+Include (%IPM.Common, %IPM.Formatting)
+
+Class Test.PM.Unit.Logging Extends (%UnitTest.TestCase, %IPM.Test.Utils)
+{
+
+Method OnBeforeAllTests() As %Status
+{
+    set sc = $$$OK
+    try {
+        set $$$IPMTestDefaultLogDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/"_$zconvert($namespace, "l") _ "/")
+        set $$$IPMTestCustomLogDir = ..GetModuleDir("logging", "custom-dir")
+
+        // Delete any log files that may already exist
+        do ..CleanLogFileDir()
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    return sc
+}
+
+
+Method OnAfterOneTest() As %Status
+{
+    set sc = $$$OK
+    try {
+        do ..KillLogManagerSingleton()
+        // Make test environment clean by uninstalling all modules at the end of each test
+        $$$ThrowOnError(##class(%IPM.Main).Shell("uninstall -all"))
+
+        // Delete any log files created under either the default path or custom path
+        do ..CleanLogFileDir()
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    return sc
+}
+
+/// Tests that InitializeLog() creates the .txt and .jsonl log files
+Method TestInstantiation()
+{
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+
+    // Replicating a commandInfo object for this test
+    set command = "install logging-test"
+    set commandInfo = "install"
+    set commandInfo("logMgr") = logMgr
+    set commandInfo("parameters","module") = "logging-test"
+
+    set sc = logMgr.InitializeLog(command, .commandInfo)
+    do $$$AssertStatusOK(sc, "Log manager initializes successfully.")
+    do $$$AssertTrue(logMgr.Initialized, "Log manager is marked as initialized.")
+}
+
+/// Tests that InitializeLog() does not create the .txt and jsonl log files when no commandInfo is provided
+Method TestInstantiationWithoutCommandInfo()
+{
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+
+    // Setting a command for this test but no commandInfo
+    set command = "install logging-test"
+
+    set sc = logMgr.InitializeLog(command, .commandInfo)
+    do $$$AssertStatusOK(sc, "Log manager initializes without command info.")
+    do $$$AssertNotTrue(logMgr.Initialized, "Log manager is marked as not initialized when no commandInfo given.")
+}
+
+/// Tests writing to the log files with various log levels and scenarios
+Method TestWritingToLogs()
+{
+    // Instantiate log manager before writing to logs
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+    set command = "install logging-test"
+    set commandInfo = "install"
+    set commandInfo("logMgr") = logMgr
+    set commandInfo("parameters","module") = "logging-test"
+    $$$ThrowOnError(logMgr.InitializeLog(command, .commandInfo))
+
+    // Writing a normal message should succeed
+    set message = "test log message"
+    set sc = logMgr.WriteLogLine(message, $$$Info)
+    do $$$AssertStatusOK(sc, "Writing a valid log line succeeds.")
+    set stream=##class(%Stream.FileCharacter).%New()
+    do stream.LinkToFile(logMgr.TxtFilePath)
+    set contents = stream.Read(5000)
+    do $$$AssertTrue(contents[message, "Log file contains the written message.")
+
+    // Writing a log line with an invalid level should fail
+    set sc = logMgr.WriteLogLine("Invalid Log Level", "INVALID")
+    do $$$AssertStatusNotOK(sc, "Writing a log line with an invalid level fails.")
+
+    // Writing a log line with an un-initialized log manager should succeed and not care about log level
+    kill logMgr
+    do ..KillLogManagerSingleton()
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+    set sc = logMgr.WriteLogLine("Un-initialized log manager test", "INVALID")
+    do $$$AssertStatusOK(sc, "Writing a log line with an un-initialized log manager succeeds.")
+}
+
+/// Tests writing formatted text to the log files
+Method TestFormattedText()
+{
+    // Instantiate log manager before writing to logs
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+    set command = "install logging-test"
+    set commandInfo = "install"
+    set commandInfo("logMgr") = logMgr
+    set commandInfo("parameters","module") = "logging-test"
+    set commandInfo("data", "LogFileDir") = $$$IPMTestCustomLogDir
+    $$$ThrowOnError(logMgr.InitializeLog(command, .commandInfo))
+
+    set line = $$$FormatText("Test formatting a warning with error code %1", "12345")
+    set sc = logMgr.WriteLogLine(line, $$$Warning)
+    do $$$AssertStatusOK(sc, "Writing a formatted warning log line succeeds.")
+}
+
+/// Tests that Finalize() keeps the log open inside a ShellInternal() call nested deeper than the one that initialized the log, and closes it at the same depth
+Method TestFinalizeInNestedShell()
+{
+    set logMgr = ##class(%IPM.General.LogManager).%Get()
+    set command = "install logging-test"
+    set commandInfo = "install"
+    set commandInfo("logMgr") = logMgr
+    set commandInfo("parameters","module") = "logging-test"
+
+    // The variable is scoped by "new" so it is gone when the test method returns.
+    // Depth 2 stands for a test run inside another shell command, such as "verify".
+    new $$$ShellInternalDepth
+    set $$$ShellInternalDepth = 2
+    $$$ThrowOnError(logMgr.InitializeLog(command, .commandInfo))
+
+    set $$$ShellInternalDepth = 3
+    $$$ThrowOnError(logMgr.Finalize())
+    do $$$AssertTrue(logMgr.Initialized, "Finalize() leaves the log open in a nested shell command.")
+
+    set $$$ShellInternalDepth = 2
+    $$$ThrowOnError(logMgr.Finalize())
+    do $$$AssertNotTrue(logMgr.Initialized, "Finalize() closes the log in the shell command that initialized it.")
+}
+
+/// Kills the log manager singleton to ensure that subsequent tests start with a fresh instance
+ClassMethod KillLogManagerSingleton()
+{
+    kill ^||%IPM.Singleton("%IPM.General.LogManager",$namespace)
+}
+
+}
