@@ -125,8 +125,9 @@ ClassMethod ZPMInit(
 
 ClassMethod ZPMLoad(pDirectoryName)
 {
-    // No mode flag: a fresh install is prod, which neither loads tests nor maps, and a reinstall keeps its mode
-    quit ##class(%IPM.Main).Shell("load "_pDirectoryName)
+    // No mode flag: a fresh install is prod, which neither loads tests nor maps, and a reinstall keeps its mode.
+    // PermitReinstall lets the installer reinstall IPM over the same version.
+    quit ##class(%IPM.Main).Shell("load "_pDirectoryName_" -DPermitReinstall=1")
 }
 
 ClassMethod MapIfLegacy()

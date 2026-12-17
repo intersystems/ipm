@@ -4,6 +4,15 @@ Class Test.PM.Integration.BatchActivate Extends Test.PM.Integration.Base
 
 Parameter TargetModuleName As STRING = "cpf-merge";
 
+/// Each test loads cpf-merge, and a second load of the same version is refused
+Method OnAfterOneTest() As %Status
+{
+    if ##class(%IPM.Storage.Module).NameExists(..#TargetModuleName) {
+        return ##class(%IPM.Main).Shell("uninstall " _ ..#TargetModuleName)
+    }
+    return $$$OK
+}
+
 /// Test that unmapping from a single namespace still works correctly after batch activation change
 Method TestBatchActivationUnmapSingleNamespace()
 {

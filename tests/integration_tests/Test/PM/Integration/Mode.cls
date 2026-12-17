@@ -628,7 +628,8 @@ Method TestUnmigratedRowKeepsDevOnReload()
         do $$$AssertStatusOK(module.%Reload(), "Reloaded mode-test")
         do $$$AssertEquals(module.Mode, expected, "Reloaded unmigrated row reads as " _ expected)
         kill module
-        do ..AssertShellOK("load " _ appDir)
+        // A prod reload of the same version is refused without PermitReinstall
+        do ..AssertShellOK("load " _ appDir _ " -DPermitReinstall=1")
         do $$$AssertEquals(##class(%IPM.Storage.Module).ModeGetStored(id), expected, "A plain load stores " _ expected)
     }
 
