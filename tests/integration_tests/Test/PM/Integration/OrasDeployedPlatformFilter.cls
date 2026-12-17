@@ -199,6 +199,7 @@ Method LoadAndPackage(moduleFolder As %String = "") As %String
     set folder = ..FixtureDir(moduleFolder)
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v -build " _ folder), "Loaded module from " _ folder)
 
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("makedeployed " _ ..#ModuleName), "Deployed module code")
     set tgzPath = ..TgzPath(moduleFolder)
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ ..#ModuleName _ " -only -v -path " _ tgzPath), "Packaged module to " _ tgzPath)
     return tgzPath
@@ -208,8 +209,8 @@ Method LoadAndPackage(moduleFolder As %String = "") As %String
 /// incompatible one.
 Method PublishBothVersions()
 {
-    // 1.0.0 for the current platform, via the real publish command. The MakeDeployed phase
-    // stamps SystemRequirements with this IRIS version during packaging; publish tags with it.
+    // 1.0.0 for the current platform, via the real publish command. Export pins
+    // SystemRequirements when the module has the Deployed flag; publish tags with that platform.
     do ..LoadAndPackage(..#ModuleFolder)
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("publish " _ ..#ModuleName _ " -v -only"), "Published 1.0.0 for current platform")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ ..#ModuleName), "Uninstalled 1.0.0 before loading 2.0.0")
@@ -251,7 +252,7 @@ Method PublishWithPlatform(
         do modInfo.Payload.CopyFrom(payloadStream)
 
         // Export the real manifest, exactly as the publish command does, so it carries
-        // the Deployed flag and SystemRequirements that MakeDeployed stamped
+        // the Deployed flag and SystemRequirements that the export stamped
         set manifestStream = ##class(%Stream.GlobalCharacter).%New()
         $$$ThrowOnError(module.XMLExportToStream(manifestStream))
         set modInfo.Manifest = manifestStream

@@ -2923,6 +2923,21 @@ ClassMethod IsDeployableType(type As %String) As %Boolean [ CodeMode = expressio
 ''$listfind($listbuild("CLS", "MAC", "INT"), $zconvert(type, "U"))
 }
 
+/// Returns 1 if documentName is deployed code.
+ClassMethod IsDeployed(documentName As %String) As %Boolean
+{
+    set type = $zconvert($piece(documentName, ".", *), "U")
+    if type = "CLS" {
+        set className = $piece(documentName, ".", 1, *-1)
+        return $$$defClassKeyGet(className, $$$cCLASSdeployed) '= 0
+    }
+    if (type = "MAC") || (type = "INT") {
+        set nameWithoutExtension = $piece(documentName, ".", 1, *-1)
+        return '##class(%Routine).Exists(documentName) && ##class(%Routine).Exists(nameWithoutExtension _ ".OBJ")
+    }
+    return 0
+}
+
 ClassMethod GetDeployedProjectName(moduleName As %String) As %String [ CodeMode = expression ]
 {
 moduleName_$$$DeployedProjectSuffix

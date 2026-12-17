@@ -15,6 +15,7 @@ Method OnBeforeAllTests() As %Status
     set folder = ..GetModuleDir("deployed-mappings")
     set outDir = ##class(%File).ManagerDirectory() _ "deployed-mappings-" _ $job
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ folder _ " -build"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("makedeployed " _ ..#ModuleName))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ ..#ModuleName _ " -only -path " _ outDir))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ ..#ModuleName))
     set ..ArchivePath = outDir _ ".tgz"
@@ -50,6 +51,9 @@ Method OnAfterAllTests() As %Status
 
 Method AssertReachable()
 {
+    for item = "DeployMapA.First.CLS", "DeployMapP.Inner.Thing.CLS", "DeployMapR.Routine.MAC" {
+        do $$$AssertTrue(##class(%IPM.Utils.Module).IsDeployed(item), item _ " installed as deployed code")
+    }
     try {
         do $$$AssertEquals(##class(DeployMapA.First).Hello(), "first")
     } catch e {

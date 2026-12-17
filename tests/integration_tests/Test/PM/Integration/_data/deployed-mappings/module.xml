@@ -10,6 +10,10 @@
       <Resource Name="DeployMapA.First.CLS" Deploy="true"/>
       <Resource Name="DeployMapP.Inner.PKG" Deploy="true"/>
       <Resource Name="DeployMapR.Routine.MAC" Deploy="true"/>
+      <!-- For ManualMakeDeployed: a class that MANUALDEPLOY=0 keeps undeployed, and an undeployed
+           class compiled after a deployed one. -->
+      <Resource Name="DeployMapK.Kept.CLS" Deploy="true"/>
+      <Resource Name="DeployMapK.After.CLS" CompileAfter="DeployMapA.First.CLS"/>
     </Module>
   </Document>
 </Export>
