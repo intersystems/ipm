@@ -1,4 +1,4 @@
-Class ManualDeploy.Kept
+Class DeployMapK.Kept
 {
 
 Parameter MANUALDEPLOY = 0;

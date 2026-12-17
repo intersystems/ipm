@@ -1,4 +1,4 @@
-Class ManualDeploy.After
+Class DeployMapK.After
 {
 
 ClassMethod Hello() As %String

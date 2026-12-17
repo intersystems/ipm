@@ -31,10 +31,16 @@ Method OnAfterOneTest(testName As %String) As %Status
 Method Cleanup()
 {
     do ##class(%IPM.Main).Shell("uninstall manual-deploy-parent")
-    do ##class(%IPM.Main).Shell("uninstall manual-deploy-app")
-    do ##class(%IPM.Main).Shell("unpublish oras/manual-deploy-app all -force")
+    do ##class(%IPM.Main).Shell("uninstall deployed-mappings")
+    do ##class(%IPM.Main).Shell("unpublish oras/deployed-mappings all -force")
     do ##class(%IPM.Main).Shell("unpublish oras/manual-deploy-parent all -force")
     do ..DeleteManagerSubdirectory(..OutputDir())
+}
+
+/// deployed-mappings has a Deploy="true" class, package and routine, plus the DeployMapK classes this test needs.
+ClassMethod AppDir() As %String
+{
+    return ..GetModuleDir("deployed-mappings")
 }
 
 ClassMethod OutputDir() As %String
@@ -42,9 +48,9 @@ ClassMethod OutputDir() As %String
     return ##class(%File).NormalizeDirectory("manual-makedeployed", ##class(%File).ManagerDirectory())
 }
 
-Method LoadBuild(fixture As %String)
+Method LoadBuild(directory As %String)
 {
-    do ..AssertShellOK("load " _ ..GetModuleDir("manual-makedeployed", fixture) _ " -build")
+    do ..AssertShellOK("load " _ directory _ " -build")
 }
 
 Method Package(
@@ -157,130 +163,130 @@ ClassMethod ReadFile(path As %String) As %String
 
 Method TestPackageWithoutMakeDeployedShipsSource()
 {
-    do ..LoadBuild("app")
-    set files = ..ExtractArtifactFiles(..Package("manual-deploy-app", "source", "", .output), .dir)
-    set header = "manual-deploy-app has items that makedeployed would deploy"
+    do ..LoadBuild(..AppDir())
+    set files = ..ExtractArtifactFiles(..Package("deployed-mappings", "source", "", .output), .dir)
+    set header = "deployed-mappings has items that makedeployed would deploy"
     do $$$AssertTrue(..OutputContains(.output, header), "Output contains the warning header")
-    do $$$AssertTrue(..OutputContains(.output, "ManualDeploy.Main.CLS"), "Output warns about ManualDeploy.Main.CLS")
-    do $$$AssertTrue(..OutputContains(.output, "ManualDeployPkg.Item.cls"), "Output warns about ManualDeployPkg.Item.cls")
-    do $$$AssertTrue(..OutputContains(.output, "ManualDeploy.Routine.MAC"), "Output warns about ManualDeploy.Routine.MAC")
-    do $$$AssertTrue(..OutputContains(.output, "Run makedeployed manual-deploy-app before packaging"), "Output contains the fix instruction")
-    do $$$AssertNotTrue(..OutputContains(.output, "ManualDeploy.After"), "Output does not mention ManualDeploy.After")
+    do $$$AssertTrue(..OutputContains(.output, "DeployMapA.First.CLS"), "Output warns about DeployMapA.First.CLS")
+    do $$$AssertTrue(..OutputContains(.output, "DeployMapP.Inner.Thing.cls"), "Output warns about DeployMapP.Inner.Thing.cls")
+    do $$$AssertTrue(..OutputContains(.output, "DeployMapR.Routine.MAC"), "Output warns about DeployMapR.Routine.MAC")
+    do $$$AssertTrue(..OutputContains(.output, "Run makedeployed deployed-mappings before packaging"), "Output contains the fix instruction")
+    do $$$AssertNotTrue(..OutputContains(.output, "DeployMapK.After"), "Output does not mention DeployMapK.After")
     do $$$AssertNotTrue(..HasFile(files, "studio-project/Deployed.xml"), "No Deployed.xml")
-    for path = "cls/ManualDeploy/Main.cls", "cls/ManualDeployPkg/Item.cls", "rtn/ManualDeploy/Routine.rtn" {
+    for path = "cls/DeployMapA/First.cls", "cls/DeployMapP/Inner/Thing.cls", "rtn/DeployMapR/Routine.rtn" {
         do $$$AssertTrue(..HasFile(files, path), "The artifact has the source " _ path)
     }
     do $$$AssertEquals(..GetManifestPlatformVersion(dir), "", "The manifest has no platform pin")
-    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("ManualDeploy.Main.CLS"), "package does not deploy ManualDeploy.Main")
+    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("DeployMapA.First.CLS"), "package does not deploy DeployMapA.First")
 
     // Test that packaging with Deploy.Parameter includes it in the instruction
-    do ..Package("manual-deploy-app", "source-param", "-DDeploy.Parameter=MANUALDEPLOY", .output2)
+    do ..Package("deployed-mappings", "source-param", "-DDeploy.Parameter=MANUALDEPLOY", .output2)
     do $$$AssertTrue(..OutputContains(.output2, "-DDeploy.Parameter=MANUALDEPLOY"), "Output instruction includes the parameter flag")
 
-    do ..AssertShellOK("publish manual-deploy-app -only")
-    do $$$AssertTrue(..QueryListedModule("manual-deploy-app", .platforms), "manual-deploy-app is published")
+    do ..AssertShellOK("publish deployed-mappings -only")
+    do $$$AssertTrue(..QueryListedModule("deployed-mappings", .platforms), "deployed-mappings is published")
     do $$$AssertEquals(platforms, "", "A source package has no Deployed flag or platform tag")
 }
 
 Method TestMakeDeployedThenPackageShipsDeployed()
 {
-    do ..LoadBuild("app")
-    do ..AssertShellOK("makedeployed manual-deploy-app")
-    set artifact = ..Package("manual-deploy-app", "deployed", "", .output)
+    do ..LoadBuild(..AppDir())
+    do ..AssertShellOK("makedeployed deployed-mappings")
+    set artifact = ..Package("deployed-mappings", "deployed", "", .output)
     set files = ..ExtractArtifactFiles(artifact, .dir)
     do $$$AssertNotTrue(..OutputContains(.output, "makedeployed would deploy"), "No warning after makedeployed")
     do $$$AssertTrue(..HasFile(files, "studio-project/Deployed.xml"), "The artifact has Deployed.xml")
-    for path = "cls/ManualDeploy/Main.cls", "rtn/ManualDeploy/Routine.rtn" {
+    for path = "cls/DeployMapA/First.cls", "rtn/DeployMapR/Routine.rtn" {
         do $$$AssertNotTrue(..HasFile(files, path), "The artifact has no source " _ path)
     }
     do $$$AssertEquals(..GetManifestPlatformVersion(dir), $$$CurrentPlatformVersion, "The manifest pins the platform")
 
-    // Continues: a prod load of the artifact compiles ManualDeploy.After after the deployed ManualDeploy.Main
-    do ..AssertShellOK("uninstall manual-deploy-app")
+    // Continues: a prod load of the artifact compiles DeployMapK.After after the deployed DeployMapA.First
+    do ..AssertShellOK("uninstall deployed-mappings")
     do ..AssertShellOK("load " _ artifact)
-    do $$$AssertEquals(##class(ManualDeploy.After).Hello(), "after", "ManualDeploy.After compiles after the deployed ManualDeploy.Main")
+    do $$$AssertEquals(##class(DeployMapK.After).Hello(), "after", "DeployMapK.After compiles after the deployed DeployMapA.First")
 }
 
 Method TestLoadAfterMakeDeployedShipsSource()
 {
-    do ..LoadBuild("app")
-    do ..AssertShellOK("makedeployed manual-deploy-app")
-    do ..LoadBuild("app")
-    set files = ..ExtractArtifactFiles(..Package("manual-deploy-app", "reloaded", "", .output), .dir)
-    set header = "manual-deploy-app has items that makedeployed would deploy"
+    do ..LoadBuild(..AppDir())
+    do ..AssertShellOK("makedeployed deployed-mappings")
+    do ..LoadBuild(..AppDir())
+    set files = ..ExtractArtifactFiles(..Package("deployed-mappings", "reloaded", "", .output), .dir)
+    set header = "deployed-mappings has items that makedeployed would deploy"
     do $$$AssertTrue(..OutputContains(.output, header), "Output contains the warning header after reload")
     do $$$AssertNotTrue(..HasFile(files, "studio-project/Deployed.xml"), "No Deployed.xml after load -build")
-    do $$$AssertTrue(..HasFile(files, "cls/ManualDeploy/Main.cls"), "The artifact has the source of ManualDeploy.Main")
+    do $$$AssertTrue(..HasFile(files, "cls/DeployMapA/First.cls"), "The artifact has the source of DeployMapA.First")
     do $$$AssertEquals(..GetManifestPlatformVersion(dir), "", "No platform pin after load -build")
 }
 
 Method TestDeployParameterKeepsSourceInDeployedXML()
 {
-    do ..LoadBuild("app")
-    do ..AssertShellOK("makedeployed manual-deploy-app -DDeploy.Parameter=MANUALDEPLOY")
-    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("ManualDeploy.Kept.CLS"), "MANUALDEPLOY=0 keeps ManualDeploy.Kept undeployed")
-    set artifact = ..Package("manual-deploy-app", "kept", "-DDeploy.Parameter=MANUALDEPLOY", .output)
-    do $$$AssertNotTrue(..OutputContains(.output, "ManualDeploy.Kept"), "Output does not warn about ManualDeploy.Kept since MANUALDEPLOY=0")
+    do ..LoadBuild(..AppDir())
+    do ..AssertShellOK("makedeployed deployed-mappings -DDeploy.Parameter=MANUALDEPLOY")
+    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("DeployMapK.Kept.CLS"), "MANUALDEPLOY=0 keeps DeployMapK.Kept undeployed")
+    set artifact = ..Package("deployed-mappings", "kept", "-DDeploy.Parameter=MANUALDEPLOY", .output)
+    do $$$AssertNotTrue(..OutputContains(.output, "DeployMapK.Kept"), "Output does not warn about DeployMapK.Kept since MANUALDEPLOY=0")
     set files = ..ExtractArtifactFiles(artifact, .dir)
     set deployedXML = ##class(%File).NormalizeFilename("studio-project/Deployed.xml", dir)
-    do $$$AssertTrue(..ReadFile(deployedXML) [ "return &quot;kept&quot;", "Deployed.xml carries the source of ManualDeploy.Kept")
-    do $$$AssertNotTrue(..HasFile(files, "cls/ManualDeploy/Kept.cls"), "ManualDeploy.Kept is not exported beside Deployed.xml")
-    do ..AssertShellOK("uninstall manual-deploy-app")
+    do $$$AssertTrue(..ReadFile(deployedXML) [ "return &quot;kept&quot;", "Deployed.xml carries the source of DeployMapK.Kept")
+    do $$$AssertNotTrue(..HasFile(files, "cls/DeployMapK/Kept.cls"), "DeployMapK.Kept is not exported beside Deployed.xml")
+    do ..AssertShellOK("uninstall deployed-mappings")
     do ..AssertShellOK("load " _ artifact)
-    do $$$AssertEquals(##class(ManualDeploy.Kept).Hello(), "kept", "ManualDeploy.Kept loads from Deployed.xml")
-    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("ManualDeploy.Kept.CLS"), "ManualDeploy.Kept installs undeployed")
-    do $$$AssertTrue(##class(%IPM.Utils.Module).IsDeployed("ManualDeploy.Main.CLS"), "ManualDeploy.Main installs deployed")
+    do $$$AssertEquals(##class(DeployMapK.Kept).Hello(), "kept", "DeployMapK.Kept loads from Deployed.xml")
+    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("DeployMapK.Kept.CLS"), "DeployMapK.Kept installs undeployed")
+    do $$$AssertTrue(##class(%IPM.Utils.Module).IsDeployed("DeployMapA.First.CLS"), "DeployMapA.First installs deployed")
 }
 
 Method TestMakeDeployedTwice()
 {
-    do ..LoadBuild("app")
-    for item = "ManualDeploy.Main.CLS", "ManualDeployPkg.Item.cls", "ManualDeploy.Routine.MAC" {
+    do ..LoadBuild(..AppDir())
+    for item = "DeployMapA.First.CLS", "DeployMapP.Inner.Thing.cls", "DeployMapR.Routine.MAC" {
         do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed(item), item _ " is not deployed after load -build")
     }
-    do ..AssertShellOK("makedeployed manual-deploy-app")
-    do ..AssertShellOK("makedeployed manual-deploy-app")
-    for item = "ManualDeploy.Main.CLS", "ManualDeployPkg.Item.cls", "ManualDeploy.Routine.MAC" {
+    do ..AssertShellOK("makedeployed deployed-mappings")
+    do ..AssertShellOK("makedeployed deployed-mappings")
+    for item = "DeployMapA.First.CLS", "DeployMapP.Inner.Thing.cls", "DeployMapR.Routine.MAC" {
         do $$$AssertTrue(##class(%IPM.Utils.Module).IsDeployed(item), item _ " is deployed")
     }
-    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("ManualDeploy.After.CLS"), "ManualDeploy.After is not deployed")
-    do $$$AssertEquals($$Hello^ManualDeploy.Routine(), "routine", "The deployed routine runs")
-    do $$$AssertEquals(##class(ManualDeploy.Main).Hello(), "main", "The deployed class runs")
+    do $$$AssertNotTrue(##class(%IPM.Utils.Module).IsDeployed("DeployMapK.After.CLS"), "DeployMapK.After is not deployed")
+    do $$$AssertEquals($$Hello^DeployMapR.Routine(), "routine", "The deployed routine runs")
+    do $$$AssertEquals(##class(DeployMapA.First).Hello(), "first", "The deployed class runs")
 }
 
 Method TestPublishAfterMakeDeployed()
 {
-    do ..LoadBuild("app")
-    do ..AssertShellOK("makedeployed manual-deploy-app")
-    do ..AssertShellOK("publish manual-deploy-app")
-    do $$$AssertTrue(..QueryListedModule("manual-deploy-app", .platforms), "manual-deploy-app is published")
+    do ..LoadBuild(..AppDir())
+    do ..AssertShellOK("makedeployed deployed-mappings")
+    do ..AssertShellOK("publish deployed-mappings")
+    do $$$AssertTrue(..QueryListedModule("deployed-mappings", .platforms), "deployed-mappings is published")
     do $$$AssertEquals(platforms, $$$CurrentPlatformVersion, "The tag carries the platform")
-    do $$$AssertEquals(##class(ManualDeploy.After).Hello(), "after", "ManualDeploy.After still compiles after the deployed ManualDeploy.Main")
+    do $$$AssertEquals(##class(DeployMapK.After).Hello(), "after", "DeployMapK.After still compiles after the deployed DeployMapA.First")
 }
 
 Method TestBuildInstallOfDeployedArtifactRepublishes()
 {
-    do ..LoadBuild("app")
-    do ..AssertShellOK("makedeployed manual-deploy-app")
-    set artifact = ..Package("manual-deploy-app", "mirror")
-    do ..AssertShellOK("uninstall manual-deploy-app")
+    do ..LoadBuild(..AppDir())
+    do ..AssertShellOK("makedeployed deployed-mappings")
+    set artifact = ..Package("deployed-mappings", "mirror")
+    do ..AssertShellOK("uninstall deployed-mappings")
     do ..AssertShellOK("load " _ artifact _ " -build")
-    do ..AssertShellOK("publish manual-deploy-app")
-    do $$$AssertTrue(..QueryListedModule("manual-deploy-app", .platforms), "manual-deploy-app is republished")
+    do ..AssertShellOK("publish deployed-mappings")
+    do $$$AssertTrue(..QueryListedModule("deployed-mappings", .platforms), "deployed-mappings is republished")
     do $$$AssertEquals(platforms, $$$CurrentPlatformVersion, "The republished tag carries the platform")
-    set files = ..ExtractArtifactFiles(..Package("manual-deploy-app", "mirror-again"))
+    set files = ..ExtractArtifactFiles(..Package("deployed-mappings", "mirror-again"))
     do $$$AssertTrue(..HasFile(files, "studio-project/Deployed.xml"), "Repackaging keeps Deployed.xml")
 }
 
 Method TestExportDepsWarnsForParentOnly()
 {
-    do ..LoadBuild("app")
-    do ..LoadBuild("parent")
-    do ..AssertShellOK("makedeployed manual-deploy-app")
+    do ..LoadBuild(..AppDir())
+    do ..LoadBuild(..GetModuleDir("manual-makedeployed", "parent"))
+    do ..AssertShellOK("makedeployed deployed-mappings")
     set artifact = ..Package("manual-deploy-parent", "deps", "-export-deps 1", .output)
     set header = "manual-deploy-parent has items that makedeployed would deploy"
     do $$$AssertTrue(..OutputContains(.output, header), "Output contains the warning header for parent")
-    do $$$AssertNotTrue(..OutputContains(.output, "manual-deploy-app"), "Output does not warn about deployed dependency manual-deploy-app")
+    do $$$AssertNotTrue(..OutputContains(.output, "deployed-mappings"), "Output does not warn about deployed dependency deployed-mappings")
     do $$$AssertTrue(..OutputContains(.output, "Run makedeployed manual-deploy-parent before packaging"), "Output gives the fix instruction for the root without -r")
 
     set files = ..ExtractArtifactFiles(artifact, .dir)
@@ -304,8 +310,8 @@ Method TestExportDepsWarnsForParentOnly()
 
 Method TestNoWarningInDevMode()
 {
-    do ..AssertShellOK("load " _ ..GetModuleDir("manual-makedeployed", "app") _ " -dev")
-    set artifact = ..Package("manual-deploy-app", "dev-mode", "", .output)
+    do ..AssertShellOK("load " _ ..AppDir() _ " -dev")
+    set artifact = ..Package("deployed-mappings", "dev-mode", "", .output)
     do $$$AssertNotTrue(..OutputContains(.output, "makedeployed would deploy"), "No warning in dev mode")
 }
 
