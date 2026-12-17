@@ -74,6 +74,44 @@ Method TestPackagingTransformReplacesSystemRequirementsVersion()
     do $$$AssertNotTrue(result [ "2020.1", "Previous SystemRequirements Version is gone")
 }
 
+/// Copied namespace mappings are added as <Mapping> elements from the target's routines database,
+/// beside the module's declared ones.
+Method TestPackagingTransformAddsCopiedMappings()
+{
+    set source = ##class(%Stream.TmpCharacter).%New()
+    do source.Write("<Export generator=""IRIS"" version=""26""><Document name=""mapping-check.ZPM""><Module>")
+    do source.Write("<Name>mapping-check</Name><Version>1.0.0</Version><Mapping Name=""Declared.GBL"" Source=""X""/>")
+    do source.Write("</Module></Document></Export>")
+    do source.Rewind()
+
+    set compiled = ##class(%IPM.Lifecycle.Database).CompilePackagingTransform("abc", "2099.1", ["oddPKG(\"%pkg.x\").GBL", "Bar*."])
+    do $$$AssertStatusOK(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(source, compiled, .transformed), "Applied packaging transform")
+    set result = transformed.Read($$$MaxStringLength)
+
+    do $$$AssertTrue(result [ "Name=""oddPKG(&quot;%pkg.x&quot;).GBL""", "Subscripted global name escaped: " _ result)
+    do $$$AssertTrue(result [ "Name=""Bar*.""", "Routine mapping added")
+    do $$$AssertTrue(result [ "Source=""{$namespaceRoutineDB}""", "Copied mappings use the target's routines database")
+    do $$$AssertTrue(result [ "Name=""Declared.GBL""", "Declared mapping kept")
+}
+
+/// The transform drops LifecycleClass, so the target derives the Database lifecycle from Packaging.
+/// With nothing copied, it adds no <Mapping> element.
+Method TestPackagingTransformDropsLifecycleClass()
+{
+    set source = ##class(%Stream.TmpCharacter).%New()
+    do source.Write("<Export generator=""IRIS"" version=""26""><Document name=""lifecycle-check.ZPM""><Module>")
+    do source.Write("<Name>lifecycle-check</Name><Version>1.0.0</Version><LifecycleClass>Custom.Lifecycle</LifecycleClass>")
+    do source.Write("</Module></Document></Export>")
+    do source.Rewind()
+
+    set compiled = ##class(%IPM.Lifecycle.Database).CompilePackagingTransform("abc", "2099.1")
+    do $$$AssertStatusOK(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(source, compiled, .transformed), "Applied packaging transform")
+    set result = transformed.Read($$$MaxStringLength)
+    do $$$AssertNotTrue(result [ "LifecycleClass", "LifecycleClass dropped: " _ result)
+    do $$$AssertNotTrue(result [ "<Mapping", "No mapping added")
+    do $$$AssertNotTrue(result [ "REPLACEMAPPINGS", "Placeholder replaced")
+}
+
 /// GetDependencyNames must place a dependency before its dependent. Module names sort against the
 /// required order, so name order and dependency order differ.
 Method TestTopologicalDependencyOrder()

@@ -7,6 +7,8 @@ Parameter DESCRIPTION As STRING = "Standard resource processor for global export
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "Global,Preserve,Directory,FilenameTranslateIdentifier,FilenameTranslateAssociator";
 
+Parameter NORMALIZEEXTENSION As BOOLEAN = 1;
+
 /// Optional name of global within the file
 Property Global As %IPM.DataType.GlobalReference;
 

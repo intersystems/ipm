@@ -12,6 +12,10 @@ Parameter DESCRIPTION As STRING;
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING;
 
+/// Set to 1 if resource names are server document names, such as Foo.CLS. IPM then upper-cases the extension of a
+/// resource name when it saves the resource. Other names, such as file paths, are kept as written.
+Parameter NORMALIZEEXTENSION As BOOLEAN = 0;
+
 Property ResourceReference As %IPM.Storage.ResourceReference(XMLPROJECTION = "NONE") [ Private ];
 
 Property Params [ MultiDimensional ];

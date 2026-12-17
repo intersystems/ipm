@@ -7,6 +7,8 @@ Parameter DESCRIPTION As STRING;
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "CompileAfter,Flags";
 
+Parameter NORMALIZEEXTENSION As BOOLEAN = 1;
+
 /// Comma-separated list of resource names after which this resource should be compiled.
 Property CompileAfter As %String(MAXLEN = "");
 

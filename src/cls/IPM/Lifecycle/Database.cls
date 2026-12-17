@@ -1,13 +1,19 @@
 Include %syPrompt
 
 /// Database packaging lifecycle. Packages a module as an IRIS.DAT file inside a .tgz.
-/// The .tgz contains IRIS.DAT, an enriched module.xml with SHA-256 checksum,
-/// and a deps/ directory containing one manifest per dependency.
+/// The .tgz contains IRIS.DAT, an enriched module.xml with SHA-256 checksum and without the root's
+/// LifecycleClass, and a deps/ directory containing one manifest per dependency.
 Class %IPM.Lifecycle.Database Extends %IPM.Lifecycle.Base
 {
 
 /// Binary stream holding the packaged .tgz file for the Publish phase.
 Property Payload As %Stream.TmpBinary [ Private ];
+
+/// Set by ConfirmDatabaseInstall for DoDatabaseInstall: modules the incoming package drops.
+Property StaleModules As %List [ Private ];
+
+/// Set once ConfirmDatabaseInstall has passed, so DoDatabaseInstall does not run it again.
+Property InstallConfirmed As %Boolean [ InitialExpression = 0, Private ];
 
 Parameter PACKAGING As STRING [ Final ] = "database";
 
@@ -45,6 +51,7 @@ Method %Package(ByRef params) As %Status
         do ..ValidateRoutinesDatabaseNotMirrored(ns)
 
         do ..WarnUnrunnableInvokes()
+        do ..WarnCustomLifecycleNotUsed()
         do ..WarnGlobalsNotShipped(includeTests)
         do ..WarnMissingDependencyCode()
         do ..WarnOtherModulesInDatabase()
@@ -66,12 +73,14 @@ Method %Package(ByRef params) As %Status
             }
         }
 
+        set copiedMappings = ..CollectNamespaceMappings(ns, verbose)
+
         set stagingDir = ##class(%IPM.Utils.File).CreateTempDirectory()
 
         write:verbose !, "Copying the routines database..."
         do ..CopyRoutinesDatabase(ns, stagingDir)
 
-        set packageFile = ..AssemblePackage(stagingDir, .params)
+        set packageFile = ..AssemblePackage(stagingDir, .params, copiedMappings)
         set params("PackageFile") = packageFile
 
         set srcStream = ##class(%Stream.FileBinary).%New()
@@ -87,6 +96,45 @@ Method %Package(ByRef params) As %Status
     }
 
     quit sc
+}
+
+/// Returns the <Mapping> Names of namespace ns's mappings that the package copies. With verbose,
+/// lists the copied and skipped mappings. Skipped ones aren't a warning, because most exist on the
+/// target already, such as the ENSLIB mappings of an Interoperability namespace.
+Method CollectNamespaceMappings(
+	ns As %String,
+	verbose As %Boolean) As %DynamicArray [ Private ]
+{
+    // Every module's declared mappings are applied at install from its own manifest.
+    set declaredNames = []
+    set modules = ..GetSelfAndDependencyModules()
+    for i = 1:1:modules.Count() {
+        set mappings = modules.GetAt(i).Mappings
+        for j = 1:1:mappings.Count() {
+            do declaredNames.%Push(mappings.GetAt(j).Name)
+        }
+    }
+    set routinesDB = ##class(%IPM.Utils.Module).GetRoutineDatabase(ns)
+    set globalsDB = ##class(%IPM.Utils.Module).GetGlobalDatabase(ns)
+    set rows = ##class(%IPM.Lifecycle.Database.NamespaceMappings).Read(ns)
+    set result = ##class(%IPM.Lifecycle.Database.NamespaceMappings).Classify(rows, routinesDB, globalsDB, declaredNames)
+    if verbose {
+        if result.copy.%Size() {
+            write !, "Namespace mappings copied into the package:"
+            set iter = result.copy.%GetIterator()
+            while iter.%GetNext(, .copied) {
+                write !, "  ", copied
+            }
+        }
+        if result.skipped.%Size() {
+            write !, "Namespace mappings not copied, which the target must already have:"
+            set iter = result.skipped.%GetIterator()
+            while iter.%GetNext(, .skipped) {
+                write !, "  ", skipped.kind, " ", skipped.name, " -> ", skipped.database, " (", skipped.reason, ")"
+            }
+        }
+    }
+    quit result.copy
 }
 
 /// Loads and compiles the root module's test resources into the current namespace so the database
@@ -158,9 +206,45 @@ Method LoadTestResources(ByRef params)
     $$$ThrowOnError($system.OBJ.CompileList(.toCompile, "ck-d"))
 }
 
+/// A database install checks the package and asks for confirmation before Initialize starts,
+/// because a rollback does not undo Initialize's side effects, such as CPF merges and preload compiles.
+Method OnBeforeResourceProcessing(
+	pPhase As %String,
+	ByRef pParams) As %Status
+{
+    set sc = ##super(pPhase, .pParams)
+    if $$$ISOK(sc) && (pPhase = "Initialize") && ..IsDatabaseInstall() {
+        try {
+            do ..ConfirmDatabaseInstall(.pParams)
+        } catch ex {
+            set sc = ex.AsStatus()
+        }
+    }
+    quit sc
+}
+
+/// Runs the pre-swap checks, prompts unless -swap-db was given, then verifies the IRIS.DAT checksum.
+/// Throws on any failure or if the user declines.
+Method ConfirmDatabaseInstall(ByRef params) [ Private ]
+{
+    if $get(params("DeveloperMode")) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Database packages cannot be installed in developer mode."))
+    }
+    set packageDir = ..Module.Root
+    do ..ValidateBeforeSwap(packageDir, .params, .staleModules, .expectedChecksum)
+    if '$get(params("SwapDB")) {
+        do ..PromptForSwapConfirmation($namespace, staleModules)
+    }
+    // After the prompt, so the user is not kept waiting on a read of the whole IRIS.DAT just to answer it.
+    do ..ValidateChecksum(packageDir, expectedChecksum)
+    set ..StaleModules = staleModules
+    set ..InstallConfirmed = 1
+}
+
 /// Dispatches to one of two contexts: installing a package, or the no-op Reload that precedes
 /// Package. Any other directory declaring database packaging has no IRIS.DAT and is refused.
-/// A database install does the lifecycle's work here, so %Validate, %Compile and %Activate are no-ops.
+/// A database install does the lifecycle's work here, so %Validate and %Compile are no-ops and
+/// %Activate runs only Configure.
 /// Processor hooks and invokes from Reload.After onward run against the mounted database.
 Method %Reload(ByRef params) As %Status
 {
@@ -190,18 +274,18 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
     set staleModules = ""
     set verbose = $get(params("Verbose"))
     try {
-        if $get(params("DeveloperMode")) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Database packages cannot be installed in developer mode."))
+        // Already done before Initialize, unless Reload runs on its own.
+        if '..InstallConfirmed {
+            do ..ConfirmDatabaseInstall(.params)
         }
-
+        set staleModules = ..StaleModules
+        // Cleared so a later Reload on this cached lifecycle object confirms again.
+        set ..InstallConfirmed = 0
         set ns = $namespace
         set packageDir = ..Module.Root
 
-        do ..ValidateBeforeSwap(packageDir, .params, .staleModules)
-
-        if '$get(params("SwapDB")) {
-            do ..PromptForSwapConfirmation(ns, staleModules)
-        }
+        // Waits until after Initialize, whose CPFs may create the databases that mappings come from.
+        do ..ValidateMappingSources()
 
         // Runs before the swap, while these modules' code is still in the routines database: undoes
         // the part of their installation the swap cannot reach (web apps, installer classes).
@@ -225,8 +309,14 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
 
         if $tlevel = 0 {
             set modules = ..GetSelfAndDependencyModules()
+            set hasMappings = 0
             for i = 1:1:modules.Count() {
-                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(modules.GetAt(i), verbose)
+                set module = modules.GetAt(i)
+                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(module, verbose, 1)
+                set hasMappings = hasMappings || (module.Mappings.Count() > 0)
+            }
+            if hasMappings {
+                $$$ThrowOnError(##class(%IPM.Utils.Module).ActivateMappings($namespace))
             }
         } else {
             do ..WarnMappingsNotApplied()
@@ -287,14 +377,33 @@ Method %Compile(ByRef pParams) As %Status
     quit ##super(.pParams)
 }
 
-/// During a database package install, the DB swap and all setup already completed in %Reload.
+/// During a database install, the swap and setup ran in %Reload, so this runs only the root's
+/// Configure, which %IPM.Lifecycle.Module:%Activate runs for a source install.
 /// In all other contexts, delegate to ##super.
 Method %Activate(ByRef params) As %Status
 {
     if $get(params("DatabaseInstall")) {
-        quit $$$OK
+        quit ..Configure(.params)
     }
     quit ##super(.params)
+}
+
+/// Runs the module's Unconfigure before Clean, as %IPM.Lifecycle.Module:%Clean does, because
+/// %IPM.Lifecycle.Base:%Clean doesn't.
+Method %Clean(ByRef pParams) As %Status
+{
+    set sc = $$$OK
+    try {
+        $$$ThrowOnError(..CheckBeforeClean(.pParams, .skip))
+        if skip {
+            quit
+        }
+        $$$ThrowOnError(..Unconfigure(.pParams))
+        $$$ThrowOnError(##super(.pParams))
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
 }
 
 // =====================================================================
@@ -376,6 +485,23 @@ Method WarnUnrunnableInvokes()
             }
         }
     }
+}
+
+/// Warns that the root's custom lifecycle class is not used on a database install. The packaged
+/// module.xml drops <LifecycleClass>, so the target uses the Database lifecycle.
+Method WarnCustomLifecycleNotUsed()
+{
+    set defaultPackage = $$$DefaultLifecyclePackageDot
+    set lifecycle = ..Module.LifecycleClass
+    // An empty or dotless name expands into the default package, as LifecycleGet resolves it.
+    if $length(lifecycle, ".") = 1 {
+        set lifecycle = defaultPackage _ lifecycle
+    }
+    if $extract(lifecycle, 1, $length(defaultPackage)) = defaultPackage {
+        quit
+    }
+    write !, "WARNING: lifecycle class ", lifecycle, " is not used on a database install."
+    write !, "  The target uses %IPM.Lifecycle.Database, so this class's phases and overrides won't run there."
 }
 
 /// Warns about <Global> resources: their data lives in the globals database, which is not packaged,
@@ -692,7 +818,8 @@ ClassMethod RemountDatabase(dbDir As %String) As %Status
 /// IRIS.DAT must already be in the staging dir.
 Method AssemblePackage(
 	stagingDir As %String,
-	ByRef params) As %String
+	ByRef params,
+	copiedMappings As %DynamicArray = "") As %String
 {
     set verbose = $get(params("Verbose"))
     set stagedDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", stagingDir)
@@ -710,7 +837,7 @@ Method AssemblePackage(
     // only install on the IRIS version that built it.
     set irisVersion = $system.Version.GetMajor() _ "." _ $system.Version.GetMinor()
     write !, "This package will only install on IRIS ", irisVersion, ", the version it was built on."
-    do ..WritePackageModuleXML(stagingDir, checksumHex, irisVersion)
+    do ..WritePackageModuleXML(stagingDir, checksumHex, irisVersion, copiedMappings)
     do ..WriteDependencies(stagingDir)
 
     set outputDir = $get(params("Path"))
@@ -796,7 +923,8 @@ ClassMethod StageModuleResources(
 Method WritePackageModuleXML(
 	targetDir As %String,
 	checksumHex As %String,
-	irisVersion As %String)
+	irisVersion As %String,
+	copiedMappings As %DynamicArray = "")
 {
     set srcPath = ##class(%Library.File).NormalizeFilename("module.xml", ..Module.Root)
     // Binary on both ends: the parser decodes per the encoding declaration, and the transform
@@ -805,7 +933,7 @@ Method WritePackageModuleXML(
     $$$ThrowOnError(baseStream.LinkToFile(srcPath))
     $$$ThrowOnError(baseStream.Rewind())
 
-    set compiled = ..CompilePackagingTransform(checksumHex, irisVersion)
+    set compiled = ..CompilePackagingTransform(checksumHex, irisVersion, copiedMappings)
     $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(baseStream, compiled, .transformed))
 
     set outPath = ##class(%Library.File).NormalizeFilename("module.xml", targetDir)
@@ -816,8 +944,8 @@ Method WritePackageModuleXML(
 }
 
 /// XSLT to inject <Packaging>database</Packaging>, <Checksum Algorithm="SHA-256">...</Checksum>,
-/// and <SystemRequirements Version="..."/> into a module XML stream.
-/// REPLACECHECKSUM and REPLACEIRISVERSION are substituted with real values before XSLT compilation.
+/// <SystemRequirements Version="..."/> and the copied namespace mappings into a module XML stream.
+/// REPLACECHECKSUM, REPLACEIRISVERSION and REPLACEMAPPINGS are substituted before XSLT compilation.
 XData InjectDatabasePackagingTransform
 {
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -855,12 +983,15 @@ XData InjectDatabasePackagingTransform
 
   <!-- Module: each child on its own line, 6-space indent.
        Skip any existing Packaging/Checksum/SystemRequirements (will be re-injected).
+       Drop LifecycleClass so the target derives the Database lifecycle from Packaging,
+       because a custom class may not exist on the target before the swap.
        Inject Packaging + Checksum immediately after Version.
-       Inject SystemRequirements (with current IRIS version) after Checksum. -->
+       Inject SystemRequirements (with current IRIS version) after Checksum.
+       Inject the copied namespace mappings after SystemRequirements. -->
   <xsl:template match="*[local-name()='Module']">
     <xsl:copy>
       <xsl:apply-templates select="@*"/>
-      <xsl:for-each select="*[local-name()!='Packaging' and local-name()!='Checksum' and local-name()!='SystemRequirements']">
+      <xsl:for-each select="*[local-name()!='Packaging' and local-name()!='Checksum' and local-name()!='SystemRequirements' and local-name()!='LifecycleClass']">
         <xsl:text>&#10;      </xsl:text>
         <xsl:apply-templates select="."/>
         <xsl:if test="local-name()='Version'">
@@ -877,6 +1008,7 @@ XData InjectDatabasePackagingTransform
               <xsl:copy/>
             </xsl:for-each>
           </xsl:element>
+          REPLACEMAPPINGS
         </xsl:if>
       </xsl:for-each>
       <xsl:text>&#10;    </xsl:text>
@@ -886,7 +1018,11 @@ XData InjectDatabasePackagingTransform
 }
 
 /// Compiles InjectDatabasePackagingTransform with the real checksum and IRIS version substituted in.
-ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %String) As %XML.XSLT.CompiledStyleSheet
+/// copiedMappings holds the <Mapping> Names to add, each from the target's routines database.
+ClassMethod CompilePackagingTransform(
+	checksumHex As %String,
+	irisVersion As %String,
+	copiedMappings As %DynamicArray = "") As %XML.XSLT.CompiledStyleSheet
 {
     set xData = ##class(%Dictionary.CompiledXData).IDKEYOpen(
         $classname(), "InjectDatabasePackagingTransform", , .sc)
@@ -898,6 +1034,7 @@ ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %St
     }
     set raw = $replace(raw, "REPLACECHECKSUM", checksumHex)
     set raw = $replace(raw, "REPLACEIRISVERSION", irisVersion)
+    set raw = $replace(raw, "REPLACEMAPPINGS", ..MappingElementsXSL(copiedMappings))
 
     set stream = ##class(%Stream.TmpCharacter).%New()
     $$$ThrowOnError(stream.Write(raw))
@@ -905,6 +1042,25 @@ ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %St
 
     $$$ThrowOnError(##class(%XML.XSLT.CompiledStyleSheet).CreateFromStream(stream, .compiled))
     quit compiled
+}
+
+/// XSLT that writes one <Mapping> element per name. Values inside xsl:attribute are literal text,
+/// not attribute value templates, so the braces of {$namespaceRoutineDB} need no escaping.
+ClassMethod MappingElementsXSL(copiedMappings As %DynamicArray) As %String [ Private ]
+{
+    set xsl = ""
+    if '$isobject(copiedMappings) {
+        quit xsl
+    }
+    set iter = copiedMappings.%GetIterator()
+    while iter.%GetNext(, .name) {
+        set xsl = xsl _ "<xsl:text>&#10;      </xsl:text>"
+        set xsl = xsl _ "<xsl:element name=""Mapping"" namespace=""{namespace-uri(..)}"">"
+        set xsl = xsl _ "<xsl:attribute name=""Name"">" _ $zconvert(name, "O", "XML") _ "</xsl:attribute>"
+        set xsl = xsl _ "<xsl:attribute name=""Source"">{$namespaceRoutineDB}</xsl:attribute>"
+        set xsl = xsl _ "</xsl:element>"
+    }
+    quit xsl
 }
 
 /// Writes each dependency's IPM metadata to deps/<name>.xml as a standalone IRIS export,
@@ -939,18 +1095,22 @@ Method IsDatabaseInstall() As %Boolean [ Private ]
     quit (..Module.Packaging = "database") && ##class(%Library.File).Exists(irisDAT)
 }
 
-/// Pre-install validation. Throws on any failure; does not modify state.
+/// Pre-install validation, run before the prompt. Throws on any failure; does not modify state.
 /// Ordered so the failure reported is the one worth acting on: namespace preconditions, which no
-/// package can satisfy, then the package's own structure, then the whole-file hash.
+/// package can satisfy, then the package's own structure. ValidateChecksum and ValidateMappingSources
+/// run later.
 /// params: only params("PreviousDependencies") is read and passed straight to
 /// ValidateNoOrphanedModules.
 /// staleModules (output): modules the previous version carried that the incoming one drops.
+/// expectedChecksum (output): the SHA-256 that module.xml records for IRIS.DAT.
 Method ValidateBeforeSwap(
 	packageDir As %String,
 	ByRef params,
-	Output staleModules As %List) [ Private ]
+	Output staleModules As %List,
+	Output expectedChecksum As %String) [ Private ]
 {
     set staleModules = ""
+    set expectedChecksum = ""
 
     // Namespace preconditions first: they read nothing from the package and a namespace that cannot
     // host a database package at all should say so before the user's package is picked apart.
@@ -958,7 +1118,6 @@ Method ValidateBeforeSwap(
     do ..ValidateRoutinesDatabaseNotMirrored($namespace)
     do ..ValidateRoutinesDatabaseNotShared($namespace)
 
-    set irisDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", packageDir)
     // Binary so the parser decodes per the encoding declaration, not the process's default file translation table
     set xmlStream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(xmlStream.LinkToFile(##class(%Library.File).NormalizeFilename("module.xml", packageDir)))
@@ -975,10 +1134,6 @@ Method ValidateBeforeSwap(
         $$$ThrowStatus($$$ERROR($$$GeneralError, "module.xml is missing <Checksum> element."))
     }
 
-    // Mappings are applied after the swap, where a failure isn't rolled back, so check the root's
-    // source databases here. Its Initialize-phase CPFs, which may create them, have already merged.
-    do ..ValidateMappingSources()
-
     // Only one database package per namespace is allowed
     set conflictRS = ##class(%SQL.Statement).%ExecDirect(,
         "SELECT Name FROM %IPM_Storage.ModuleItem WHERE Packaging = 'database' AND Name != ?",
@@ -990,19 +1145,24 @@ Method ValidateBeforeSwap(
     $$$ThrowOnError(sc)
 
     do ..ValidateNoOrphanedModules(depsDir, $get(params("PreviousDependencies")), .staleModules)
-
-    // Hashing reads the whole IRIS.DAT, so it runs last among the checks: every cheaper reason to
-    // reject should already have reported instead of making the user wait on a multi-gigabyte read.
     set expectedChecksum = checksumResults.GetAt(1).Value
+
+    // Before the prompt, so the user sees it while deciding.
+    do ..WarnRoutinesDatabaseIsGlobalsDatabase($namespace)
+}
+
+/// Throws if IRIS.DAT does not match the SHA-256 that module.xml records.
+/// Hashing reads the whole file, so this runs after every cheaper check.
+ClassMethod ValidateChecksum(
+	packageDir As %String,
+	expectedChecksum As %String) [ Private ]
+{
+    set irisDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", packageDir)
     set actualChecksum = ##class(%IPM.Utils.File).ComputeSHA256Hex(irisDAT)
     if $zconvert(actualChecksum, "L") '= $zconvert(expectedChecksum, "L") {
         set msg = "IRIS.DAT SHA-256 mismatch. Expected: " _ expectedChecksum _ " Actual: " _ actualChecksum
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
-
-    // After every throw, so a warning about the namespace is only printed for an install that is
-    // actually going ahead.
-    do ..WarnRoutinesDatabaseIsGlobalsDatabase($namespace)
 }
 
 /// Throws if a <Mapping> of this module maps from a database this instance lacks.

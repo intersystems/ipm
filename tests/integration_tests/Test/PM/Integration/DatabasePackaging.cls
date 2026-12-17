@@ -464,25 +464,10 @@ Method TestPackagingAndInstallValidation()
     set packageFile = ..GetOrCreateDatabasePackage("simple-db-module")
 
     // Test: Tampered IRIS.DAT fails checksum validation
-    set tamperDir = ..ExtractPackage(packageFile, "tamper-extract")
+    set tamperedPackage = ..TamperPackage(packageFile, "simple-db-module-tampered")
 
-    set tamperedIRISDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", tamperDir)
-    do ##class(%Library.File).Delete(tamperedIRISDAT)
-    // IRIS refuses to write a file named IRIS.DAT through a stream, so write elsewhere and rename.
-    set tamperTmp = ##class(%Library.File).TempFilename("dat")
-    set tamperedStream = ##class(%Stream.FileBinary).%New()
-    $$$ThrowOnError(tamperedStream.LinkToFile(tamperTmp))
-    do tamperedStream.Write("NOT_A_REAL_IRIS_DATABASE_FILE")
-    $$$ThrowOnError(tamperedStream.%Save())
-    if '##class(%Library.File).Rename(tamperTmp, tamperedIRISDAT) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Cannot rename tamper file to IRIS.DAT"))
-    }
-
-    set tamperedPackage = ..PackageOutputDir _ "simple-db-module-tampered.tgz"
-    do $$$AssertStatusOK(##class(%IPM.General.Archive).Create(tamperDir, tamperedPackage), "Repacked tampered archive")
-
-    // Every rejection below runs in this namespace: each is rejected by ValidateBeforeSwap, which runs
-    // entirely before the swap, so the namespace's routines DB stays pristine for the next one.
+    // Every rejection below runs in this namespace: each is rejected before the swap, so the
+    // namespace's routines DB stays pristine for the next one.
     set installNS = "TESTDBVALIDINS"
     do $$$AssertStatusOK(..CreateTestNamespace(installNS), "Created namespace for rejected installs")
     set $namespace = installNS
@@ -530,6 +515,29 @@ Method TestPackagingAndInstallValidation()
 
     // A swap leaves a backup behind, so none here means none of the four rejections swapped.
     do $$$AssertEquals(..CountBackupFiles(installNS), 0, "No DB swap occurred — every rejection is pre-swap")
+}
+
+/// Returns the path of a copy of <var>packageFile</var> whose IRIS.DAT no longer matches its checksum.
+Method TamperPackage(
+	packageFile As %String,
+	name As %String) As %String
+{
+    set tamperDir = ..ExtractPackage(packageFile, name _ "-extract")
+    set tamperedIRISDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", tamperDir)
+    do ##class(%Library.File).Delete(tamperedIRISDAT)
+    // IRIS refuses to write a file named IRIS.DAT through a stream, so write elsewhere and rename.
+    set tamperTmp = ##class(%Library.File).TempFilename("dat")
+    set tamperedStream = ##class(%Stream.FileBinary).%New()
+    $$$ThrowOnError(tamperedStream.LinkToFile(tamperTmp))
+    do tamperedStream.Write("NOT_A_REAL_IRIS_DATABASE_FILE")
+    $$$ThrowOnError(tamperedStream.%Save())
+    kill tamperedStream
+    if '##class(%Library.File).Rename(tamperTmp, tamperedIRISDAT) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Cannot rename tamper file to IRIS.DAT"))
+    }
+    set tamperedPackage = ..PackageOutputDir _ name _ ".tgz"
+    do $$$AssertStatusOK(##class(%IPM.General.Archive).Create(tamperDir, tamperedPackage), "Repacked tampered archive " _ name)
+    quit tamperedPackage
 }
 
 /// Test upgrading from source package to database package
@@ -629,6 +637,21 @@ Method TestInstallRejectedWhenModulesWouldBeOrphaned()
     set $namespace = installNS3
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depModuleDir), "Loaded dep-module from source into third namespace")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ withDepsPackage _ " -swap-db"), "Packaged dependency does not block the install")
+}
+
+/// main-with-deps names a lifecycle class that only its dependency provides, so on a bare target
+/// the class does not exist when the root module.xml is read. The package drops LifecycleClass and
+/// the install uses the Database lifecycle.
+Method TestDependencyLifecycleReplacedOnInstall()
+{
+    new $namespace
+    do ..InstallDatabasePackage("TESTDBLCBARE", ..GetOrCreateDatabasePackage("main-with-deps"))
+    set root = ##class(%IPM.Storage.Module).NameOpen("main-with-deps")
+    do $$$AssertEquals($select($isobject(root): root.LifecycleClass, 1: ""), "%IPM.Lifecycle.Database", "Root uses the Database lifecycle")
+
+    set $namespace = ..GetOrCreateSharedNS1()
+    do $$$AssertTrue(..CaptureModuleWarning("main-with-deps", "WarnCustomLifecycleNotUsed") [ "WARNING: lifecycle class DepModule.Lifecycle is not used on a database install.", "Warned that the root's lifecycle class is not used")
+    do $$$AssertNotTrue(..CaptureModuleWarning("simple-db-module", "WarnCustomLifecycleNotUsed") [ "lifecycle class", "No lifecycle warning for a module on the default lifecycle")
 }
 
 /// Upgrading a database package whose dependency tree changed shape must not be blocked by the
@@ -772,6 +795,9 @@ Method TestPythonDependencyPackaging()
 
 /// Compile.After and Activate.After invokes run during a database install: the swap happens inside
 /// %Reload, so every invoke from Reload.After onward runs against the mounted database.
+/// The root's Configure runs once per install and update, before the Activate.After invokes and
+/// with InstallDir at the extracted package directory, and its Unconfigure runs on uninstall.
+/// Packaging does not run Configure again in the packaging namespace.
 /// The install namespace has its own globals database, so the markers the source load set in the
 /// packaging namespace are not visible there.
 Method TestInvokeBehaviorDuringDatabaseInstall()
@@ -779,11 +805,30 @@ Method TestInvokeBehaviorDuringDatabaseInstall()
     set packagingNS = ..GetOrCreateSharedNS1()
     new $namespace
     set $namespace = packagingNS
+    set configureRuns = $get(^InvokeTest("configure"))
     set packageFile = ..PackageDatabase("module-with-invokes")
+    do $$$AssertEquals($get(^InvokeTest("configure")), configureRuns, "Packaging did not run Configure again in the packaging namespace")
 
     do ..InstallDatabasePackage("TESTDBINVKINS", packageFile)
     do $$$AssertEquals($get(^InvokeTest("compile")), 1, "Compile invoke ran during database install")
     do $$$AssertEquals($get(^InvokeTest("activate")), 1, "Activate invoke ran during database install")
+    do $$$AssertEquals($get(^InvokeTest("oninstall")), 1, "OnInstallComponent ran during database install")
+    do $$$AssertEquals($get(^InvokeTest("onconfigure")), 1, "OnConfigureComponent ran during database install")
+    do $$$AssertEquals($get(^InvokeTest("configure")), 1, "Configure invoke ran during database install")
+    do $$$AssertEquals($listtostring($get(^InvokeTest("order"))), "configure,activate", "Configure ran before Activate.After invokes")
+    // Loading a tarball extracts it to <ModuleRoot>/<name>/<version>/.
+    set extractDir = ##class(%File).NormalizeDirectory(##class(%IPM.Repo.UniversalSettings).GetModuleRoot() _ "module-with-invokes/1.0.0")
+    do $$$AssertEquals(##class(%File).NormalizeDirectory($get(^InvokeTest("installdir"))), extractDir, "InstallDir is the extracted package directory")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("update module-with-invokes -path " _ packageFile _ " -swap-db"), "Updated from the same database package")
+    do $$$AssertEquals($get(^InvokeTest("oninstall")), 2, "OnInstallComponent ran during database update")
+    do $$$AssertEquals($get(^InvokeTest("onconfigure")), 2, "OnConfigureComponent ran during database update")
+    do $$$AssertEquals($get(^InvokeTest("configure")), 2, "Configure invoke ran during database update")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall module-with-invokes"), "Uninstalled database package")
+    do $$$AssertEquals($get(^InvokeTest("onunconfigure")), 1, "OnUnconfigureComponent ran during uninstall")
+    do $$$AssertEquals($get(^InvokeTest("onuninstall")), 1, "OnUnInstallComponent ran during uninstall")
+    do $$$AssertEquals($get(^InvokeTest("unconfigure")), 1, "Unconfigure invoke ran during uninstall")
 }
 
 /// Mappings, then a failure after the swap.
@@ -853,6 +898,52 @@ Method AssertGlobalMapped(
     set $namespace = "%SYS"
     do $$$AssertStatusOK(##class(Config.MapGlobals).Get(ns, globalName, .props), message)
     do $$$AssertEquals($get(props("Database")), "IRISTEMP", message _ ", from IRISTEMP")
+}
+
+/// Mappings that a dependency's code creates, rather than declares, are recreated on a database
+/// install and point at the target's routines database.
+/// The packaging namespace is its own: in a shared one, the fixture's mappings would ship in every
+/// other test's package.
+Method TestImplicitMappingsRecreatedOnInstall()
+{
+    set depDir = ..GetModuleDir("db-packaging", "dep-with-implicit-mappings")
+    set rootDir = ..GetModuleDir("db-packaging", "main-with-implicit-mappings")
+
+    set packagingNS = "TESTDBIMPPKG"
+    do $$$AssertStatusOK(..CreateTestNamespace(packagingNS), "Created packaging namespace")
+    new $namespace
+    set $namespace = packagingNS
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ depDir), "Loaded dep-with-implicit-mappings")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ rootDir), "Loaded main-with-implicit-mappings")
+    set output = ..CaptureCall("%IPM.Main", "Shell", "package-database main-with-implicit-mappings -v -path " _ ..PackageOutputDir)
+    do $$$AssertTrue(output [ "GBL DbPkgImplicitTemp -> IRISTEMP (maps to another database)", "-verbose lists the mapping it leaves out: " _ output)
+    do $$$AssertTrue(output [ "  DbPkgImplicitData.GBL", "-verbose lists the mappings it copies")
+    do $$$AssertNotTrue(output [ "DbPkgDeclaredTemp", "-verbose leaves out a dependency's declared mapping")
+    set package = ##class(%Library.File).NormalizeFilename("main-with-implicit-mappings-1.0.0-database.tgz", ..PackageOutputDir)
+
+    set installNS = "TESTDBIMPINS"
+    do ..InstallDatabasePackage(installNS, package)
+    set routinesDB = ##class(%IPM.Utils.Module).GetRoutineDatabase(installNS)
+
+    try {
+        do $$$AssertEquals(##class(%DbPkgMapped.Main).Hello(), "hello", "% class in IRIS.DAT is visible")
+    } catch ex {
+        do $$$AssertStatusOK(ex.AsStatus(), "% class in IRIS.DAT is visible")
+    }
+    do $$$AssertEquals($get(^DbPkgImplicitData), "packaged", "Mapped global holds the packaged data")
+    do $$$AssertEquals($get(^DbPkgImplicitSub("mapped")), "packaged", "Mapped subscript holds the packaged data")
+    set ^DbPkgImplicitSub("other") = 1
+    set globalsDir = ##class(%IPM.Utils.Module).GetGlobalDatabaseDir(installNS)
+    do $$$AssertEquals($data(^|"^^"_globalsDir|DbPkgImplicitSub("other")), 1, "Other subscripts still land in the globals database")
+
+    set $namespace = "%SYS"
+    do $$$AssertStatusOK(##class(Config.MapGlobals).Get(installNS, "DbPkgImplicitData", .props), "Global mapping recreated")
+    do $$$AssertEquals($get(props("Database")), routinesDB, "Global mapping points at the target's routines database")
+    do $$$AssertTrue(##class(Config.MapPackages).Exists(installNS, "%DbPkgMapped"), "% package mapping recreated")
+    do $$$AssertTrue(##class(Config.MapRoutines).Exists(installNS, "DbPkgImplicitRtn*"), "ALL routine mapping recreated")
+    do $$$AssertNotTrue(##class(Config.MapGlobals).Exists(installNS, "DbPkgImplicitTemp"), "Mapping to another database not copied")
+    do $$$AssertStatusOK(##class(Config.MapGlobals).Get(installNS, "DbPkgDeclaredTemp", .props), "Dependency's declared mapping applied")
+    do $$$AssertEquals($get(props("Database")), "IRISTEMP", "Dependency's declared mapping keeps its own source")
 }
 
 /// A module.xml declaring <Packaging>database</Packaging> with no IRIS.DAT beside it is rejected
@@ -1215,7 +1306,17 @@ Method TestDependencyResourcesAppliedDuringInstall()
     // proves the install merged it again.
     do ..SetGlobals8KB(130000)
 
-    do ..InstallDatabasePackage("TESTDBDEPRESINS", packageFile)
+    // A package rejected before the swap must be rejected before the root's Initialize, whose CPF
+    // merge a rollback cannot undo.
+    set tamperedPackage = ..TamperPackage(packageFile, "main-with-resource-deps-tampered")
+    set installNS = "TESTDBDEPRESINS"
+    do $$$AssertStatusOK(..CreateTestNamespace(installNS), "Created installation namespace")
+    set $namespace = installNS
+    set sc = ##class(%IPM.Main).Shell("load " _ tamperedPackage _ " -swap-db")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "SHA-256", "Tampered package rejected")
+    do ..AssertGlobals8KB(130000, "Root CPF not merged by a package rejected before the swap")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ packageFile _ " -swap-db"), "Installed main-with-resource-deps into " _ installNS)
     do $$$AssertEquals(##class(DepRes.Generated).GetGeneratedValue(), "Dependency generated value", "Dependency Generated resource shipped in the IRIS.DAT")
     do $$$AssertTrue(##class(%Library.File).Exists(depCopyTarget), "Dependency FileCopy applied during install")
     do $$$AssertEquals($get(^DBPkgDepInvoked, 0), 1, "Dependency <Invoke> ran exactly once during install")
@@ -1342,7 +1443,7 @@ Method TestWarnsWhenDependencyCodeMissing()
     do $$$AssertNotTrue(..CaptureModuleWarning("main-with-deps", "WarnOtherModulesInDatabase") [ "also holds code from", "No extra-contents warning for a namespace holding only the module and its dependency")
     do $$$AssertNotTrue(..CaptureModuleWarning("main-with-deps", "WarnMissingDependencyCode") [ missingWarning, "No missing-code warning while the dependency's code is present")
 
-    do $$$AssertStatusOK($system.OBJ.Delete("DepModule.Core.CLS", "-d"), "Deleted the dependency's class")
+    do $$$AssertStatusOK($system.OBJ.Delete("DepModule.Core.CLS,DepModule.Lifecycle.CLS", "-d"), "Deleted the dependency's classes")
     do $$$AssertTrue(..CaptureModuleWarning("main-with-deps", "WarnMissingDependencyCode") [ missingWarning, "Warned that the dependency's code is missing")
 }
 

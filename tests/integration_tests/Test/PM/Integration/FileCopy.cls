@@ -190,6 +190,26 @@ Method AssertProtectedDirectoryKept(moduleName As %String)
     do ##class(%File).RemoveDirectoryTree(moduleRoot)
 }
 
+/// Loads a module that copies one file into ${mgrDir}fc-missing-dir-target/nested/, which doesn't exist yet.
+Method TestSingleFileIntoMissingDirectory()
+{
+    set targetRoot = ##class(%File).NormalizeDirectory($system.Util.ManagerDirectory() _ "fc-missing-dir-target")
+    if (targetRoot = "") || (targetRoot '[ "fc-missing-dir-target") {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Unexpected target directory: "_targetRoot))
+    }
+    do ##class(%File).RemoveDirectoryTree(targetRoot)
+    try {
+        set status = ##class(%IPM.Main).Shell("load "_..GetModuleDir("fc-missing-dir"))
+        do $$$AssertStatusOK(status, "Loaded fc-missing-dir with its target directory missing")
+        do $$$AssertTrue(##class(%File).Exists(##class(%File).Construct(targetRoot, "nested", "a.txt")), "Copied a.txt into the new directory")
+        set status = ##class(%IPM.Main).Shell("uninstall fc-missing-dir")
+        do $$$AssertStatusOK(status, "Uninstalled fc-missing-dir")
+    } catch e {
+        do $$$AssertStatusOK(e.AsStatus(), "An exception occurred in TestSingleFileIntoMissingDirectory.")
+    }
+    do ##class(%File).RemoveDirectoryTree(targetRoot)
+}
+
 Method TestMakeDeployed()
 {
     set status = $$$OK

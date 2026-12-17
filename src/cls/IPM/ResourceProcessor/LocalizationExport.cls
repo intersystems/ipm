@@ -11,6 +11,8 @@ Parameter DESCRIPTION As STRING = "Exports messages for localization after the m
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "Domains,Filename";
 
+Parameter NORMALIZEEXTENSION As BOOLEAN = 1;
+
 /// Comma-separated list of domains to export to the specified file. For .LOC documents, this is determined automatically and is not overridable.
 Property Domains As %String(MAXLEN = "");
 

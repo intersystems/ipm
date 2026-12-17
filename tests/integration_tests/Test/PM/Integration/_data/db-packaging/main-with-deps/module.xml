@@ -13,6 +13,7 @@
         </ModuleReference>
       </Dependencies>
       <Resource Name="MainModule.App.CLS" />
+      <LifecycleClass>DepModule.Lifecycle</LifecycleClass>
     </Module>
   </Document>
 </Export>
