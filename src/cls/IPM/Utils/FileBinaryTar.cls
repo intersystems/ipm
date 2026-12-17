@@ -150,24 +150,20 @@ ClassMethod ExtractFile(
     return ..ExtractStream(fileStream, pTargetDirectory)
 }
 
-Method ExtractTo(pDest As %String) As %Status
+/// Writes this entry under pDest. Errors name the entry, because callers delete pDest on failure.
+Method ExtractTo(pDest As %String)
 {
-    if ..name'="" {
+    quit:..name=""
+    try {
         if ..typeflag=5 {
             set fullPath = ##class(%File).NormalizeDirectory(..name, pDest)
-            set sc = ##class(%IPM.Utils.File).CreateDirectoryChain(fullPath)
-            if $$$ISERR(sc) {
-                return sc
-            }
+            $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(fullPath))
         } else {
             // First create subdirectories for the path if they don't already exist
             set path = pDest_..name
             set directory = ##class(%File).GetDirectory(path)
             if '##class(%File).DirectoryExists(directory) {
-                set sc = ##class(%IPM.Utils.File).CreateDirectoryChain(directory)
-                if $$$ISERR(sc) {
-                    return sc
-                }
+                $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(directory))
             }
             set fullPath = ##class(%File).NormalizeFilename(..name, pDest)
             // IRIS refuses to open a file named IRIS.DAT for writing, case-insensitively on Windows.
@@ -191,6 +187,9 @@ Method ExtractTo(pDest As %String) As %Status
                 }
             }
         }
+    } catch e {
+        set message = $$$FormatText("Could not extract %1 to %2: %3", ..name, pDest, $system.Status.GetErrorText(e.AsStatus()))
+        $$$ThrowStatus($$$ERROR($$$GeneralError, message))
     }
 }
 

@@ -9,6 +9,12 @@ Class %IPM.Lifecycle.Database Extends %IPM.Lifecycle.Base
 /// Binary stream holding the packaged .tgz file for the Publish phase.
 Property Payload As %Stream.TmpBinary [ Private ];
 
+/// Set by ConfirmDatabaseInstall for DoDatabaseInstall: modules the incoming package drops.
+Property StaleModules As %List [ Private ];
+
+/// Set once ConfirmDatabaseInstall has passed, so DoDatabaseInstall does not run it again.
+Property InstallConfirmed As %Boolean [ InitialExpression = 0, Private ];
+
 Parameter PACKAGING As STRING [ Final ] = "database";
 
 // =====================================================================
@@ -200,6 +206,41 @@ Method LoadTestResources(ByRef params)
     $$$ThrowOnError($system.OBJ.CompileList(.toCompile, "ck-d"))
 }
 
+/// A database install checks the package and asks for confirmation before Initialize starts,
+/// because a rollback does not undo Initialize's side effects, such as CPF merges and preload compiles.
+Method OnBeforeResourceProcessing(
+	pPhase As %String,
+	ByRef pParams) As %Status
+{
+    set sc = ##super(pPhase, .pParams)
+    if $$$ISOK(sc) && (pPhase = "Initialize") && ..IsDatabaseInstall() {
+        try {
+            do ..ConfirmDatabaseInstall(.pParams)
+        } catch ex {
+            set sc = ex.AsStatus()
+        }
+    }
+    quit sc
+}
+
+/// Runs the pre-swap checks, prompts unless -swap-db was given, then verifies the IRIS.DAT checksum.
+/// Throws on any failure or if the user declines.
+Method ConfirmDatabaseInstall(ByRef params) [ Private ]
+{
+    if $get(params("DeveloperMode")) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Database packages cannot be installed in developer mode."))
+    }
+    set packageDir = ..Module.Root
+    do ..ValidateBeforeSwap(packageDir, .params, .staleModules, .expectedChecksum)
+    if '$get(params("SwapDB")) {
+        do ..PromptForSwapConfirmation($namespace, staleModules)
+    }
+    // After the prompt, so the user is not kept waiting on a read of the whole IRIS.DAT just to answer it.
+    do ..ValidateChecksum(packageDir, expectedChecksum)
+    set ..StaleModules = staleModules
+    set ..InstallConfirmed = 1
+}
+
 /// Dispatches to one of two contexts: installing a package, or the no-op Reload that precedes
 /// Package. Any other directory declaring database packaging has no IRIS.DAT and is refused.
 /// A database install does the lifecycle's work here, so %Validate and %Compile are no-ops and
@@ -233,18 +274,16 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
     set staleModules = ""
     set verbose = $get(params("Verbose"))
     try {
-        if $get(params("DeveloperMode")) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Database packages cannot be installed in developer mode."))
+        // Already done before Initialize, unless Reload runs on its own.
+        if '..InstallConfirmed {
+            do ..ConfirmDatabaseInstall(.params)
         }
-
+        set staleModules = ..StaleModules
         set ns = $namespace
         set packageDir = ..Module.Root
 
-        do ..ValidateBeforeSwap(packageDir, .params, .staleModules)
-
-        if '$get(params("SwapDB")) {
-            do ..PromptForSwapConfirmation(ns, staleModules)
-        }
+        // Waits until after Initialize, whose CPFs may create the databases that mappings come from.
+        do ..ValidateMappingSources()
 
         // Runs before the swap, while these modules' code is still in the routines database: undoes
         // the part of their installation the swap cannot reach (web apps, installer classes).
@@ -1054,18 +1093,22 @@ Method IsDatabaseInstall() As %Boolean [ Private ]
     quit (..Module.Packaging = "database") && ##class(%Library.File).Exists(irisDAT)
 }
 
-/// Pre-install validation. Throws on any failure; does not modify state.
+/// Pre-install validation, run before the prompt. Throws on any failure; does not modify state.
 /// Ordered so the failure reported is the one worth acting on: namespace preconditions, which no
-/// package can satisfy, then the package's own structure, then the whole-file hash.
+/// package can satisfy, then the package's own structure. ValidateChecksum and ValidateMappingSources
+/// run later.
 /// params: only params("PreviousDependencies") is read and passed straight to
 /// ValidateNoOrphanedModules.
 /// staleModules (output): modules the previous version carried that the incoming one drops.
+/// expectedChecksum (output): the SHA-256 that module.xml records for IRIS.DAT.
 Method ValidateBeforeSwap(
 	packageDir As %String,
 	ByRef params,
-	Output staleModules As %List) [ Private ]
+	Output staleModules As %List,
+	Output expectedChecksum As %String) [ Private ]
 {
     set staleModules = ""
+    set expectedChecksum = ""
 
     // Namespace preconditions first: they read nothing from the package and a namespace that cannot
     // host a database package at all should say so before the user's package is picked apart.
@@ -1073,7 +1116,6 @@ Method ValidateBeforeSwap(
     do ..ValidateRoutinesDatabaseNotMirrored($namespace)
     do ..ValidateRoutinesDatabaseNotShared($namespace)
 
-    set irisDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", packageDir)
     // Binary so the parser decodes per the encoding declaration, not the process's default file translation table
     set xmlStream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(xmlStream.LinkToFile(##class(%Library.File).NormalizeFilename("module.xml", packageDir)))
@@ -1090,10 +1132,6 @@ Method ValidateBeforeSwap(
         $$$ThrowStatus($$$ERROR($$$GeneralError, "module.xml is missing <Checksum> element."))
     }
 
-    // Mappings are applied after the swap, where a failure isn't rolled back, so check the root's
-    // source databases here. Its Initialize-phase CPFs, which may create them, have already merged.
-    do ..ValidateMappingSources()
-
     // Only one database package per namespace is allowed
     set conflictRS = ##class(%SQL.Statement).%ExecDirect(,
         "SELECT Name FROM %IPM_Storage.ModuleItem WHERE Packaging = 'database' AND Name != ?",
@@ -1105,19 +1143,24 @@ Method ValidateBeforeSwap(
     $$$ThrowOnError(sc)
 
     do ..ValidateNoOrphanedModules(depsDir, $get(params("PreviousDependencies")), .staleModules)
-
-    // Hashing reads the whole IRIS.DAT, so it runs last among the checks: every cheaper reason to
-    // reject should already have reported instead of making the user wait on a multi-gigabyte read.
     set expectedChecksum = checksumResults.GetAt(1).Value
+
+    // After every throw, and before the prompt so the user sees it while deciding.
+    do ..WarnRoutinesDatabaseIsGlobalsDatabase($namespace)
+}
+
+/// Throws if IRIS.DAT does not match the SHA-256 that module.xml records.
+/// Hashing reads the whole file, so this runs after every cheaper check.
+ClassMethod ValidateChecksum(
+	packageDir As %String,
+	expectedChecksum As %String) [ Private ]
+{
+    set irisDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", packageDir)
     set actualChecksum = ##class(%IPM.Utils.File).ComputeSHA256Hex(irisDAT)
     if $zconvert(actualChecksum, "L") '= $zconvert(expectedChecksum, "L") {
         set msg = "IRIS.DAT SHA-256 mismatch. Expected: " _ expectedChecksum _ " Actual: " _ actualChecksum
         $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
     }
-
-    // After every throw, so a warning about the namespace is only printed for an install that is
-    // actually going ahead.
-    do ..WarnRoutinesDatabaseIsGlobalsDatabase($namespace)
 }
 
 /// Throws if a <Mapping> of this module maps from a database this instance lacks.

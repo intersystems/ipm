@@ -464,25 +464,10 @@ Method TestPackagingAndInstallValidation()
     set packageFile = ..GetOrCreateDatabasePackage("simple-db-module")
 
     // Test: Tampered IRIS.DAT fails checksum validation
-    set tamperDir = ..ExtractPackage(packageFile, "tamper-extract")
+    set tamperedPackage = ..TamperPackage(packageFile, "simple-db-module-tampered")
 
-    set tamperedIRISDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", tamperDir)
-    do ##class(%Library.File).Delete(tamperedIRISDAT)
-    // IRIS refuses to write a file named IRIS.DAT through a stream, so write elsewhere and rename.
-    set tamperTmp = ##class(%Library.File).TempFilename("dat")
-    set tamperedStream = ##class(%Stream.FileBinary).%New()
-    $$$ThrowOnError(tamperedStream.LinkToFile(tamperTmp))
-    do tamperedStream.Write("NOT_A_REAL_IRIS_DATABASE_FILE")
-    $$$ThrowOnError(tamperedStream.%Save())
-    if '##class(%Library.File).Rename(tamperTmp, tamperedIRISDAT) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Cannot rename tamper file to IRIS.DAT"))
-    }
-
-    set tamperedPackage = ..PackageOutputDir _ "simple-db-module-tampered.tgz"
-    do $$$AssertStatusOK(##class(%IPM.General.Archive).Create(tamperDir, tamperedPackage), "Repacked tampered archive")
-
-    // Every rejection below runs in this namespace: each is rejected by ValidateBeforeSwap, which runs
-    // entirely before the swap, so the namespace's routines DB stays pristine for the next one.
+    // Every rejection below runs in this namespace: each is rejected before the swap, so the
+    // namespace's routines DB stays pristine for the next one.
     set installNS = "TESTDBVALIDINS"
     do $$$AssertStatusOK(..CreateTestNamespace(installNS), "Created namespace for rejected installs")
     set $namespace = installNS
@@ -530,6 +515,29 @@ Method TestPackagingAndInstallValidation()
 
     // A swap leaves a backup behind, so none here means none of the four rejections swapped.
     do $$$AssertEquals(..CountBackupFiles(installNS), 0, "No DB swap occurred — every rejection is pre-swap")
+}
+
+/// Returns the path of a copy of <var>packageFile</var> whose IRIS.DAT no longer matches its checksum.
+Method TamperPackage(
+	packageFile As %String,
+	name As %String) As %String
+{
+    set tamperDir = ..ExtractPackage(packageFile, name _ "-extract")
+    set tamperedIRISDAT = ##class(%Library.File).NormalizeFilename("IRIS.DAT", tamperDir)
+    do ##class(%Library.File).Delete(tamperedIRISDAT)
+    // IRIS refuses to write a file named IRIS.DAT through a stream, so write elsewhere and rename.
+    set tamperTmp = ##class(%Library.File).TempFilename("dat")
+    set tamperedStream = ##class(%Stream.FileBinary).%New()
+    $$$ThrowOnError(tamperedStream.LinkToFile(tamperTmp))
+    do tamperedStream.Write("NOT_A_REAL_IRIS_DATABASE_FILE")
+    $$$ThrowOnError(tamperedStream.%Save())
+    kill tamperedStream
+    if '##class(%Library.File).Rename(tamperTmp, tamperedIRISDAT) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Cannot rename tamper file to IRIS.DAT"))
+    }
+    set tamperedPackage = ..PackageOutputDir _ name _ ".tgz"
+    do $$$AssertStatusOK(##class(%IPM.General.Archive).Create(tamperDir, tamperedPackage), "Repacked tampered archive " _ name)
+    quit tamperedPackage
 }
 
 /// Test upgrading from source package to database package
@@ -1298,7 +1306,17 @@ Method TestDependencyResourcesAppliedDuringInstall()
     // proves the install merged it again.
     do ..SetGlobals8KB(130000)
 
-    do ..InstallDatabasePackage("TESTDBDEPRESINS", packageFile)
+    // A package rejected before the swap must be rejected before the root's Initialize, whose CPF
+    // merge a rollback cannot undo.
+    set tamperedPackage = ..TamperPackage(packageFile, "main-with-resource-deps-tampered")
+    set installNS = "TESTDBDEPRESINS"
+    do $$$AssertStatusOK(..CreateTestNamespace(installNS), "Created installation namespace")
+    set $namespace = installNS
+    set sc = ##class(%IPM.Main).Shell("load " _ tamperedPackage _ " -swap-db")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "SHA-256", "Tampered package rejected")
+    do ..AssertGlobals8KB(130000, "Root CPF not merged by a package rejected before the swap")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ packageFile _ " -swap-db"), "Installed main-with-resource-deps into " _ installNS)
     do $$$AssertEquals(##class(DepRes.Generated).GetGeneratedValue(), "Dependency generated value", "Dependency Generated resource shipped in the IRIS.DAT")
     do $$$AssertTrue(##class(%Library.File).Exists(depCopyTarget), "Dependency FileCopy applied during install")
     do $$$AssertEquals($get(^DBPkgDepInvoked, 0), 1, "Dependency <Invoke> ran exactly once during install")
