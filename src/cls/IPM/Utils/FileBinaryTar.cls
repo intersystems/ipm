@@ -169,7 +169,7 @@ Method ExtractTo(pDest As %String)
             // IRIS refuses to open a file named IRIS.DAT for writing, case-insensitively on Windows.
             // Write it under another name and rename it.
             set isDatabaseFile = ($zconvert(##class(%File).GetFilename(fullPath), "U") = "IRIS.DAT")
-            set writePath = $select(isDatabaseFile: ##class(%File).GetDirectory(fullPath) _ "NEWIRIS.DAT", 1: fullPath)
+            set writePath = $select(isDatabaseFile: ##class(%File).NormalizeFilename("NEWIRIS.DAT", ##class(%File).GetDirectory(fullPath)), 1: fullPath)
             set fs = ##class(%Stream.FileBinary).%OpenId(writePath, , .sc)
             $$$ThrowOnError(sc)
             if (..fileData.Size = 0) {
@@ -188,8 +188,8 @@ Method ExtractTo(pDest As %String)
             }
         }
     } catch e {
-        set message = $$$FormatText("Could not extract %1 to %2: %3", ..name, pDest, $system.Status.GetErrorText(e.AsStatus()))
-        $$$ThrowStatus($$$ERROR($$$GeneralError, message))
+        set message = $$$FormatText("Could not extract %1 to %2", ..name, pDest)
+        $$$ThrowStatus($$$EMBEDSC($$$ERROR($$$GeneralError, message), e.AsStatus()))
     }
 }
 

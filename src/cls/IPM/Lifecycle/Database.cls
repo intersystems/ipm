@@ -279,6 +279,8 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
             do ..ConfirmDatabaseInstall(.params)
         }
         set staleModules = ..StaleModules
+        // Cleared so a later Reload on this cached lifecycle object confirms again.
+        set ..InstallConfirmed = 0
         set ns = $namespace
         set packageDir = ..Module.Root
 
@@ -1145,7 +1147,7 @@ Method ValidateBeforeSwap(
     do ..ValidateNoOrphanedModules(depsDir, $get(params("PreviousDependencies")), .staleModules)
     set expectedChecksum = checksumResults.GetAt(1).Value
 
-    // After every throw, and before the prompt so the user sees it while deciding.
+    // Before the prompt, so the user sees it while deciding.
     do ..WarnRoutinesDatabaseIsGlobalsDatabase($namespace)
 }
 
