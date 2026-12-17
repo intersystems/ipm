@@ -169,14 +169,12 @@ Method ExtractTo(pDest As %String) As %Status
                     return sc
                 }
             }
-            #; no idea, why it's needed, but IRIS.DAT filename not allowed
-            set irisdat = 0
             set fullPath = ##class(%File).NormalizeFilename(..name, pDest)
-            if $extract(fullPath, * - 7, *) = "IRIS.DAT" {
-                set irisdat = 1
-                set fullPath = $extract(fullPath, 1, * - 8) _ "iris.dat"
-            }
-            set fs = ##class(%Stream.FileBinary).%OpenId(fullPath, , .sc)
+            // IRIS refuses to open a file named IRIS.DAT for writing, case-insensitively on Windows.
+            // Write it under another name and rename it.
+            set isDatabaseFile = ($zconvert(##class(%File).GetFilename(fullPath), "U") = "IRIS.DAT")
+            set writePath = $select(isDatabaseFile: ##class(%File).GetDirectory(fullPath) _ "NEWIRIS.DAT", 1: fullPath)
+            set fs = ##class(%Stream.FileBinary).%OpenId(writePath, , .sc)
             $$$ThrowOnError(sc)
             if (..fileData.Size = 0) {
                 // CopyFromAndSave with an empty source stream is a no-op and never creates
@@ -186,9 +184,11 @@ Method ExtractTo(pDest As %String) As %Status
             } else {
                 $$$ThrowOnError(fs.CopyFromAndSave(..fileData))
             }
-            if irisdat {
-                set to = $extract(fullPath, 1, * - 8) _ "IRIS.DAT"
-                $$$ThrowOnError(##class(%File).Rename(fullPath, to))
+            if isDatabaseFile {
+                kill fs
+                if '##class(%File).Rename(writePath, fullPath, .renameCode) {
+                    $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Could not rename %1 to %2 (code %3)", writePath, fullPath, renameCode)))
+                }
             }
         }
     }
