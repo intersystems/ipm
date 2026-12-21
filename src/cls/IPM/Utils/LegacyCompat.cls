@@ -4,9 +4,11 @@ Class %IPM.Utils.LegacyCompat
 {
 
 /// This method updates the superclasses of a list of classes that have been loaded but not compiled.
+/// Compile output is always written to the log, and is echoed to the terminal when pVerbose is true.
 ClassMethod UpdateSuperclassAndCompile(
 	ByRef pItems,
-	ByRef qSpec = "") As %Status
+	ByRef qSpec = "",
+	pVerbose As %Boolean = 1) As %Status
 {
     set tName = ""
     for {
@@ -40,7 +42,7 @@ ClassMethod UpdateSuperclassAndCompile(
         set qSpec = qSpec _ "/multicompile=0"
     }
 
-    $$$RedirectOutputToLog(1,set tSC = $system.OBJ.CompileList(.pItems, .qSpec))
+    $$$RedirectOutputToLog(pVerbose,set tSC = $system.OBJ.CompileList(.pItems, .qSpec))
     quit tSC
 }
 

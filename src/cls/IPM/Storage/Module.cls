@@ -467,7 +467,7 @@ ClassMethod ExecutePhases(
             } elseif ##class(%Library.File).Exists(tLifecycle) {
                 set tSC = $system.OBJ.Load(tLifecycle,"k"_$select(tVerbose:"d",1:"-d"),,.tLoadedList)
                 $$$ThrowOnError(tSC)
-                set tSC = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tLoadedList)
+                set tSC = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tLoadedList, tVerbose)
                 $$$ThrowOnError(tSC)
                 set tLoadedList = $listfromstring(tLoadedList)
                 set tLifecycleClassFound = 0

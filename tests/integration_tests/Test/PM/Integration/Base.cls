@@ -1,6 +1,6 @@
 Include %IPM.Common
 
-Class Test.PM.Integration.Base Extends %UnitTest.TestCase
+Class Test.PM.Integration.Base Extends (%UnitTest.TestCase, %IPM.Test.Utils)
 {
 
 Parameter REGISTRYNAME = "test_registry";
@@ -134,17 +134,6 @@ ClassMethod ReadXDataToModule(
 		set status = ex.AsStatus()
 	}
 	quit status
-}
-
-/// Returns the normalized path to a test data directory under `_data`.
-/// @Argument subfolders	Subdirectory names to append under `_data`.
-ClassMethod GetModuleDir(subfolders... As %String) As %String
-{
-  set testRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
-  set testRoot = ##class(%File).GetDirectory(testRoot)
-  set moduleDir = ##class(%File).Construct(testRoot, "_data", subfolders...)
-  set moduleDir = ##class(%File).NormalizeDirectory(moduleDir)
-  quit moduleDir
 }
 
 /// Returns whether a substring is found in any element of a multi-dimensional array.

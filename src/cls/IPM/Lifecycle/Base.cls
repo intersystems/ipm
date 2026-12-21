@@ -1156,8 +1156,8 @@ Method %Compile(ByRef pParams) As %Status
                 // Actually do the compile
                 if $data(tCompileArray)>1 {
                     set tCompiledSomething = 1
-                    set tStruct = $select(tVerbose:"d",1:"-d")_$select(tNoCompileLock:"-l",1:"")_tFlags
-                    set tSC = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tCompileArray, .tStruct)
+                    set tStruct = "d"_$select(tNoCompileLock:"-l",1:"")_tFlags
+                    set tSC = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tCompileArray, .tStruct, tVerbose)
                     $$$ThrowOnError(tSC)
                 }
 

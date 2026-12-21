@@ -179,7 +179,7 @@ ClassMethod LoadModuleReference(
                     kill qstruct("/compile")
                 }
                 $$$RedirectOutputToLog(tVerbose,set tSC = $system.OBJ.Load(tTmpStream.Filename,.qstruct, , .tLoaded))
-                set tSC = $$$ADDSC(tSC, ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tLoaded, .qstruct))
+                set tSC = $$$ADDSC(tSC, ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tLoaded, .qstruct, tVerbose))
             }
             set errorMsg = "", success = 0
             if $$$ISOK(tSC) {
