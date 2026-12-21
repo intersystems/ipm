@@ -320,18 +320,18 @@ ClassMethod GetLogFilesInDir(directory As %String) As %DynamicObject [ Internal 
 /// Throws an error if a file cannot be deleted.
 ClassMethod CleanLogFileDir() [ Internal ]
 {
-    Set directories = $ListBuild($Get($$$IPMTestDefaultLogDir), $Get($$$IPMTestCustomLogDir))
-    Set directoryPtr = 0
-    While $ListNext(directories, directoryPtr, directory) {
-        If directory = "" {
-            Continue
+    set directories = $listbuild($get($$$IPMTestDefaultLogDir), $get($$$IPMTestCustomLogDir))
+    set directoryPtr = 0
+    while $listnext(directories, directoryPtr, directory) {
+        if directory = "" {
+            continue
         }
-        Set files = ..GetLogFilesInDir(directory)
-        For extension = "txt", "jsonl" {
-            Set fileList = files.%Get(extension)
-            Set filePtr = 0
-            While $ListNext(fileList, filePtr, file) {
-                If '##class(%File).Delete(file) {
+        set files = ..GetLogFilesInDir(directory)
+        for extension = "txt", "jsonl" {
+            set fileList = files.%Get(extension)
+            set filePtr = 0
+            while $listnext(fileList, filePtr, file) {
+                if '##class(%File).Delete(file) {
                     $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to delete file: %1", file)))
                 }
             }
