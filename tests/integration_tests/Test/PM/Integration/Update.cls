@@ -143,7 +143,7 @@ Method TestUpdateNonMatchingTarballFails()
 
   do ..AssertModuleInstalledCorrectly(moduleToUpdate, fromVersion)
 
-  set sc = ##class(%IPM.Main).Shell(""_moduleToUpdate_" -no-log -path "_exportDir_" -v")
+  set sc = ##class(%IPM.Main).Shell("update "_moduleToUpdate_" -no-log -path "_exportDir_" -v")
   do $$$AssertStatusNotOK(sc, "Attempting to update module "_moduleToUpdate_" FAILED because the module in the path provided does not match the module to update.")
 
   do ..CleanUp()
@@ -207,7 +207,7 @@ Method TestUpdateOfUninstalledModule()
   }
 
   // Update non-existent module
-  set sc = ##class(%IPM.Main).Shell("update -v -no-log"_..#ModuleNoDependencies_" "_..#ModuleOneVersion)
+  set sc = ##class(%IPM.Main).Shell("update -v -no-log "_..#ModuleNoDependencies_" "_..#ModuleOneVersion)
   do $$$AssertStatusNotOK(sc, "Update of uninstalled module "_..#ModuleNoDependencies_" version "_..#ModuleOneVersion_" failed.")
 }
 

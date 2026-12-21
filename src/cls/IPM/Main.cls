@@ -234,8 +234,8 @@ Equivalent to running `package-database` followed by `publish`, but without need
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon update, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 <modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
-<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under. Defaults to /mgr/ipm-logs/namespace." />
-<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create a log file for this command." />
+<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under. Defaults to /mgr/ipm-logs/&lt;namespace&gt;/." />
+<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create log files for this command." />
 </command>
 
 <command name="makedeployed">
@@ -365,8 +365,8 @@ load C:\module\root\path -env C:\path\to\env1.json;C:\path\to\env2.json
 <modifier name="force" aliases="f" value="false" description="Allows the user to load a newer version of an existing module without running update steps." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon load, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
-<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under.  Defaults to /mgr/ipm-logs/namespace." />
-<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create a log file for this command." />
+<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under.  Defaults to /mgr/ipm-logs/&lt;namespace&gt;/." />
+<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create log files for this command." />
 <modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
 
 <!-- Parameters -->
@@ -496,8 +496,8 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="force" aliases="f" value="false" description="Allows the user to install a newer version of an existing module without running update steps." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon install, creates/updates the module's lock file." />
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
-<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under. Defaults to /mgr/ipm-logs/namespace." />
-<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create a log file for this command." />
+<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under. Defaults to /mgr/ipm-logs/&lt;namespace&gt;/." />
+<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create log files for this command." />
 <modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
 
 </command>
@@ -561,8 +561,8 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="purge" dataAlias="Purge" dataValue="1" description="Purge data from tables during uninstall." />
-<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under.  Defaults to /mgr/ipm-logs/namespace." />
-<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create a log file for this command." />
+<modifier name="log-dir" dataAlias="LogFileDir" value="true" description="Directory to generate log files under.  Defaults to /mgr/ipm-logs/&lt;namespace&gt;/." />
+<modifier name="no-log" dataAlias="NoLog" dataValue="1" description="Don't create log files for this command." />
 
 </command>
 
