@@ -19,7 +19,7 @@ Method OnAfterAllTests() As %Status
 /// Tests leave their modules installed, some in prod, and a later build install of one would need -force to replace it.
 Method OnAfterOneTest(testName As %String) As %Status
 {
-    for name = "fc-dep-same-resource", "fc-dep-diff-resource", "fc-no-dep", "testmodule", "fc-noslash" {
+    for name = "fc-dep-same-resource", "fc-dep-diff-resource", "fc-no-dep", "testmodule", "fc-noslash", "fc-resource-form" {
         if ##class(%IPM.Storage.Module).NameExists(name) {
             do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ name), "Uninstalled " _ name)
         }
@@ -114,6 +114,30 @@ Method TestKeepOnUninstall()
         do $$$AssertNotTrue(##class(%File).Exists(targetDir_"mine.txt"), "Deleted file resource mine.txt")
     } catch e {
         do $$$AssertStatusOK(e.AsStatus(),"An exception occurred in TestKeepOnUninstall.")
+    }
+    do ##class(%File).RemoveDirectoryTree(targetDir)
+}
+
+/// Uninstall must find the resource's source even when its stored attributes lack Name, as on some installed modules.
+Method TestUninstallWithoutNameAttribute()
+{
+    set targetDir = ##class(%File).NormalizeDirectory("../fc-resource-form/", $system.Util.ManagerDirectory())
+    set target = ##class(%File).Construct(targetDir, "a.txt")
+    try {
+        set status = ##class(%IPM.Main).Shell("install fc-resource-form")
+        do $$$AssertStatusOK(status, "Installed fc-resource-form module successfully.")
+        do $$$AssertTrue(##class(%File).Exists(target), "Copied a.txt")
+
+        set resource = ##class(%IPM.Storage.Module).NameOpen("fc-resource-form").Resources.GetAt(1)
+        do resource.Attributes.RemoveAt("Name")
+        $$$ThrowOnError(resource.%Save())
+        kill resource
+
+        set status = ##class(%IPM.Main).Shell("uninstall fc-resource-form")
+        do $$$AssertStatusOK(status, "Uninstalled fc-resource-form module successfully.")
+        do $$$AssertNotTrue(##class(%File).Exists(target), "Deleted a.txt")
+    } catch e {
+        do $$$AssertStatusOK(e.AsStatus(), "An exception occurred in TestUninstallWithoutNameAttribute.")
     }
     do ##class(%File).RemoveDirectoryTree(targetDir)
 }

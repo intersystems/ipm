@@ -248,7 +248,7 @@ Method OnPhase(
     set tVerbose = $get(pParams("Verbose"))
     if (pPhase = "Clean") {
         set pResourceHandled = 1
-        set tSource = ..ResourceReference.Module.Root _ ..Name
+        set tSource = ..GetSource()
         set tTarget = ..InstallDirectory
         do ..NormalizeNames(.tSource, .tTarget, .tTargetDir, .copyAsFile)
         if ..KeepOnUninstall {
@@ -257,7 +257,9 @@ Method OnPhase(
         }
         if 'copyAsFile {
             if ##class(%IPM.Utils.File).IsProtectedDirectory(tTarget) {
-                write !, $$$FormattedLine($$$Yellow, "WARNING: "_tTarget_" is a protected IRIS or IPM directory. Leaving it in place.")
+                if ..ResourceReference.Module.IsProd() {
+                    write !, $$$FormattedLine($$$Yellow, "WARNING: "_tTarget_" is a protected IRIS or IPM directory. Leaving it in place.")
+                }
                 return $$$OK
             }
             if ##class(%IPM.Utils.File).DirectoriesOverlap(tSource, tTarget) {

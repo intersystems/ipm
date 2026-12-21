@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `-nodev`, `-dev` on phase commands, `-DDeveloperMode`, and `-DIsKitBuild` are removed.
 - #1156: Mappings to the default routine database are created in dev and prod mode only when `-map` is given
 
+### Fixed
+- #1357: `uninstall` and `clean` delete a `FileCopy` resource's copied file when the installed resource has no stored `Name` attribute, instead of leaving it in place and warning about a protected directory with a blank path
+
 ## [0.10.11] - 2026-12-02
 
 ### Added
