@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test-app.ZPM">
+    <Module>
+      <Name>mode-test-app</Name>
+      <Version>2.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="ModeTestApp.Marker.CLS"/>
+      <Dependencies>
+        <ModuleReference>
+          <Name>mode-test-dep</Name>
+          <Version>2.0.0</Version>
+        </ModuleReference>
+        <ModuleReference>
+          <Name>mode-test-snap</Name>
+          <Version>1.0.0+snapshot</Version>
+        </ModuleReference>
+      </Dependencies>
+    </Module>
+  </Document>
+</Export>

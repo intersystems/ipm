@@ -32,6 +32,7 @@ Method CleanupCPFArtifacts()
             $listbuild("Security.Roles", "MyTestRole"),
             $listbuild("Security.Roles", roleName),
             $listbuild("Security.Resources", "MyTestResource"),
+            $listbuild("Security.Resources", "MyProdTestResource"),
             $listbuild("Security.Applications", "/csp/my-test-webapp"),
             $listbuild("Security.Applications", "/ipm/cpfwebapp") {
         try {
@@ -57,28 +58,28 @@ Method TestCPFMerge()
     set sc = ..ShellWithQuiesceRetry("load -v " _ moduleDir)
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pLoadOutput)
     do $$$AssertStatusOK(sc, "Loaded module successfully")
-    do $$$AssertTrue(..FindStringInMultiDimArray("config-globals.cpf", .pLoadOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("actions.cpf", .pLoadOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("package-mapping.cpf", .pLoadOutput))
+    do $$$AssertTrue(..OutputContains(.pLoadOutput, "config-globals.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pLoadOutput, "actions.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pLoadOutput, "package-mapping.cpf"))
 
     // During MakeDeployed, only the actions.cpf file should be merged
     do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
     set sc = ..ShellWithQuiesceRetry("cpf-merge makedeployed -v -only")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pMakeDeployedOutput)
     do $$$AssertStatusOK(sc, "MakeDeployed executed successfully")
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("config-globals.cpf", .pMakeDeployedOutput))
-    do $$$AssertTrue(..FindStringInMultiDimArray("actions.cpf", .pMakeDeployedOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("package-mapping.cpf", .pMakeDeployedOutput))
+    do $$$AssertNotTrue(..OutputContains(.pMakeDeployedOutput, "config-globals.cpf"))
+    do $$$AssertTrue(..OutputContains(.pMakeDeployedOutput, "actions.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pMakeDeployedOutput, "package-mapping.cpf"))
 
     // During custom phase "MyPhase", only the package-mapping.cpf file should be merged. Also, the SayHello Invoke should be executed.
     do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
     set sc = ..ShellWithQuiesceRetry("cpf-merge myphase -v -only")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pMyPhaseOutput)
     do $$$AssertStatusOK(sc, "MyPhase executed successfully")
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("config-globals.cpf", .pMyPhaseOutput))
-    do $$$AssertNotTrue(..FindStringInMultiDimArray("actions.cpf", .pMyPhaseOutput))
-    do $$$AssertTrue(..FindStringInMultiDimArray("package-mapping.cpf", .pMyPhaseOutput))
-    do $$$AssertTrue(..FindStringInMultiDimArray("Hello, World!", .pMyPhaseOutput))
+    do $$$AssertNotTrue(..OutputContains(.pMyPhaseOutput, "config-globals.cpf"))
+    do $$$AssertNotTrue(..OutputContains(.pMyPhaseOutput, "actions.cpf"))
+    do $$$AssertTrue(..OutputContains(.pMyPhaseOutput, "package-mapping.cpf"))
+    do $$$AssertTrue(..OutputContains(.pMyPhaseOutput, "Hello, World!"))
 
     // Verify the CPF files are merged correctly
     new $namespace
@@ -105,7 +106,7 @@ Method TestCPFMerge()
 Method TestCPFPackage()
 {
     set moduleDir = ..GetModuleDir(..#TargetModuleName)
-    set sc = ..ShellWithQuiesceRetry("load -v " _ moduleDir)
+    set sc = ..ShellWithQuiesceRetry("load -build -v " _ moduleDir)
     do $$$AssertStatusOK(sc, "Loaded module successfully")
 
     set pkgDir = ##class(%File).NormalizeDirectory("cpf-merge-pkg", $$$FileTempDir)
@@ -140,6 +141,44 @@ Method TestCPFPackage()
     do ##class(%File).RemoveDirectoryTree(extractDir)
 }
 
+Method TestProdCPFOnlyInProd()
+{
+    set moduleDir = ..GetModuleDir(..#TargetModuleName)
+    do $$$AssertStatusOK(..ShellWithQuiesceRetry("load " _ moduleDir), "Loaded module in prod")
+    do $$$AssertTrue(..ResourceExists("MyProdTestResource"), "A prod load merges prod.cpf")
+
+    do ..CleanupCPFArtifacts()
+    do $$$AssertStatusOK(..ShellWithQuiesceRetry("load " _ moduleDir _ " -build"), "Loaded module in build")
+    do $$$AssertNotTrue(..ResourceExists("MyProdTestResource"), "A build load does not merge prod.cpf")
+
+    set pkgDir = ##class(%File).NormalizeDirectory("cpf-merge-prod-pkg", $$$FileTempDir)
+    set extractDir = ##class(%File).NormalizeDirectory("cpf-merge-prod-extract", $$$FileTempDir)
+    do ##class(%File).RemoveDirectoryTree(pkgDir)
+    do ##class(%File).RemoveDirectoryTree(extractDir)
+    try {
+        do $$$AssertStatusOK(..ShellWithQuiesceRetry("package " _ ..#TargetModuleName _ " -only -path " _ pkgDir), "Packaged the build install")
+        set tgz = $extract(pkgDir, 1, *-1) _ ".tgz"
+        $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(extractDir))
+        $$$ThrowOnError(##class(%IPM.General.Archive).Extract(tgz, extractDir))
+        set prodCPF = ##class(%File).NormalizeFilename("src/cpf/prod.cpf", extractDir)
+        do $$$AssertTrue(##class(%File).Exists(prodCPF), "A build artifact ships src/cpf/prod.cpf")
+    } catch ex {
+        do $$$AssertStatusOK(ex.AsStatus(), "Exception during package verification")
+    }
+    do ##class(%File).RemoveDirectoryTree(pkgDir)
+    do ##class(%File).RemoveDirectoryTree(extractDir)
+    if $data(tgz) {
+        do ##class(%File).Delete(tgz)
+    }
+}
+
+ClassMethod ResourceExists(name As %String) As %Boolean
+{
+    new $namespace
+    set $namespace = "%SYS"
+    return ##class(Security.Resources).Exists(name)
+}
+
 Method TestSystemExpressions()
 {
     set moduleDir = ..GetModuleDir(..#TargetModuleName)
@@ -154,7 +193,7 @@ Method TestSystemExpressions()
     set sc = ..ShellWithQuiesceRetry("cpf-merge testsystemexpressions -v -only")
     do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .pOutput)
     do $$$AssertStatusOK(sc, "TestSystemExpressions phase executed successfully")
-    do $$$AssertTrue(..FindStringInMultiDimArray("system-expressions.cpf", .pOutput))
+    do $$$AssertTrue(..OutputContains(.pOutput, "system-expressions.cpf"))
 
     // Verify that system expressions were evaluated correctly
     new $namespace

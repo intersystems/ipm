@@ -1,0 +1,4 @@
+Class ModeTest.VerifyScoped
+{
+
+}

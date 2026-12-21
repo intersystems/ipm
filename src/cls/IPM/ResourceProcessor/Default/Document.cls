@@ -9,6 +9,8 @@ Parameter DESCRIPTION As STRING = "Default resource processor class for %Studio.
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "Compile,CompileAfter,Flags,ExportFlags,Directory,LoadAsDirectory,FilenameExtension,FilenameTranslateIdentifier,FilenameTranslateAssociator,Format";
 
+Parameter LOADSINVERIFY As BOOLEAN = 1;
+
 /// May be set to determine the value of <property>Extension</property> based on a static value rather than based on the resource name.
 /// The only expected use case at this point is class packages (.PKG, but Extension will be .CLS)
 Parameter EXTENSION;
@@ -65,10 +67,10 @@ Method OnPhase(
     set pResourceHandled = 0
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set tDeveloperMode = $get(pParams("DeveloperMode"),0)
+        set devMode = ..ResourceReference.Module.IsDev()
         set tName = $piece(..ResourceReference.Name,".",1,*-1)
         set tRoot = ##class(%File).NormalizeDirectory(..ResourceReference.Module.SourcesRoot, ..ResourceReference.Module.Root)
-        set tInScope = ..ResourceReference.IsInScope(pPhase,.tInCurrentPhase)
+        set tInScope = ..ResourceReference.IsActive(pPhase,.tInCurrentPhase)
         if (..Directory'="") {
             set ..DirectoryDefined = 1
         }
@@ -93,7 +95,7 @@ Method OnPhase(
             set tListNames = tListNames _ $listbuild($translate(tName, "_", ""))
             set tListNames = tListNames _ $listbuild($translate(tName, "%", ""))
             // Reload already created mappings; this covers test- and verify-scoped resources
-            if '$get(pParams("NoMapping"),0) {
+            if ##class(%IPM.General.Mode).ShouldMap(..ResourceReference.Module, .pParams) {
                 $$$ThrowOnError(..OnConfigureMappings(.pParams))
             }
             if ..LoadFromDeployedProject(tVerbose) {
@@ -121,7 +123,7 @@ Method OnPhase(
                         set tResourceDirectory = tResourceCatDirectory
                     }
 
-                    if tDeveloperMode && (..Extension '= "") && (tName '= "") {
+                    if devMode && (..Extension '= "") && (tName '= "") {
                         set ^Sources(..Extension,tName_..#NAMEPOSTFIX) = tSourcesPrefix _ tResourceDirectory
                     }
 
@@ -298,9 +300,8 @@ Method OnExportDeployedItem(
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"),0)
-        set tDeveloperMode = $get(pParams("DeveloperMode"),0)
-        if (tDeveloperMode || ('..ResourceReference.Deploy)) {
-            // Only export deployed items if they are marked for deploy, we are in a non-developer-mode context
+        if ..ResourceReference.Module.IsDev() || '..ResourceReference.Deploy {
+            // Only export deployed items if they are marked for deploy and the module is not in dev mode
             quit
         }
         quit:'##class(%IPM.Utils.Module).IsDeployableType($piece(pItemName, ".", *))
@@ -341,7 +342,9 @@ Method OnLoad(
             $select(pCompile:"/compile",1:"/nocompile")_
             $select($tlevel||..ResourceReference.Deploy:"/multicompile=0",1:"")
 
-        if ..LoadAsDirectory {
+        if ..LoadAsDirectory && ..GetNestedPaths(pFullResourcePath, .nested) {
+            set pLoadedList = ..ImportDirectorySkipping(pFullResourcePath, "*"_..FilenameExtension, tFlags, .nested)
+        } elseif ..LoadAsDirectory {
             set importSC = $system.OBJ.ImportDir(pFullResourcePath, "*"_..FilenameExtension, tFlags, .errorLog, 1, .pLoadedList)
             $$$ThrowOnError(##class(%IPM.Utils.Module).RemoveUnsupportedFileErrors(importSC, .errorLog))
             set pLoadedList = "" // ImportDir returns as an array and clears the top node
@@ -414,6 +417,84 @@ Method OnLoad(
         set tSC = e.AsStatus()
     }
     quit tSC
+}
+
+/// Returns 1 if this is a package resource with more specific package or class resources of the same module inside it
+/// that are inactive in the module's mode. Sets <var>nested</var>(path) for the lowercase path each one has under
+/// <var>directory</var>, a directory for a package and both possible file names for a class.
+Method GetNestedPaths(
+	directory As %String,
+	Output nested) As %Boolean
+{
+    kill nested
+    if $$$ucase($piece(..ResourceReference.Name, ".", *)) '= "PKG" {
+        return 0
+    }
+    set prefix = $$$ucase($piece(..ResourceReference.Name, ".", 1, *-1)) _ "."
+    set key = ""
+    for {
+        set resource = ..ResourceReference.Module.Resources.GetNext(.key)
+        quit:key=""
+        set type = $$$ucase($piece(resource.Name, ".", *))
+        continue:(type '= "PKG")&&(type '= "CLS")
+        continue:resource.IsInMode()
+        set inner = $piece(resource.Name, ".", 1, *-1)
+        continue:($extract($$$ucase(inner), 1, $length(prefix)) '= prefix)
+        set relative = $translate($extract(inner, $length(prefix) + 1, *), ..FilenameTranslateIdentifier, ..FilenameTranslateAssociator)
+        if type = "PKG" {
+            set nested($$$lcase(##class(%File).NormalizeDirectory(##class(%File).Construct(directory, relative)))) = ""
+        } else {
+            for extension = ".cls", ".xml" {
+                set nested($$$lcase(##class(%File).NormalizeFilename(##class(%File).Construct(directory, relative _ extension)))) = ""
+            }
+        }
+    }
+    return ''$data(nested)
+}
+
+/// Loads the files under <var>directory</var> matching <var>wildcard</var>, except those <var>skip</var> lists
+/// as GetNestedPaths() returns them, then compiles them if <var>flags</var> has /compile.
+/// Returns the loaded items as a comma-separated list.
+Method ImportDirectorySkipping(
+	directory As %String,
+	wildcard As %String,
+	flags As %String,
+	ByRef skip) As %String
+{
+    set loadFlags = $replace(flags, "/compile", "/nocompile")
+    set loadedList = ""
+    do ##class(%IPM.Utils.File).FindFiles(directory, wildcard, .files)
+    for i = 1:1:files {
+        set path = $list(files(i), 2)
+        continue:..IsSkippedPath(path, .skip)
+        kill errorLog, loaded
+        set loadSC = $system.OBJ.Load(path, loadFlags, .errorLog, .loaded)
+        $$$ThrowOnError(##class(%IPM.Utils.Module).RemoveUnsupportedFileErrors(loadSC, .errorLog))
+        if $get(loaded) '= "" {
+            set loadedList = loadedList _ $select(loadedList = "": "", 1: ",") _ loaded
+        }
+    }
+    if (flags [ "/compile") && (loadedList '= "") {
+        $$$ThrowOnError($system.OBJ.CompileList(loadedList, $replace(flags, "/compile", "")))
+    }
+    return loadedList
+}
+
+/// Returns 1 if <var>path</var> is a file <var>skip</var> lists or lies under a directory it lists.
+ClassMethod IsSkippedPath(
+	path As %String,
+	ByRef skip) As %Boolean
+{
+    set path = $$$lcase(path)
+    set skipped = ""
+    for {
+        set skipped = $order(skip(skipped))
+        quit:skipped=""
+        if $extract(path, 1, $length(skipped)) = skipped {
+            return 1
+        }
+    }
+    return 0
 }
 
 Method OnLoadDeployed(
@@ -504,6 +585,7 @@ Method OnResolveChildren(ByRef pResourceArray) As %Status
             set pResourceArray(tKey,"Generated") = ..ResourceReference.Generated
             set pResourceArray(tKey,"Preload") = ..ResourceReference.Preload
             set pResourceArray(tKey,"Scope") = ..ResourceReference.Scope
+            set pResourceArray(tKey,"Mode") = ..ResourceReference.Mode
             set pResourceArray(tKey,"Deploy") = ..ResourceReference.Deploy
             set pResourceArray(tKey,"RelativePath") = ..OnItemRelativePath(tKey)
         }

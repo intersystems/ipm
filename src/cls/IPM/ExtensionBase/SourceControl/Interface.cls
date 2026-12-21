@@ -181,6 +181,7 @@ ClassMethod OnMakeModuleEditable(pModule As %IPM.Storage.Module) As %Status
 }
 
 /// Invoked before build process runs
+/// pIsDev is 1 when the module is installed in dev mode.
 ClassMethod OnBeforeBuild(pIsDev As %Boolean) As %Status
 {
     quit $$$OK

@@ -9,6 +9,8 @@ Parameter DESCRIPTION As STRING = "Copies the specified directory or file  (the 
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING = "Name,InstallDirectory,Overlay,CSPApplication,Defer,KeepOnUninstall";
 
+Parameter EXPORTSFROMROOT As BOOLEAN = 1;
+
 Property Name As %String(MAXLEN = "") [ Aliases = {SourceDirectory} ];
 
 /// Path to which the directory or file (a full filename, in that case) should be copied upon installation; may contain expressions.
@@ -246,7 +248,7 @@ Method OnPhase(
     set tVerbose = $get(pParams("Verbose"))
     if (pPhase = "Clean") {
         set pResourceHandled = 1
-        set tSource = ..ResourceReference.Module.Root _ ..Name
+        set tSource = ..GetSource()
         set tTarget = ..InstallDirectory
         do ..NormalizeNames(.tSource, .tTarget, .tTargetDir, .copyAsFile)
         if ..KeepOnUninstall {
@@ -255,7 +257,9 @@ Method OnPhase(
         }
         if 'copyAsFile {
             if ##class(%IPM.Utils.File).IsProtectedDirectory(tTarget) {
-                write !, $$$FormattedLine($$$Yellow, "WARNING: "_tTarget_" is a protected IRIS or IPM directory. Leaving it in place.")
+                if ..ResourceReference.Module.IsProd() {
+                    write !, $$$FormattedLine($$$Yellow, "WARNING: "_tTarget_" is a protected IRIS or IPM directory. Leaving it in place.")
+                }
                 return $$$OK
             }
             if ##class(%IPM.Utils.File).DirectoriesOverlap(tSource, tTarget) {

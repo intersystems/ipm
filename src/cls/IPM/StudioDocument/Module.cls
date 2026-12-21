@@ -48,14 +48,7 @@ ClassMethod UpdatePersistentFromStream(
         } else {
             set tReader = ##class(%XML.Reader).%New()
             do pStream.Contents.Rewind()
-            // Preprocess the pStream contents to apply InternalXSL
-            set tXSL = ##class(%Dictionary.CompiledXData).%OpenId(..%ClassName(1)_"||InternalXSL").Data
-            set tTransformedStream = ##class(%Stream.GlobalCharacter).%New()
-            set tTransformedStream.LineTerminator = $char(10)
-            set tSC = ##class(%XML.XSLT.Transformer).TransformStream(pStream.Contents, tXSL, .tTransformedStream)
-            if $$$ISERR(tSC) {
-                quit
-            }
+            set tTransformedStream = ..TransformManifest(pStream.Contents)
 
             set tSC = tReader.OpenStream(tTransformedStream)
             if $$$ISERR(tSC) {
@@ -518,6 +511,21 @@ XData ExternalXSL
   <xsl:template match="Module/Packaging[text()='module']"/>
   <xsl:template match="Module/Deployed[text()='false']"/>
 </xsl:stylesheet>
+}
+
+/// Returns <var>source</var> with InternalXSL applied, so elements such as <code>&lt;UnitTest&gt;</code> become resources.
+/// The output is encoded bytes, so pass a binary <var>transformed</var> for the XML parser to decode them per the encoding declaration.
+ClassMethod TransformManifest(
+	source As %Stream.Object,
+	transformed As %Stream.Object = "") As %Stream.Object
+{
+    set xsl = ##class(%Dictionary.CompiledXData).%OpenId(..%ClassName(1) _ "||InternalXSL").Data
+    if '$isobject(transformed) {
+        set transformed = ##class(%Stream.GlobalCharacter).%New()
+        set transformed.LineTerminator = $char(10)
+    }
+    $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStream(source, xsl, .transformed))
+    return transformed
 }
 
 XData InternalXSL

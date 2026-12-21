@@ -16,11 +16,22 @@ Method OnAfterAllTests() As %Status
     return status
 }
 
+/// Tests leave their modules installed, some in prod, and a later build install of one would need -force to replace it.
+Method OnAfterOneTest(testName As %String) As %Status
+{
+    for name = "fc-dep-same-resource", "fc-dep-diff-resource", "fc-no-dep", "testmodule", "fc-noslash", "fc-resource-form" {
+        if ##class(%IPM.Storage.Module).NameExists(name) {
+            do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ name), "Uninstalled " _ name)
+        }
+    }
+    return $$$OK
+}
+
 Method TestModuleNoDependency()
 {
     set status = $$$OK
     try {
-        set status = ##class(%IPM.Main).Shell("install -dev fc-no-dep")
+        set status = ##class(%IPM.Main).Shell("install -build fc-no-dep")
         do $$$AssertStatusOK(status,"Installed fc-no-dep module successfully.")
         set status = ##class(%IPM.Main).Shell("fc-no-dep package -only -export-deps 1 -DPath=/usr/irissys/mgr/fc-no-dep/")
         do $$$AssertStatusOK(status,"Packaged fc-no-dep module successfully.")
@@ -42,7 +53,7 @@ Method TestModuleDependencyDifferentResourceNames()
 {
     set status = $$$OK
     try {
-        set status = ##class(%IPM.Main).Shell("install -dev fc-dep-diff-resource")
+        set status = ##class(%IPM.Main).Shell("install -build fc-dep-diff-resource")
         do $$$AssertStatusOK(status,"Installed fc-dep-diff-resource module and dependency successfully.")
         set status = ##class(%IPM.Main).Shell("fc-dep-diff-resource package -only -export-deps 1 -DPath=/usr/irissys/mgr/fc-dep-diff-resource/")
         do $$$AssertStatusOK(status,"Packaged fc-dep-diff-resource module and dependency successfully.")
@@ -66,7 +77,7 @@ Method TestDependencySameResourceName()
 {
     set status = $$$OK
     try {
-        set status = ##class(%IPM.Main).Shell("install -dev fc-dep-same-resource")
+        set status = ##class(%IPM.Main).Shell("install -build fc-dep-same-resource")
         do $$$AssertStatusOK(status,"Installed fc-dep-same-resource module and dependencies successfully.")
         set status = ##class(%IPM.Main).Shell("fc-dep-same-resource package -only -export-deps 1 -DPath=/usr/irissys/mgr/fc-dep-same-resource/")
         do $$$AssertStatusOK(status,"Packaged fc-dep-same-resource module and dependencies successfully.")
@@ -103,6 +114,30 @@ Method TestKeepOnUninstall()
         do $$$AssertNotTrue(##class(%File).Exists(targetDir_"mine.txt"), "Deleted file resource mine.txt")
     } catch e {
         do $$$AssertStatusOK(e.AsStatus(),"An exception occurred in TestKeepOnUninstall.")
+    }
+    do ##class(%File).RemoveDirectoryTree(targetDir)
+}
+
+/// Uninstall must find the resource's source even when its stored attributes lack Name, as on some installed modules.
+Method TestUninstallWithoutNameAttribute()
+{
+    set targetDir = ##class(%File).NormalizeDirectory("../fc-resource-form/", $system.Util.ManagerDirectory())
+    set target = ##class(%File).Construct(targetDir, "a.txt")
+    try {
+        set status = ##class(%IPM.Main).Shell("install fc-resource-form")
+        do $$$AssertStatusOK(status, "Installed fc-resource-form module successfully.")
+        do $$$AssertTrue(##class(%File).Exists(target), "Copied a.txt")
+
+        set resource = ##class(%IPM.Storage.Module).NameOpen("fc-resource-form").Resources.GetAt(1)
+        do resource.Attributes.RemoveAt("Name")
+        $$$ThrowOnError(resource.%Save())
+        kill resource
+
+        set status = ##class(%IPM.Main).Shell("uninstall fc-resource-form")
+        do $$$AssertStatusOK(status, "Uninstalled fc-resource-form module successfully.")
+        do $$$AssertNotTrue(##class(%File).Exists(target), "Deleted a.txt")
+    } catch e {
+        do $$$AssertStatusOK(e.AsStatus(), "An exception occurred in TestUninstallWithoutNameAttribute.")
     }
     do ##class(%File).RemoveDirectoryTree(targetDir)
 }
@@ -194,7 +229,7 @@ Method TestMakeDeployed()
 {
     set status = $$$OK
     try {
-        set status = ##class(%IPM.Main).Shell("install -dev fc-dep-same-resource")
+        set status = ##class(%IPM.Main).Shell("install -build fc-dep-same-resource")
         do $$$AssertStatusOK(status,"Installed fc-dep-same-resource module and dependencies successfully.")
         set status = ##class(%IPM.Main).Shell("makedeployed fc-dep-same-resource -r")
         do $$$AssertStatusOK(status,"makedeployed fc-dep-same-resource module and dependencies successfully.")
@@ -225,7 +260,7 @@ Method TestFileCopyScope()
     try {
         // Only the non-scoped FileCopy should activate on load
         set tModuleDir = ..GetModuleDir("packagename")
-        set status = ##class(%IPM.Main).Shell("load -verbose " _ tModuleDir)
+        set status = ##class(%IPM.Main).Shell("load -verbose -build " _ tModuleDir)
         do $$$AssertStatusOK(status,"Module successfully installed")
 
         // Neither the Scope="test" Scope="verify" file should be copied
@@ -247,7 +282,7 @@ Method TestFileCopyScope()
         do $$$AssertStatusOK(status,"Verify phase succeeded")
         // The Scope="verify" file should be copied
         do $$$AssertTrue(##class(%File).Exists(mgrDir _ "FileCopy/Scope/Test/test1.txt"), mgrDir _ "FileCopy/Scope/Test/test1.txt does exist")
-        do $$$AssertTrue(##class(%File).Exists(mgrDir _ "FileCopy/Scope/Verify/test2.txt"), mgrDir _ "FileCopy/Verify/Verify/test2.txt does exist")
+        do $$$AssertTrue(##class(%File).Exists(mgrDir _ "FileCopy/Scope/Verify/test2.txt"), mgrDir _ "FileCopy/Scope/Verify/test2.txt does exist")
 
         // Clean up by deleting the copied directory
         set dir = mgrDir _ "FileCopy/"
@@ -265,7 +300,7 @@ Method TestFileCopyExport()
         do $$$AssertStatusOK(status,"Zot repo succesfully configured")
 
         set moduleDir = ..GetModuleDir("fc-noslash")
-        set status = ##class(%IPM.Main).Shell("load -verbose " _ moduleDir)
+        set status = ##class(%IPM.Main).Shell("load -verbose -build " _ moduleDir)
         do $$$AssertStatusOK(status,"Module successfully installed")
 
         set status = ##class(%IPM.Main).Shell("publish -r zot fc-noslash -verbose")

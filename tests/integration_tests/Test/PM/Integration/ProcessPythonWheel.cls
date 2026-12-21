@@ -199,7 +199,7 @@ Method TestPackageWithPythonDeps() As %Status
     set sc = ##class(%IPM.Main).Shell("repo -fs -name localrepo -path " _ dir)
     do $$$AssertStatusOK(sc, "Configured local filesystem repo")
 
-    set sc = ##class(%IPM.Main).Shell("install -v localrepo/package-with-python-deps")
+    set sc = ##class(%IPM.Main).Shell("install -v -build localrepo/package-with-python-deps")
     do $$$AssertStatusOK(sc, "Installed module from local filesystem repo")
 
     set exportPath = ..GetRandomExportPath()
@@ -236,7 +236,7 @@ Method TestPackageWithoutPythonDeps() As %Status
     set sc = ##class(%IPM.Main).Shell("repo -fs -name localrepo -path " _ dir)
     do $$$AssertStatusOK(sc, "Configured local filesystem repo")
 
-    set sc = ##class(%IPM.Main).Shell("install -v localrepo/package-with-python-deps")
+    set sc = ##class(%IPM.Main).Shell("install -v -build localrepo/package-with-python-deps")
     do $$$AssertStatusOK(sc, "Installed module from local filesystem repo")
 
     set exportPath = ..GetRandomExportPath()
@@ -305,7 +305,7 @@ Method PublishTestHandler(
     do $$$AssertStatusOK(sc, "Configured local filesystem repo")
 
     // Install module from local filesystem repo
-    set sc = ##class(%IPM.Main).Shell("install -v localrepo/"_moduleName)
+    set sc = ##class(%IPM.Main).Shell("install -v -build localrepo/"_moduleName)
     do $$$AssertStatusOK(sc, "Installed module from local filesystem repo")
 
     // Create a remote repository for publishing

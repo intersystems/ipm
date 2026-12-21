@@ -12,6 +12,12 @@ Parameter DESCRIPTION As STRING;
 /// Comma-separated list of resource attribute names that this processor uses
 Parameter ATTRIBUTES As STRING;
 
+/// 1 if this processor's export copies files from the module root, which ship whatever the resource's Mode.
+Parameter EXPORTSFROMROOT As BOOLEAN = 0;
+
+/// 1 if OnPhase("Verify") loads this processor's Scope="verify" resources where Verify runs, so earlier phases skip them.
+Parameter LOADSINVERIFY As BOOLEAN = 0;
+
 Property ResourceReference As %IPM.Storage.ResourceReference(XMLPROJECTION = "NONE") [ Private ];
 
 Property Params [ MultiDimensional ];
@@ -209,6 +215,26 @@ Method OnAfterPhase(
 Method OnConfigureMappings(ByRef pParams) As %Status
 {
     quit $$$OK
+}
+
+/// Maps name to database in the current namespace unless it is mapped already, and reports a mapping it creates.
+/// type is PKG for a package, GBL for a global, or ALL for a routine.
+/// <example>
+/// do ..AddMapping("PKG", "MyApp.Data", ##class(%IPM.Utils.Module).GetRoutineDatabase($namespace))
+/// </example>
+ClassMethod AddMapping(
+	type As %String,
+	name As %String,
+	database As %String)
+{
+    set sc = $case(type,
+        "PKG": ##class(%IPM.Utils.Module).AddPackageMapping($namespace, name, database, , .created),
+        "GBL": ##class(%IPM.Utils.Module).AddGlobalMapping($namespace, name, database, , , , .created),
+        "ALL": ##class(%IPM.Utils.Module).AddRoutineMapping($namespace, name, "ALL", database, , .created))
+    $$$ThrowOnError(sc)
+    if created {
+        write !, $$$FormatText("Created mapping for %1 to database %2", $select(type = "GBL": "^", 1: "") _ name, database)
+    }
 }
 
 /// Subclasses that read files from the module root at install time override this to copy them

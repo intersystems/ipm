@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test-dep.ZPM">
+    <Module>
+      <Name>mode-test-dep</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="ModeTestDep.Marker.CLS"/>
+      <Resource Name="ModeTestDep.Dev.CLS" Mode="dev"/>
+      <Resource Name="ModeTestDep.Deploy.CLS" Deploy="true"/>
+      <UnitTest Name="/tests/" Package="ModeTestDep.Tests" Phase="test"/>
+      <Invoke Class="ModeTestDep.Marker" Method="Set" Phase="Activate" Mode="dev">
+        <Arg>dep-activate-dev</Arg>
+      </Invoke>
+      <Invoke Class="ModeTestDep.Marker" Method="Set" Phase="Activate" Mode="build">
+        <Arg>dep-activate-build</Arg>
+      </Invoke>
+      <Invoke Class="ModeTestDep.Marker" Method="Set" Phase="Activate" Mode="prod">
+        <Arg>dep-activate-prod</Arg>
+      </Invoke>
+    </Module>
+  </Document>
+</Export>

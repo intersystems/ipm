@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test-two.ZPM">
+    <Module>
+      <Name>mode-test-two</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="ModeTestTwo.Marker.CLS"/>
+      <!-- Independent dependencies install in name order, so mode-test-fail sorts after mode-test-dep to fail with it installed -->
+      <Dependencies>
+        <ModuleReference>
+          <Name>mode-test-dep</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+        <ModuleReference>
+          <Name>mode-test-fail</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
+    </Module>
+  </Document>
+</Export>

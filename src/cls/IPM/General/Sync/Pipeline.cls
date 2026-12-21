@@ -26,8 +26,8 @@ ClassMethod Run(
 
         set moduleName = module.Name
 
-        if 'module.DeveloperMode {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Module '%1' is not in development mode. Sync requires dev mode.", moduleName)))
+        if 'module.IsDev() {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("%1 is installed in %2 mode, so it cannot be synced. Load it again with -dev -force to switch to dev mode and keep what %2 mode installed, or uninstall %1 first for a clean switch.", moduleName, module.Mode)))
         }
 
         set root = ##class(%File).NormalizeDirectory(module.Root)
@@ -659,7 +659,6 @@ ClassMethod SyncRunTests(
             merge classInfo = byResource(idx)
             kill testParams
             merge testParams = params
-            set testParams("DeveloperMode") = 1
             $$$ThrowOnError(testResource.Processor.OnSyncRunTests(.classInfo, .testParams))
         }
     } catch e {
@@ -704,6 +703,7 @@ ClassMethod SyncCompile(module As %IPM.Storage.Module, orderedResourceList As %L
             if 'resource.Processor.%IsA("%IPM.ResourceProcessor.AbstractCompilable") {
                 continue
             }
+            // Scope only, not IsActive(), so a dev module can develop resources restricted to other modes
             if 'resource.IsInScope("Compile") {
                 continue
             }

@@ -13,7 +13,7 @@ Method TestExcludeTestsByDefault()
   try {
     set testRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
     set moduleDir = ##class(%File).NormalizeDirectory(##class(%File).GetDirectory(testRoot)_"/_data/test-output-format/")
-    set status = ##class(%IPM.Main).Shell("load "_moduleDir)
+    set status = ##class(%IPM.Main).Shell("load -build "_moduleDir)
     do $$$AssertStatusOK(status,"Loaded test-output-format module successfully.")
 
     set tempDir = ##class(%Library.File).TempFilename()_"dir"
@@ -38,7 +38,7 @@ Method TestIncludeTestsFlag()
   try {
     set testRoot = ##class(%File).NormalizeDirectory($get(^UnitTestRoot))
     set moduleDir = ##class(%File).NormalizeDirectory(##class(%File).GetDirectory(testRoot)_"/_data/test-output-format/")
-    set status = ##class(%IPM.Main).Shell("load "_moduleDir)
+    set status = ##class(%IPM.Main).Shell("load -build "_moduleDir)
     do $$$AssertStatusOK(status,"Loaded test-output-format module successfully.")
 
     set tempDir = ##class(%Library.File).TempFilename()_"dir"
@@ -88,7 +88,7 @@ Method TestIncludeTestsModuleXml()
     $$$ThrowOnError(writeStream.Write(xmlContent))
     $$$ThrowOnError(writeStream.%Save())
 
-    set status = ##class(%IPM.Main).Shell("load "_tempModuleDir)
+    set status = ##class(%IPM.Main).Shell("load -build "_tempModuleDir)
     do $$$AssertStatusOK(status,"Loaded test-output-format module with IncludeTests from module.xml.")
 
     set tempDir = ##class(%Library.File).TempFilename()_"dir"

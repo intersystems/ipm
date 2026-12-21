@@ -15,7 +15,7 @@ Method TestWebApplicationWithPathExport()
 
 		// Load the test module using Shell command
 		set moduleDirectory = ..GetModuleDir("webapp-export-test")
-		set status = ##class(%IPM.Main).Shell("load -v " _ moduleDirectory)
+		set status = ##class(%IPM.Main).Shell("load -v -build " _ moduleDirectory)
 		do $$$AssertStatusOK(status, "Loaded webapp-export-test module successfully.")
 
 		// Verify the WebApplication was created with the correct Path

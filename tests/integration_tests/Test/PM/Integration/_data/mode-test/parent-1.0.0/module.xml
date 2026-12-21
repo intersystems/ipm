@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="mode-test-parent.ZPM">
+    <Module>
+      <Name>mode-test-parent</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Dependencies>
+        <ModuleReference>
+          <Name>mode-test</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
+      <Resource Name="ModeTestParent.Marker.CLS"/>
+      <Invoke Class="ModeTestParent.Marker" Method="Set" Phase="Unconfigure" Mode="dev">
+        <Arg>parent-unconfigure-dev</Arg>
+      </Invoke>
+      <Invoke Class="ModeTestParent.Marker" Method="Set" Phase="Unconfigure" Mode="build">
+        <Arg>parent-unconfigure-build</Arg>
+      </Invoke>
+      <Invoke Class="ModeTestParent.Marker" Method="Set" Phase="Unconfigure" Mode="prod">
+        <Arg>parent-unconfigure-prod</Arg>
+      </Invoke>
+      <Invoke Class="ModeTestParent.Marker" Method="Set" Phase="Unconfigure" Mode="dev,build">
+        <Arg>parent-unconfigure-devbuild</Arg>
+      </Invoke>
+      <Invoke Class="ModeTestParent.Marker" Method="Set" Phase="Unconfigure">
+        <Arg>parent-unconfigure-none</Arg>
+      </Invoke>
+    </Module>
+  </Document>
+</Export>

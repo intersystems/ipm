@@ -26,6 +26,7 @@ Method SaveResult(duration)
 }
 
 /// Loads unit test classes from a directory without compiling or running them. (Other debug loading approaches would compile them.)
+/// pLoadedList returns the documents loaded from every subdirectory, comma-separated.
 ClassMethod LoadTestDirectory(
 	pRootDirectory As %String,
 	pVerbose As %Boolean = 0,
@@ -44,7 +45,10 @@ ClassMethod LoadTestDirectory(
                 quit
             }
             // If no format provided, load only XML to support backwards compatability
-            $$$ThrowOnError($system.OBJ.LoadDir(tDirectory, "k" _ $select(pVerbose:"/display",1:"/nodisplay"),,,.pLoadedList))
+            $$$ThrowOnError($system.OBJ.LoadDir(tDirectory, "k" _ $select(pVerbose:"/display",1:"/nodisplay"),,,.directoryLoaded))
+            if directoryLoaded '= "" {
+                set pLoadedList = pLoadedList _ $select(pLoadedList = "": "", 1: ",") _ directoryLoaded
+            }
         }
     } catch e {
         set tSC = e.AsStatus()

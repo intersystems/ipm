@@ -14,7 +14,7 @@ Method OnBeforeAllTests() As %Status
     // Sharing the archive is safe because neither test modifies it.
     set folder = ..GetModuleDir("deployed-mappings")
     set outDir = ##class(%File).ManagerDirectory() _ "deployed-mappings-" _ $job
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ folder _ " -dev"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ folder _ " -build"))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ ..#ModuleName _ " -only -path " _ outDir))
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ ..#ModuleName))
     set ..ArchivePath = outDir _ ".tgz"
@@ -69,7 +69,7 @@ Method AssertReachable()
 
 Method TestDeployedCodeUsesResourceMappings()
 {
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..ArchivePath))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..ArchivePath _ " -map"))
     do ..AssertReachable()
     set defaultDir = ##class(%IPM.Utils.Module).GetRoutineDatabaseDir($namespace)
     do $$$AssertEquals($piece(##class(%SYS.Namespace).GetRoutineDest(, "DeployMapR.Routine"), "^", 2, *), defaultDir)

@@ -411,7 +411,9 @@ Method DeleteCSPApp(pVerbose As %Boolean = 0) As %Status [ Internal ]
         // Only try to purge files if the directory exists.
         set purgeFiles = (..Directory '= "") && ##class(%File).DirectoryExists(..Directory)
         if purgeFiles && ##class(%IPM.Utils.File).IsProtectedDirectory(..Directory) {
-            write !, $$$FormattedLine($$$Yellow, "WARNING: "_..Directory_" is a protected IRIS or IPM directory. Leaving it in place.")
+            if ..ResourceReference.Module.IsProd() {
+                write !, $$$FormattedLine($$$Yellow, "WARNING: "_..Directory_" is a protected IRIS or IPM directory. Leaving it in place.")
+            }
             set purgeFiles = 0
         }
         // An application whose Directory is its resource folder serves the module's source in place.

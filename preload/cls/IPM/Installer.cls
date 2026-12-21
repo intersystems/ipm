@@ -125,9 +125,8 @@ ClassMethod ZPMInit(
 
 ClassMethod ZPMLoad(pDirectoryName)
 {
-    // Explicitly force DeveloperMode to 0 to avoid loading tests
-    // Do not map here when installed from installer; that's handled via Installer XDatas if/when needed
-    quit ##class(%IPM.Main).Shell("load "_pDirectoryName_" -DDeveloperMode=0 -DNoMapping=1")
+    // No mode flag: a fresh install is prod, which neither loads tests nor maps, and a reinstall keeps its mode
+    quit ##class(%IPM.Main).Shell("load "_pDirectoryName)
 }
 
 ClassMethod MapIfLegacy()

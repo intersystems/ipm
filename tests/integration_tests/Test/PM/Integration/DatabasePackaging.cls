@@ -15,10 +15,6 @@ Property PackageOutputDir As %String;
 /// wiped per test. Created in OnBeforeAllTests, removed in OnAfterAllTests.
 Property SharedPackageDir As %String;
 
-/// Globals databases created per-test — cleaned up in OnAfterOneTest.
-/// Separate from the routines DB so dismounting during package-database doesn't lose IPM metadata.
-Property CreatedGlobalsDatabases As %List;
-
 /// Web applications any test in this class causes to be created, by name. They live in %SYS, so
 /// deleting the namespace one points at does not remove it; they are deleted in OnAfterAllTests.
 /// Register with AddWebAppForDeletion before the call that creates one, so an assertion failure
@@ -53,45 +49,6 @@ Property SharedNS1 As %String;
 /// module in this namespace (e.g. lune, pycparser, six are already taken).
 Property SharedNS2 As %String;
 
-/// Globals databases for shared namespaces — tracked separately since they outlive individual tests.
-/// Cleaned up in OnAfterAllTests.
-Property SharedGlobalsDatabases As %List;
-
-/// Directory this fixture puts a test-created database in, by the convention CreateTestNamespace
-/// uses when it makes one. Deliberately not a Config.Databases lookup: cleanup paths run when the
-/// entry is already gone, or was never created because a previous run died early.
-/// Not named Test* — %UnitTest.TestCase would run it as a test case.
-ClassMethod FixtureDatabaseDirectory(dbName As %String) As %String
-{
-    quit ##class(%Library.File).NormalizeDirectory(##class(%Library.File).ManagerDirectory() _ dbName)
-}
-
-/// Dismounts and deletes a database CreateTestNamespace created, then removes its directory.
-/// Tolerates a database that is already partly or wholly gone.
-ClassMethod DeleteFixtureDatabase(dbName As %String) As %Status
-{
-    set dbPath = ..FixtureDatabaseDirectory(dbName)
-    set ns = $namespace
-    set sc = $$$OK
-    try {
-        set $namespace = "%SYS"
-        do ##class(SYS.Database).DismountDatabase(dbPath)
-        if ##class(Config.Databases).Exists(dbName) {
-            $$$ThrowOnError(##class(Config.Databases).Delete(dbName))
-        }
-        if ##class(%Library.File).Exists(##class(%Library.File).NormalizeFilename("IRIS.DAT", dbPath)) {
-            $$$ThrowOnError(##class(SYS.Database).DeleteDatabase(dbPath))
-        }
-    } catch ex {
-        set sc = ex.AsStatus()
-    }
-    set $namespace = ns
-    if ##class(%Library.File).DirectoryExists(dbPath) {
-        do ##class(%IPM.Utils.File).RemoveDirectoryTree(dbPath)
-    }
-    quit sc
-}
-
 /// Cached .tgz paths for modules packaged identically by more than one test, keyed by module name.
 /// Reuse is safe: `load <tgz>` extracts to a temp directory and copies from there, so the archive
 /// itself is never modified by an install (including the swap and tamper flows).
@@ -103,7 +60,6 @@ Method OnBeforeAllTests() As %Status
     set ..OriginalNamespace = $namespace
     set ..SharedNS1 = ""
     set ..SharedNS2 = ""
-    set ..SharedGlobalsDatabases = ""
     set ..WebAppsForDeletion = ""
     set ..PathsForDeletion = ""
 
@@ -117,7 +73,7 @@ Method OnBeforeAllTests() As %Status
         set ns = "TESTDBPKGNS" _ i
         do ##class(%IPM.Test.Utils).DeleteNamespace(ns)
         // Best-effort: there is usually nothing left from a previous clean run.
-        do ..DeleteFixtureDatabase(ns _ "G")
+        do ##class(%IPM.Test.Utils).DeleteGlobalsDatabase(ns)
     }
     quit $$$OK
 }
@@ -127,7 +83,6 @@ Method OnBeforeAllTests() As %Status
 Method OnBeforeOneTest() As %Status
 {
     set ..CreatedNamespaces = ""
-    set ..CreatedGlobalsDatabases = ""
     set ..PackageOutputDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "pkg-test-output")
     if ##class(%Library.File).DirectoryExists(..PackageOutputDir) {
         do ##class(%IPM.Utils.File).RemoveDirectoryTree(..PackageOutputDir)
@@ -147,12 +102,7 @@ Method OnAfterOneTest() As %Status
         set ns = $listget(..CreatedNamespaces, i)
         if (ns '= "") {
             set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(ns))
-        }
-    }
-    for i=1:1:$listlength(..CreatedGlobalsDatabases) {
-        set dbName = $listget(..CreatedGlobalsDatabases, i)
-        if dbName '= "" {
-            set sc = $$$ADDSC(sc, ..DeleteFixtureDatabase(dbName))
+            set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteGlobalsDatabase(ns))
         }
     }
     return sc
@@ -187,22 +137,15 @@ Method OnAfterAllTests() As %Status
         }
     }
 
-    if ..SharedNS1 '= "" {
-        set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(..SharedNS1))
-    }
-    if ..SharedNS2 '= "" {
-        set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(..SharedNS2))
+    for ns = ..SharedNS1, ..SharedNS2 {
+        if ns '= "" {
+            set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteNamespace(ns))
+            set sc = $$$ADDSC(sc, ##class(%IPM.Test.Utils).DeleteGlobalsDatabase(ns))
+        }
     }
 
     if (..SharedPackageDir '= "") && ##class(%Library.File).DirectoryExists(..SharedPackageDir) {
         do ##class(%IPM.Utils.File).RemoveDirectoryTree(..SharedPackageDir)
-    }
-
-    for i=1:1:$listlength(..SharedGlobalsDatabases) {
-        set dbName = $listget(..SharedGlobalsDatabases, i)
-        if dbName '= "" {
-            set sc = $$$ADDSC(sc, ..DeleteFixtureDatabase(dbName))
-        }
     }
 
     return sc
@@ -213,63 +156,19 @@ Method OnAfterAllTests() As %Status
 /// package-database or database swap without losing IPM metadata globals.
 Method CreateTestNamespace(pNamespace As %String) As %Status
 {
-    // Create the standard namespace (initially Globals=pNamespace, Routines=pNamespace)
-    set sc = ##class(%IPM.Test.Utils).CreateNamespace(pNamespace, 0)
-    if $$$ISERR(sc) {
-        return sc
-    }
+    set sc = ##class(%IPM.Test.Utils).CreateNamespaceWithGlobalsDatabase(pNamespace)
+    // Tracked even on failure, so OnAfterOneTest removes whatever part was created
     set ..CreatedNamespaces = ..CreatedNamespaces _ $listbuild(pNamespace)
-
-    // Create a dedicated globals database so dismounting the routines DB
-    // during packaging or swap doesn't lose IPM metadata (^IPM.Storage.*)
-    set globalsDBName = pNamespace _ "G"
-    // Resolved before the %SYS switch below, which cannot dispatch to this class.
-    set globalsPath = ..FixtureDatabaseDirectory(globalsDBName)
-    // Leftover state from a previous test run
-    do ..DeleteFixtureDatabase(globalsDBName)
-    set sc = $$$OK
-    try {
-        new $namespace
-        set $namespace = "%SYS"
-
-        if '##class(%Library.File).CreateDirectory(globalsPath, .result) {
-            set tMsg = "Failed to create globals DB directory: " _ result
-            $$$ThrowStatus($$$ERROR($$$GeneralError, tMsg))
-        }
-
-        $$$ThrowOnError(##class(SYS.Database).CreateDatabase(globalsPath))
-
-        set dbProps("Directory") = globalsPath
-        set dbProps("MountRequired") = 1
-        $$$ThrowOnError(##class(Config.Databases).Create(globalsDBName, .dbProps))
-
-        set mountSC = ##class(SYS.Database).MountDatabase(globalsPath)
-        if $$$ISERR(mountSC) && '$system.Status.Equals(mountSC, $$$ERRORCODE($$$AlreadyMounted)) {
-            $$$ThrowOnError(mountSC)
-        }
-
-        $$$ThrowOnError(##class(Config.Namespaces).Get(pNamespace, .nsProps))
-        set nsProps("Globals") = globalsDBName
-        $$$ThrowOnError(##class(Config.Namespaces).Modify(pNamespace, .nsProps))
-
-        set ..CreatedGlobalsDatabases = ..CreatedGlobalsDatabases _ $listbuild(globalsDBName)
-    } catch ex {
-        set sc = ex.AsStatus()
-    }
     return sc
 }
 
 /// Moves the namespace CreateTestNamespace just registered from per-test tracking to shared
 /// tracking, so OnAfterOneTest does not tear down a namespace later tests still need.
-/// Call immediately after CreateTestNamespace — it operates on the last entry of each list.
+/// Call immediately after CreateTestNamespace — it operates on the last entry of the list.
 Method PromoteLastCreatedToShared()
 {
     set lastIdx = $listlength(..CreatedNamespaces)
     set ..CreatedNamespaces = $list(..CreatedNamespaces, 1, lastIdx - 1)
-    set lastIdx = $listlength(..CreatedGlobalsDatabases)
-    set lastDB = $list(..CreatedGlobalsDatabases, lastIdx)
-    set ..CreatedGlobalsDatabases = $list(..CreatedGlobalsDatabases, 1, lastIdx - 1)
-    set ..SharedGlobalsDatabases = ..SharedGlobalsDatabases _ $listbuild(lastDB)
 }
 
 /// Records a web application name for deletion in OnAfterAllTests.
@@ -307,11 +206,11 @@ Method GetOrCreateSharedNS1() As %String
 
     new $namespace
     set $namespace = ns
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ depModuleDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ simpleDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ withDepsDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ testsDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ invokesDir))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ depModuleDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ simpleDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ withDepsDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ testsDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ invokesDir _ " -build"))
     // Configure the local zot ORAS registry once for ORAS-related tests
     $$$ThrowOnError(##class(%IPM.Main).Shell("repo -o -name zot -url http://oras:5000"))
 
@@ -346,10 +245,10 @@ Method GetOrCreateSharedNS2() As %String
 
     new $namespace
     set $namespace = ns
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ mixPyDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ depResDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ mainResDir))
-    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ nsWebAppDir))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ mixPyDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ depResDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ mainResDir _ " -build"))
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ nsWebAppDir _ " -build"))
 
     set ..SharedNS2 = ns
     quit ns
@@ -444,7 +343,7 @@ Method TestPackageAndInstallWithTestResources()
     set withTestsNS = "TESTDBWITHTESTSPKG"
     do $$$AssertStatusOK(..CreateTestNamespace(withTestsNS), "Created with-tests packaging namespace")
     set $namespace = withTestsNS
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ testsModuleDir), "Loaded module-with-tests from source")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ testsModuleDir _ " -build"), "Loaded module-with-tests from source")
     set withTestsPackage = ..PackageDatabase("module-with-tests", , "-include-tests", withTestsDir)
 
     do ..InstallDatabasePackage("TESTDBTESTINS1", withTestsPackage)
@@ -492,6 +391,13 @@ Method TestPackagingAndInstallValidation()
     // The record is saved once module.xml loads, so a pre-swap rejection must roll it back.
     do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("simple-db-module"), "No module record left behind by a pre-swap rejection")
 
+    // Test: A database package installs only in prod, refused before a dev install writes anything
+    for mode = "dev", "build" {
+        set sc = ##class(%IPM.Main).Shell("load " _ packageFile _ " -swap-db -" _ mode)
+        do $$$AssertTrue($system.Status.GetErrorText(sc) [ "installs only in prod mode", "Database package refused in " _ mode _ " mode")
+        do $$$AssertNotTrue(##class(%IPM.Storage.Module).NameExists("simple-db-module"), "No module record left behind in " _ mode _ " mode")
+    }
+
     // Test: Missing deps/ directory fails validation
     set missingDepsDir = ..ExtractPackage(packageFile, "missing-deps-extract")
     do ##class(%Library.File).RemoveDirectoryTree(##class(%Library.File).NormalizeDirectory("deps", missingDepsDir))
@@ -528,7 +434,7 @@ Method TestPackagingAndInstallValidation()
     set sc = ##class(%IPM.Main).Shell("load " _ badMapPackage _ " -swap-db")
     do $$$AssertTrue($system.Status.GetErrorText(sc) [ "DBPKGNOSUCHDB", "<Mapping> with a missing source database rejected by validation")
 
-    // A swap leaves a backup behind, so none here means none of the four rejections swapped.
+    // A swap leaves a backup behind, so none here means none of the rejections swapped.
     do $$$AssertEquals(..CountBackupFiles(installNS), 0, "No DB swap occurred — every rejection is pre-swap")
 }
 
@@ -545,6 +451,8 @@ Method TestUpgradeSourceToDatabase()
     do $$$AssertStatusOK(..CreateTestNamespace(installNS), "Created installation namespace")
     set $namespace = installNS
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ sourcePackage), "Installed source package")
+    set sc = ##class(%IPM.Main).Shell("package-database simple-db-module -path " _ ..PackageOutputDir _ "from-prod/")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "cannot be packaged", "package-database refuses a prod install")
 
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("update simple-db-module -path " _ dbPackage _ " -swap-db"), "Upgraded from source to database package")
     set module = ##class(%IPM.Storage.Module).NameOpen("simple-db-module")
@@ -674,16 +582,16 @@ Method TestUpdateWithChangedDependencyTree()
     set $namespace = packagingNS
 
     // --- Package v1: deptree-dropped (-> deptree-leaf) and deptree-stable 1.0.0 ---
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ leafDir), "Loaded deptree-leaf")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ droppedDir), "Loaded deptree-dropped")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ stableV1Dir), "Loaded deptree-stable 1.0.0")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ parentV1Dir), "Loaded deptree-parent 1.0.0")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ leafDir _ " -build"), "Loaded deptree-leaf")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ droppedDir _ " -build"), "Loaded deptree-dropped")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ stableV1Dir _ " -build"), "Loaded deptree-stable 1.0.0")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ parentV1Dir _ " -build"), "Loaded deptree-parent 1.0.0")
     set v1Package = ..PackageDatabase("deptree-parent")
 
     // --- Reshape the tree in the packaging NS, then package v2 ---
     // deptree-added and deptree-extra are new; deptree-stable gains the deptree-extra edge at 2.0.0.
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ extraDir), "Loaded deptree-extra")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ addedDir), "Loaded deptree-added")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ extraDir _ " -build"), "Loaded deptree-extra")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ addedDir _ " -build"), "Loaded deptree-added")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("update deptree-stable -path " _ stableV2Dir), "Updated deptree-stable to 2.0.0")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("update deptree-parent -path " _ parentV2Dir), "Updated deptree-parent to 2.0.0")
 
@@ -807,12 +715,12 @@ Method TestMappingsAndPostSwapFailure()
     do $$$AssertStatusOK(..CreateTestNamespace(packagingNS), "Created packaging namespace")
     new $namespace
     set $namespace = packagingNS
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depMapDir), "Loaded dep-with-mapping")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ v1Dir), "Loaded module-with-mappings 1.0.0")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depMapDir _ " -build"), "Loaded dep-with-mapping")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ v1Dir _ " -build"), "Loaded module-with-mappings 1.0.0")
     set v1Package = ..PackageDatabase("module-with-mappings")
 
     // The package ships whatever is in the namespace, so the dropped dependency has to leave it.
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depCPFDir), "Loaded dep-with-cpf")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -v " _ depCPFDir _ " -build"), "Loaded dep-with-cpf")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("update module-with-mappings -path " _ v2Dir), "Updated module-with-mappings to 2.0.0")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall dep-with-mapping"), "Uninstalled the dropped dependency")
     set v2Package = ..PackageDatabase("module-with-mappings", "2.0.0")

@@ -48,6 +48,7 @@ Method PersistToTwin() As %Status
             set ..PersistedTwin.SourceDetails = ..SourceDetails
             set ..PersistedTwin.Success = ..Success
             set ..PersistedTwin.Committed = ..Committed
+            set ..PersistedTwin.Mode = ..Mode
             set ..PersistedTwin.Phases = ..Phases
             // Mark as finalized and record should be locked
             set ..PersistedTwin.Finalized = 1
@@ -119,6 +120,9 @@ Storage Default
 </Value>
 <Value name="15">
 <Value>PersistedTwin</Value>
+</Value>
+<Value name="16">
+<Value>Mode</Value>
 </Value>
 </Data>
 <DataLocation>^IRIS.Temp.HistoryTempD</DataLocation>

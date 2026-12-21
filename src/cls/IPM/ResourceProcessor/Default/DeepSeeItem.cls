@@ -57,7 +57,7 @@ Method OnPhase(
 	ByRef pParams,
 	Output pResourceHandled As %Boolean = 0) As %Status
 {
-    set tInScope = ..ResourceReference.IsInScope(pPhase,.tInCurrentPhase)
+    set tInScope = ..ResourceReference.IsActive(pPhase,.tInCurrentPhase)
     if (..ResourceReference.Name '[ "*") || '(((pPhase = "Reload") && tInScope) || tInCurrentPhase) || ..ResourceReference.Generated || ..ResourceReference.Preload {
         quit ##super(pPhase, .pParams, .pResourceHandled)
     }

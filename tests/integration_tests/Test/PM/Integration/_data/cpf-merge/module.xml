@@ -10,6 +10,9 @@
       <!-- By default, the CPF merge happens right before Initialize -->
       <CPF Name="config-globals.cpf"/>
 
+      <!-- Merged only in a prod install -->
+      <CPF Name="prod.cpf" Mode="prod"/>
+
       <!-- Optionally, make it happen after MakeDeployed -->
       <CPF Name="actions.cpf" Directory="custom-cpf-directory" Phase="MakeDeployed" When="After"/>
 

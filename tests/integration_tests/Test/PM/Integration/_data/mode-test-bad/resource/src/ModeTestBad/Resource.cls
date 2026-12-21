@@ -1,0 +1,4 @@
+Class ModeTestBad.Resource
+{
+
+}

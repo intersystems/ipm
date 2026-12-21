@@ -47,8 +47,8 @@ Method OnAfterPhase(
         set tVerbose = $get(pParams("Verbose"))
         set tUnitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
         if (pPhase = "Reload") {
-            // Only load unit tests if we're in developer mode.
-            if $get(pParams("DeveloperMode")) {
+            // Only load unit tests if we're in dev mode.
+            if ..ResourceReference.Module.IsDev() {
                 // LoadTestDirectory rather than recursive $System.OBJ.LoadDir to omit _ directories.
                 set tSC = ##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir,tVerbose,.tLoadedList,..Format)
                 $$$ThrowOnError(tSC)
@@ -90,6 +90,16 @@ Method TestsShouldRun(
     quit tPathMatch && ($listfind(..Phase,$zconvert(pPhase,"L")) > 0)
 }
 
+/// Returns whether the unit test package has any classes, or the unit test class exists.
+Method AreTestsLoaded() As %Boolean
+{
+    if (..Package '= "") {
+        set prefix = ..Package _ "."
+        return ($extract($order(^oddDEF(prefix)), 1, $length(prefix)) = prefix)
+    }
+    return $$$defClassDefined(..Class)
+}
+
 Method OnPhase(
 	pPhase As %String,
 	ByRef pParams,
@@ -116,20 +126,26 @@ Method OnPhase(
                 set suppressor = ##class(%IPM.Utils.OutputSuppressor).%New()
             }
 
+            // Delete tests this phase loads so package does not export them. A dev install keeps them
+            // because the version on disk is the authority.
+            set keepTests = ..ResourceReference.Module.IsDev() || ..AreTestsLoaded()
+
             // Ensure unit tests and related classes are loaded.
             set tUnitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
             if $data(pParams("UnitTest","Case"), earlyCase)#2 {
                 // Load the full directory so base classes are available before compiling the target case.
-                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, , ..Format))
+                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, .loadedList, ..Format))
             } elseif $data(pParams("UnitTest","Suite"), earlySuite)#2 {
                 set suiteDir = ##class(%File).NormalizeDirectory(tUnitTestDir_$replace(earlySuite,".","\"))
-                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(suiteDir, tVerbose, , ..Format))
+                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(suiteDir, tVerbose, .loadedList, ..Format))
             } else {
-                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, , ..Format))
+                $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(tUnitTestDir, tVerbose, .loadedList, ..Format))
+            }
+            if 'keepTests {
+                set testsToDelete = loadedList
             }
 
             set tCompileFlags = "ck"_$select(tVerbose:"d",1:"-d")
-            set tDoDelete = 1
             set tTestSpec = ""
             if (..Package '= "") {
                 if $data(pParams("UnitTest","Case"), tTestCase)#2 {
@@ -149,14 +165,6 @@ Method OnPhase(
                         quit
                     }
                     $$$ThrowOnError($system.OBJ.CompilePackage(..Package, tCompileFlags))
-                }
-
-                // See if package contains any classes.
-                // If it does, we won't delete the classes after running the test.
-                // It's assumed that the version of these classes on disk is the authority.
-                set tNextClass = $order(^oddDEF(..Package_"."))
-                if ($extract(tNextClass,1,$length(..Package)) = ..Package) {
-                    set tDoDelete = 0
                 }
 
                 set tUnitTestDir = ##class(%File).NormalizeDirectory(tUnitTestDir)
@@ -179,12 +187,6 @@ Method OnPhase(
                 }
             } elseif (..Class '= "") {
                 $$$ThrowOnError($system.OBJ.Compile(..Class, tCompileFlags))
-                // See if class exists.
-                // If it does, we won't delete the class after running the test.
-                // It's assumed that the version on disk is the authority.
-                if $$$comClassDefined(..Class) {
-                    set tDoDelete = 0
-                }
 
                 // Since this is only a class, we do not support "Suite" or "Case".
                 // Only support "Method"
@@ -199,9 +201,9 @@ Method OnPhase(
                     set tTestSpec = tTestSpec_":"_tTestMethod
                 }
             }
-            if 'tDoDelete {
-                set tFlags = tFlags_"/nodelete"
-            }
+            // Keeps every test loaded until the whole run ends, because a subdirectory's classes can extend its
+            // parent directory's. DeleteLoadedTests removes them after the run.
+            set tFlags = tFlags_"/nodelete"
 
             set tFlags = tFlags_$get(pParams("UnitTest","Flags"))
 
@@ -234,7 +236,31 @@ Method OnPhase(
         set tSC = e.AsStatus()
     }
     if $data(tOldUnitTestRoot,^UnitTestRoot) // Restore ^UnitTestRoot
+    if $get(testsToDelete) '= "" {
+        set tSC = $$$ADDSC(tSC, ..DeleteLoadedTests(testsToDelete, $get(tVerbose)))
+    }
     quit tSC
+}
+
+/// Deletes the comma-separated documents <method>LoadTestDirectory</method> loaded that still exist.
+/// The verify phase uninstalls every module after its tests, which already deletes test documents that are also module resources.
+ClassMethod DeleteLoadedTests(
+	loadedList As %String,
+	verbose As %Boolean) As %Status [ Private ]
+{
+    set sc = $$$OK
+    set qspec = $select(verbose: "d", 1: "-d")
+    for i = 1:1:$length(loadedList, ",") {
+        set document = $piece(loadedList, ",", i)
+        continue:'##class(%Library.RoutineMgr).Exists(document)
+        if $zconvert($piece(document, ".", *), "U") = "CLS" {
+            set deleteSC = $system.OBJ.Delete($piece(document, ".", 1, *-1), qspec)
+        } else {
+            set deleteSC = ##class(%Library.RoutineMgr).Delete(document)
+        }
+        set sc = $$$ADDSC(sc, deleteSC)
+    }
+    return sc
 }
 
 /// Shared result-reporting tail for OnPhase and OnSyncRunTests: resolves the test-run's log
@@ -418,22 +444,31 @@ Method OwnsClassName(className As %String) As %Boolean
     quit (className = ..Package) || ($extract(className, 1, $length(..Package) + 1) = (..Package _ "."))
 }
 
+/// Loads the unit test directory and compiles the declared Package or Class, without running any tests.
+Method LoadTests(verbose As %Boolean = 0)
+{
+    set unitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root _ ..ResourceReference.Name)
+    $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(unitTestDir, verbose, , ..Format))
+    // A directory without the declared tests is not an error, but compiling them would fail with "Nothing to compile"
+    quit:'..AreTestsLoaded()
+    set flags = "ck" _ $select(verbose: "d", 1: "-d")
+    if ..Package '= "" {
+        $$$ThrowOnError($system.OBJ.CompilePackage(..Package, flags))
+    } elseif ..Class '= "" {
+        $$$ThrowOnError($system.OBJ.Compile(..Class, flags))
+    }
+}
+
 Method OnSync(ByRef modifiedPaths, ByRef deletedPaths, ByRef params, Output handled As %Boolean = 0) As %Status
 {
     set sc = $$$OK
     set handled = 1
     try {
         set verbose = $get(params("Verbose"))
-        set unitTestDir = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root _ ..ResourceReference.Name)
 
         // Reload all test files in the directory, then compile so %Extends checks are valid below.
         // New test classes may not yet be in ^oddDEF, so we can't limit to changed files here.
-        $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(unitTestDir, verbose, .loadedList, ..Format))
-        if ..Package '= "" {
-            $$$ThrowOnError($system.OBJ.CompilePackage(..Package, "ck"_$select(verbose:"d",1:"-d")))
-        } elseif ..Class '= "" {
-            $$$ThrowOnError($system.OBJ.Compile(..Class, "ck"_$select(verbose:"d",1:"-d")))
-        }
+        do ..LoadTests(verbose)
 
         // Record changed TestCase subclasses for SyncRunTests.
         // relPath is relative to module root (e.g. "tests/unit/SyncTest/Tests/Trivial.cls").

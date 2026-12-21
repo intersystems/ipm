@@ -440,7 +440,7 @@ Method SingleFailedUpdateTest(
 /// @argument updateStepsToRun    Array of [className, methodName, isPrimaryOnlyStep] update steps that exist in the new version of the module POST-update
 /// @argument fromVersion         Version of module to install
 /// @argument toVersion           Version of module to which to update
-/// @argument developerMode       1 if update should be run with -dev flag, 0 otherwise
+/// @argument developerMode       1 if update should be run with -dev -force, 0 otherwise
 /// @argument pathToModule        Path to the module tarball to load
 Method SingleNormalUpdateTest(
 	moduleName As %String,
@@ -473,7 +473,7 @@ Method SingleNormalUpdateTest(
   }
 
   // Update module (with appropriate flags)
-  set devFlag = $select(developerMode: "-dev ", 1: "")
+  set devFlag = $select(developerMode: "-dev -force ", 1: "")
   set pathFlag = $select((pathToModule '= ""): "-path "_pathToModule_".tgz ", 1: "")
   set sc = ##class(%IPM.Main).Shell("update -v "_devFlag_pathFlag_moduleName_" "_toVersion)
   do $$$AssertStatusOK(sc, "Updated module "_moduleName_" without error")
@@ -545,7 +545,7 @@ Method AssertModulePackagedCorrectly(
 	packageDir As %String)
 {
     // Initial install of module (necessary to be able to package)
-    set sc = ##class(%IPM.Main).Shell("install "_moduleName_" "_version)
+    set sc = ##class(%IPM.Main).Shell("install -build "_moduleName_" "_version)
     do $$$AssertStatusOK(sc,"Installed "_moduleName_" version = "_version_" successfully for packaging.")
 
     // Package module
@@ -606,7 +606,7 @@ Method TestInterchangeableNameUpdate()
     set moduleDir = ..GetModuleDir(..#Folder)
     // Test 1: Publish with default name, update with external name
     $$$ThrowOnError(##class(%IPM.Main).Shell("repo -o -name zot -url http://oras:5000"))
-    $$$ThrowOnError(##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.2")))
+    $$$ThrowOnError(##class(%IPM.Main).Shell($$$FormatText("load %1 -build", moduleDir _ "/0.0.2")))
 
     // Publish module
     $$$ThrowOnError(##class(%IPM.Main).Shell("publish " _ ..#DefaultName _ " -verbose -r zot"))
@@ -629,8 +629,8 @@ Method TestInterchangeableNameUpdate()
     set sc = ##class(%IPM.Main).Shell("install " _ ..#DefaultName)
     do $$$AssertStatusNotOK(sc, "Correctly failed to install after unpublish")
 
-    // Test 2: Publish with external name, update with default name
-    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1", moduleDir _ "/0.0.2"))
+    // Test 2: Publish with external name, update with default name. Replaces the prod install the update left.
+    set sc = ##class(%IPM.Main).Shell($$$FormatText("load %1 -build -force", moduleDir _ "/0.0.2"))
     do $$$AssertStatusOK(sc, "Loaded module succesfully!")
 
     // Publish module

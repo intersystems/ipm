@@ -19,8 +19,8 @@ Method TestEmptyDirectoryWarns()
         do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
 
         do $$$AssertStatusOK(sc, "test phase succeeds with an empty unit test directory")
-        do $$$AssertTrue(..FindStringInMultiDimArray("WARNING", .output), "test phase prints a warning")
-        do $$$AssertTrue(..FindStringInMultiDimArray("UnitTestDir.Empty", .output), "warning names the empty package")
+        do $$$AssertTrue(..OutputContains(.output, "WARNING"), "test phase prints a warning")
+        do $$$AssertTrue(..OutputContains(.output, "UnitTestDir.Empty"), "warning names the empty package")
     } catch e {
         do $$$AssertStatusOK(e.AsStatus())
     }

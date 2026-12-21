@@ -12,7 +12,7 @@ Method TestGlobalsPackageWithSourcesRoot()
         // Ensure clean state before loading from source
         do ##class(%IPM.Main).Shell("uninstall globals-test")
 
-        set sc = ##class(%IPM.Main).Shell("load " _ moduleDir)
+        set sc = ##class(%IPM.Main).Shell("load -build " _ moduleDir)
         do $$$AssertStatusOK(sc, "Loaded globals-test module successfully.")
 
         set tempDir = ##class(%Library.File).TempFilename() _ "dir"

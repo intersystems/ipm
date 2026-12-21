@@ -18,30 +18,16 @@ Method TestParser()
 	set tResults(tCommands,"modifiers","name")="UTFILE"
 	set tResults(tCommands,"modifiers","path")="C:\Program Files\stuff\"
 
-	set tCommands($increment(tCommands)) = "ZPM activate -dev -DUIFW.force=1"
-	// Old behavior:
-	/*
-	Set tResults(tCommands)="module-action"
-	Set tResults(tCommands,"parameters","actions")="activate -dev -DUIFW.force=1"
-	Set tResults(tCommands,"parameters","module")="ZPM"
-	*/
+	set tCommands($increment(tCommands)) = "ZPM activate -DUIFW.force=1"
 	set tResults(tCommands)="module-action"
 	set tResults(tCommands,"parameters","actions")="activate"
 	set tResults(tCommands,"parameters","module")="ZPM"
-	set tResults(tCommands,"data","DeveloperMode")=1
 	set tResults(tCommands,"data","UIFW","force")=1
 
-	set tCommands($increment(tCommands)) = "ZPM clean install -dev -DUIFW.force=1 -DSomething=""quoted\"" value"""
-	// Old behavior:
-	/*
-	Set tResults(tCommands)="module-action"
-	Set tResults(tCommands,"parameters","actions")="clean install -dev -DUIFW.force=1 -DSomething=""quoted"" value"""
-	Set tResults(tCommands,"parameters","module")="ZPM"
-	*/
+	set tCommands($increment(tCommands)) = "ZPM clean install -DUIFW.force=1 -DSomething=""quoted\"" value"""
 	set tResults(tCommands)="module-action"
 	set tResults(tCommands,"parameters","actions")="clean install"
 	set tResults(tCommands,"parameters","module")="ZPM"
-	set tResults(tCommands,"data","DeveloperMode")=1
 	set tResults(tCommands,"data","UIFW","force")=1
 	set tResults(tCommands,"data","zpm","Something")="quoted"" value"
 	set tResults(tCommands,"data","Something")="quoted"" value"
@@ -114,12 +100,12 @@ Method TestParser()
     set tResults(tCommands,"data","Path")="/tmp/pkg"
     set tResults(tCommands,"data","ExportDependencies")=1
 
-    // defaulted dataValue (-dev) followed by a valued modifier
-    // Expect: -dev -> data("DeveloperMode")=1, and -extra-pip-flags captured correctly
+    // plain modifier (-dev) followed by a valued modifier
+    // Expect: -dev -> modifiers("dev"), and -extra-pip-flags captured correctly
     set tCommands($increment(tCommands)) = "load -dev -extra-pip-flags ""--timeout 30"" C:\code\my-module\"
     set tResults(tCommands)="load"
     set tResults(tCommands,"parameters","path")="C:\code\my-module\"
-    set tResults(tCommands,"data","DeveloperMode")=1
+    set tResults(tCommands,"modifiers","dev")=""
     set tResults(tCommands,"data","ExtraPipFlags")="--timeout 30"
 
     // Recognized alias should NOT mirror under data("zpm",...)
@@ -145,11 +131,11 @@ Method TestParser()
     set tResults(tCommands,"data","Path")="/tmp/pkg"
     set tResults(tCommands,"data","ExportDependencies")=1
 
-    // load with defaulted alias then valued alias; no zpm copy for alias
+    // load with a plain modifier then valued alias; no zpm copy for alias
     set tCommands($increment(tCommands)) = "load -dev -extra-pip-flags ""--timeout 30"" C:\code\my-module\"
     set tResults(tCommands)="load"
     set tResults(tCommands,"parameters","path")="C:\code\my-module\"
-    set tResults(tCommands,"data","DeveloperMode")=1
+    set tResults(tCommands,"modifiers","dev")=""
     set tResults(tCommands,"data","ExtraPipFlags")="--timeout 30"
 
     // Mix of -D and recognized alias
@@ -199,6 +185,24 @@ Method TestParser()
 			write !,"Actual:",! zwrite tParsedCommandInfo
 		}
 	}
+
+    // Phase commands cannot change the mode, so -dev is an unknown modifier
+    for command = "ZPM activate -dev -DUIFW.force=1", "ZPM clean install -dev -DUIFW.force=1" {
+        kill parsed
+        set sc = ##class(%IPM.Main).%ParseCommandInput(command, .parsed)
+        do $$$AssertStatusNotOK(sc, command)
+        set text = $system.Status.GetErrorText(sc)
+        do $$$AssertTrue(text [ "Unknown modifier for command 'module-action': dev", text)
+    }
+}
+
+Method TestModeFlagsParsed()
+{
+    do $$$AssertStatusOK(##class(%IPM.Main).%ParseCommandInput("load /dir -dev -build", .parsed))
+    do $$$AssertTrue($data(parsed("modifiers", "dev")), "modifiers(""dev"") is set")
+    do $$$AssertTrue($data(parsed("modifiers", "build")), "modifiers(""build"") is set")
+    set hasMode = ''$data(parsed("data", "Mode"))
+    do $$$AssertNotTrue(hasMode, "data(""Mode"") is not set")
 }
 
 Method TestRepository()

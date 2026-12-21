@@ -66,7 +66,7 @@ jobs:
         sleep 5; docker exec $CONTAINER /usr/irissys/dev/Cloud/ICM/waitReady.sh
         /bin/echo -e '' \
           "zpm \"repo -r -name registry ${REGISTRY_FLAGS}\":1\n" \
-          "zpm \"load /home/irisowner/${NAME}/ -v\":1\n" \
+          "zpm \"load /home/irisowner/${NAME}/ -build -v\":1\n" \
           "zpm \"test ${NAME} -v\":1" \
           "zpm \"publish ${NAME} -v -export-python-deps\":1" \
           'halt\n' \

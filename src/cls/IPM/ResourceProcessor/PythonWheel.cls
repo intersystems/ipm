@@ -7,6 +7,8 @@ Parameter ATTRIBUTES As STRING = "Name,Directory,ExtraPipFlags";
 
 Parameter DESCRIPTION As STRING = "Installs a Python wheel package.";
 
+Parameter EXPORTSFROMROOT As BOOLEAN = 1;
+
 Property Name As %IPM.DataType.PythonWheelName [ Required ];
 
 Property Directory As %IPM.DataType.ResourceDirectory [ InitialExpression = "wheels" ];

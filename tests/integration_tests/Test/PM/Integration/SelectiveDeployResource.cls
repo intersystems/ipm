@@ -29,7 +29,7 @@ Method TestSelectivelyUndeploy()
     set tSC = $$$OK
     try {
         // Initial install of module
-        set tSC = ##class(%IPM.Main).Shell("install selectively-undeploy")
+        set tSC = ##class(%IPM.Main).Shell("install selectively-undeploy -build")
         do $$$AssertStatusOK(tSC,"Installed selectively-undeploy successfully.")
         set tSC = ##class(SelectivelyUndeploy.D1).Main()
         do $$$AssertStatusOK(tSC, "Class SelectivelyUndeploy.D1 installed correctly")
@@ -72,7 +72,7 @@ Method TestSelectivelyDeploy()
     set tSC = $$$OK
     try {
         // Initial install of module
-        set tSC = ##class(%IPM.Main).Shell("install selectively-deploy")
+        set tSC = ##class(%IPM.Main).Shell("install selectively-deploy -build")
         do $$$AssertStatusOK(tSC,"Installed selectively-deploy successfully.")
         set tSC = ##class(SelectivelyDeploy.D1).Main()
         do $$$AssertStatusOK(tSC, "Class SelectivelyDeploy.D1 installed correctly")

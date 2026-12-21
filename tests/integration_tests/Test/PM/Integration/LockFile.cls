@@ -198,7 +198,7 @@ Method Test05ModuleDependenciesAllRepositoryTypes()
         // Publish a module to a remote repository
         set remoteRepo = "lock-file-remote"
         set remoteMod = "lock-mod-remote"
-        do ##class(%IPM.Main).Shell("install "_remoteMod)
+        do ##class(%IPM.Main).Shell("install "_remoteMod_" -build")
         // Add remote repo for this test stack and push the module there
         set sc = ##class(%IPM.Main).Shell("repo -r -name "_remoteRepo_" -url http://registry:52773/registry -username admin -password SYS")
         do $$$AssertStatusOK(sc, "Successfully set up remote repo")
@@ -210,7 +210,7 @@ Method Test05ModuleDependenciesAllRepositoryTypes()
         // Publish a module to an ORAS repository
         set orasRepo = "lock-file-oras"
         set orasMod = "lock-mod-oras"
-        do ##class(%IPM.Main).Shell("install "_orasMod)
+        do ##class(%IPM.Main).Shell("install "_orasMod_" -build")
         // Add oras repo for this test stack and push the module there
         set sc = ##class(%IPM.Main).Shell("repo -o -name "_orasRepo_" -url http://oras:5000 -publish 1")
         do $$$AssertStatusOK(sc, "Successfully set up ORAS repo")

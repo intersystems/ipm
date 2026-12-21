@@ -19,13 +19,15 @@ Parameter PACKAGING As STRING [ Final ] = "database";
 /// namespace it runs in:
 /// 1. Validate that IPM is mapped in rather than living in the routines DB, and that the routines DB
 ///    is not mirrored
-/// 2. Warn about anything the copy cannot carry, cannot run, or will carry unexpectedly
-/// 3. Under -include-tests, load and compile the root module's test resources so the copy has them
-/// 4. Dismount the namespace's routines database, copy its IRIS.DAT into a staging dir, remount it
-/// 5. Enrich the staging dir (module.xml with the staged IRIS.DAT's SHA-256 checksum, deps/
+/// 2. In build mode, remove what test and verify left in the namespace
+/// 3. Warn about anything the copy cannot carry, cannot run, or will carry unexpectedly
+/// 4. Under -include-tests, install the root module's scoped dependencies, then load and compile its
+///    test resources so the copy has them
+/// 5. Dismount the namespace's routines database, copy its IRIS.DAT into a staging dir, remount it
+/// 6. Enrich the staging dir (module.xml with the staged IRIS.DAT's SHA-256 checksum, deps/
 ///    manifests, non-compiled resources, Python wheels) and create the .tgz
 ///
-/// What ships is what the namespace holds after the Compile phase, plus step 3's test resources.
+/// What ships is what the namespace holds after the Compile phase, plus step 4's test resources.
 /// The staging dir is removed on every path.
 Method %Package(ByRef params) As %Status
 {
@@ -35,6 +37,7 @@ Method %Package(ByRef params) As %Status
     new $namespace
 
     try {
+        do ..CheckPackageable()
         set verbose = $get(params("Verbose"))
         set params("IncludeTests") = $get(params("IncludeTests"), ..Module.IncludeTests)
         set includeTests = params("IncludeTests")
@@ -44,11 +47,14 @@ Method %Package(ByRef params) As %Status
         do ..ValidateIPMNotInRoutinesDB()
         do ..ValidateRoutinesDatabaseNotMirrored(ns)
 
+        do ..UnloadTestResources(.params)
+
         do ..WarnUnrunnableInvokes()
         do ..WarnGlobalsNotShipped(includeTests)
         do ..WarnMissingDependencyCode()
         do ..WarnOtherModulesInDatabase()
-        if 'includeTests {
+        // Build mode has just removed the test code
+        if 'includeTests && '..Module.IsBuild() {
             do ..WarnTestCodeAlreadyInDatabase()
         }
         do ..WarnRoutinesDatabaseSharedForPackaging(ns)
@@ -56,7 +62,7 @@ Method %Package(ByRef params) As %Status
 
         if includeTests {
             write:verbose !, "Loading test resources into the namespace..."
-            do ..LoadTestResources(.params)
+            do ..LoadTestResources(.params, 1)
         }
 
         if $get(params("ExportPythonDependencies"), 1) {
@@ -89,75 +95,6 @@ Method %Package(ByRef params) As %Status
     quit sc
 }
 
-/// Loads and compiles the root module's test resources into the current namespace so the database
-/// copy that follows contains them. Dependencies' tests are not loaded, since a database package ships
-/// its dependencies as installed code and nothing at install time runs their tests.
-///
-/// Both halves are driven by hand. A Scope="test" resource is out of scope in every phase of a
-/// package run, so its processor is invoked with its own scope as the phase, which is what makes
-/// Document.OnPhase take its load branch. <UnitTest> directory resources have Scope="" and a Test
-/// processor whose OnPhase does nothing at Reload, so they load via LoadTestDirectory. Neither path
-/// compiles and Base.%Compile skips test-scoped resources, hence the explicit compile at the end.
-Method LoadTestResources(ByRef params)
-{
-    if ..Module.Root = "" {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "-include-tests needs the module's source, but '" _ ..Module.Name _ "' has no root directory registered. Load it from source in this namespace first, or package without -include-tests."))
-    }
-    if '##class(%Library.File).DirectoryExists(..Module.Root) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "-include-tests needs the module's source, but the root directory of '" _ ..Module.Name _ "' is not readable: " _ ..Module.Root))
-    }
-
-    set verbose = $get(params("Verbose"))
-    // NoMapping stops Document.OnPhase from adding Config.MapPackages entries to the namespace being
-    // copied.
-    merge loadParams = params
-    set loadParams("NoMapping") = 1
-
-    kill toCompile
-    set orderedResourceList = ..Module.GetOrderedResourceList()
-    set key = ""
-    for {
-        #dim resource As %IPM.Storage.ResourceReference
-        set resource = orderedResourceList.GetNext(.key)
-        quit:key=""
-        continue:'$isobject(resource.Processor)
-
-        set isTestDirectory = resource.Processor.%IsA("%IPM.ResourceProcessor.Test") && ($extract(resource.Name, *) = "/")
-        if isTestDirectory {
-            // Two-arg NormalizeDirectory would read the leading slash of a <UnitTest> name ("/tests/")
-            // as an absolute path and drop the root.
-            set testDir = ##class(%Library.File).NormalizeDirectory(##class(%Library.File).Construct(resource.Module.Root, resource.Name))
-            write:verbose !, "  Loading test directory ", testDir
-            $$$ThrowOnError(##class(%IPM.Test.Manager).LoadTestDirectory(testDir, verbose, , resource.Processor.Format))
-        } elseif resource.IsTestScoped() {
-            write:verbose !, "  Loading test resource ", resource.Name
-            do resource.Processor.SetParams(.loadParams)
-            $$$ThrowOnError(resource.Processor.OnPhase(resource.Scope, .loadParams))
-        } else {
-            continue
-        }
-
-        kill children
-        $$$ThrowOnError(resource.ResolveChildren(.children))
-        set docName = ""
-        for {
-            set docName = $order(children(docName))
-            quit:docName=""
-            // Skip names that are not documents, like the "Scope" key a Test processor reports. The
-            // test is on the extension rather than on whether the document exists: a test document
-            // that failed to load has none and skipping it here would let the compile pass without it.
-            continue:'..IsCodeResourceName(docName)
-            set toCompile(docName) = ""
-        }
-    }
-
-    quit:'$data(toCompile)
-
-    // CompileList rather than Compile, because the item names carry their extension (Foo.Bar.CLS).
-    write:verbose !, "  Compiling test documents..."
-    $$$ThrowOnError($system.OBJ.CompileList(.toCompile, "ck-d"))
-}
-
 /// Dispatches to one of two contexts: installing a package, or the no-op Reload that precedes
 /// Package. Any other directory declaring database packaging has no IRIS.DAT and is refused.
 /// A database install does the lifecycle's work here, so %Validate, %Compile and %Activate are no-ops.
@@ -168,7 +105,7 @@ Method %Reload(ByRef params) As %Status
         quit ..DoDatabaseInstall(.params)
     }
     // The Reload before Package in `package-database <name>` has nothing to load: packaging copies
-    // what the namespace holds. ##super would reload source from ..Module.Root in developer mode.
+    // what the namespace holds. ##super would reload source from ..Module.Root in dev mode.
     if '$data(params("RootDirectory")) {
         quit $$$OK
     }
@@ -190,10 +127,6 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
     set staleModules = ""
     set verbose = $get(params("Verbose"))
     try {
-        if $get(params("DeveloperMode")) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Database packages cannot be installed in developer mode."))
-        }
-
         set ns = $namespace
         set packageDir = ..Module.Root
 
@@ -474,7 +407,7 @@ Method WarnTestCodeAlreadyInDatabase()
         #dim resource As %IPM.Storage.ResourceReference
         set resource = orderedResourceList.GetNext(.key)
         quit:key=""
-        continue:'resource.IsTestScoped()
+        continue:'..IsTestCode(resource)
 
         kill children
         $$$ThrowOnError(resource.ResolveChildren(.children))
@@ -1170,12 +1103,6 @@ ClassMethod HasCodeInLocalRoutinesDB(
     quit 0
 }
 
-/// Whether a resource or document name is one of the types that compiles into the routines database.
-ClassMethod IsCodeResourceName(name As %String) As %Boolean
-{
-    quit $listfind($listbuild("CLS", "PKG", "MAC", "INT", "INC"), $zconvert($piece(name, ".", *), "U")) > 0
-}
-
 /// Whether a document exists in the current routines database rather than being mapped from elsewhere.
 ClassMethod IsLocalDocument(docName As %String) As %Boolean
 {
@@ -1274,7 +1201,15 @@ ClassMethod RegisterDependencyMetadata(packageDir As %String)
     set loadSC = $$$OK
     for i = 1:1:##class(%IPM.Utils.File).FindFiles(..GetDepsDir(packageDir), "*.xml", .files) {
         set fileName = $listget(files(i), 2)
-        set oneSC = $system.OBJ.Load(fileName, "ck")
+        set oneSC = $system.OBJ.Load(fileName, "ck", , .loaded)
+        if $$$ISOK(oneSC) {
+            // A database package installs only in prod mode, and its dependencies with it
+            set depModule = ##class(%IPM.Storage.Module).NameOpen($zconvert($piece($piece($get(loaded), ","), ".", 1, *-1), "L"), , .oneSC)
+            if $isobject(depModule) {
+                set depModule.Mode = "prod"
+                set oneSC = depModule.%Save()
+            }
+        }
         if $$$ISERR(oneSC) {
             // Written as it happens: DisplayError shows only the first error of a combined status.
             write !, "ERROR: failed to register dependency metadata from ", fileName, ": ", $system.Status.GetErrorText(oneSC)
@@ -1379,7 +1314,7 @@ Method ReassertRootInitializeResources(
         #dim resource As %IPM.Storage.ResourceReference
         set resource = orderedResourceList.GetNext(.key)
         quit:key=""
-        continue:'$isobject(resource.Processor)
+        continue:'$isobject(resource.Processor)||'resource.IsActive("Initialize")
 
         do resource.Processor.SetParams(.params)
 
@@ -1416,7 +1351,7 @@ ClassMethod CollectInitializePhaseClasses(
         #dim resource As %IPM.Storage.ResourceReference
         set resource = orderedResourceList.GetNext(.key)
         quit:key=""
-        continue:'$isobject(resource.Processor)
+        continue:'$isobject(resource.Processor)||'resource.IsActive("Initialize")
 
         if resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel") {
             set initClasses("%IPM.ResourceProcessor.PythonWheel") = ""

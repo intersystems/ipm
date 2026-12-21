@@ -11,7 +11,7 @@ Method OnBeforeAllTests() As %Status
 {
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("repo -delete-all"), "Deleted repos.")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("repo -o -name oras -url http://oras:5000 -publish 1"), "Configured ORAS repo.")
-    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ ..GetModuleDir(..#ModuleName, ..#ModuleVersion)), "Loaded test module.")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -build " _ ..GetModuleDir(..#ModuleName, ..#ModuleVersion)), "Loaded test module.")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("publish " _ ..#ModuleName _ " -r oras"), "Published test module.")
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall " _ ..#ModuleName), "Uninstalled test module.")
     return $$$OK

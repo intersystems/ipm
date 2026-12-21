@@ -8,7 +8,7 @@ Method TestPublishWithDeps() As %Status
     Set sc = ##class(%IPM.Main).Shell("repo -fs -name localrepo -path " _ moduleDir)
     Do $$$AssertStatusOK(sc, "Successfully configured local filesystem repo")
 
-    Set sc = ##class(%IPM.Main).Shell("install -v localrepo/publish-with-deps")
+    Set sc = ##class(%IPM.Main).Shell("install -v -build localrepo/publish-with-deps")
     Do $$$AssertStatusOK(sc, "Successfully installed module from local filesystem repo")
 
     Set sc = ##class(%IPM.Main).Shell("repo -delete -n localrepo")
