@@ -48,12 +48,15 @@ Method TestDeployedItems()
     do ..DeleteRepos()
 }
 
-/// Loads the module in build mode, which is the mode that deploys code when packaging.
-Method SetupModule()
+/// Loads the module in build mode and runs makedeployed to prepare it for packaging.
+Method SetupModule(recurse As %Boolean = 0)
 {
     set folder = ..GetModuleDir(..#ModuleFolder)
     set sc = ##class(%IPM.Main).Shell("load -v -build "_folder)
     do $$$AssertStatusOK(sc, "Successfully loaded module at "_folder)
+    set recurseFlag = $select(recurse: " -r", 1: "")
+    set sc = ##class(%IPM.Main).Shell("makedeployed "_..#ModuleName_recurseFlag)
+    do $$$AssertStatusOK(sc, "Successfully ran makedeployed for "_..#ModuleName)
 }
 
 Method UninstallModule()
@@ -95,7 +98,7 @@ Method DeleteRepos()
 
 Method TestDeployedDependencies()
 {
-    do ..SetupModule()
+    do ..SetupModule(1)
 
     set tmpDir = $$$FileTempDir _ "package"
     set sc = ##class(%IPM.Main).Shell("package " _..#ModuleName _ " -v -export-deps 1 -path " _ tmpDir)

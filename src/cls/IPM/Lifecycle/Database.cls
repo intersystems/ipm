@@ -59,6 +59,7 @@ Method %Package(ByRef params) As %Status
         }
         do ..WarnRoutinesDatabaseSharedForPackaging(ns)
         do ..WarnPackagingRoutinesDatabaseIsGlobalsDatabase(ns)
+        do ..WarnUndeployedItems(1, .params)
 
         if includeTests {
             write:verbose !, "Loading test resources into the namespace..."
@@ -736,108 +737,13 @@ Method WritePackageModuleXML(
     // returns bytes already encoded per the declaration it writes.
     set baseStream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(baseStream.LinkToFile(srcPath))
-    $$$ThrowOnError(baseStream.Rewind())
-
-    set compiled = ..CompilePackagingTransform(checksumHex, irisVersion)
-    $$$ThrowOnError(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(baseStream, compiled, .transformed))
+    set transformed = ##class(%IPM.Utils.Manifest).Transform(baseStream, irisVersion, checksumHex)
 
     set outPath = ##class(%Library.File).NormalizeFilename("module.xml", targetDir)
     set outStream = ##class(%Stream.FileBinary).%New()
     $$$ThrowOnError(outStream.LinkToFile(outPath))
     $$$ThrowOnError(outStream.CopyFrom(transformed))
     $$$ThrowOnError(outStream.%Save())
-}
-
-/// XSLT to inject <Packaging>database</Packaging>, <Checksum Algorithm="SHA-256">...</Checksum>,
-/// and <SystemRequirements Version="..."/> into a module XML stream.
-/// REPLACECHECKSUM and REPLACEIRISVERSION are substituted with real values before XSLT compilation.
-XData InjectDatabasePackagingTransform
-{
-<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-  <xsl:output method="xml" indent="no"/>
-  <xsl:strip-space elements="*"/>
-
-  <!-- Identity transform -->
-  <xsl:template match="@*|node()">
-    <xsl:copy><xsl:apply-templates select="@*|node()"/></xsl:copy>
-  </xsl:template>
-
-  <!-- Export: each child on its own line, 2-space indent -->
-  <xsl:template match="*[local-name()='Export']">
-    <xsl:copy>
-      <xsl:apply-templates select="@*"/>
-      <xsl:for-each select="*">
-        <xsl:text>&#10;  </xsl:text>
-        <xsl:apply-templates select="."/>
-      </xsl:for-each>
-      <xsl:text>&#10;</xsl:text>
-    </xsl:copy>
-  </xsl:template>
-
-  <!-- Document: each child on its own line, 4-space indent -->
-  <xsl:template match="*[local-name()='Document']">
-    <xsl:copy>
-      <xsl:apply-templates select="@*"/>
-      <xsl:for-each select="*">
-        <xsl:text>&#10;    </xsl:text>
-        <xsl:apply-templates select="."/>
-      </xsl:for-each>
-      <xsl:text>&#10;  </xsl:text>
-    </xsl:copy>
-  </xsl:template>
-
-  <!-- Module: each child on its own line, 6-space indent.
-       Skip any existing Packaging/Checksum/SystemRequirements (will be re-injected).
-       Inject Packaging + Checksum immediately after Version.
-       Inject SystemRequirements (with current IRIS version) after Checksum. -->
-  <xsl:template match="*[local-name()='Module']">
-    <xsl:copy>
-      <xsl:apply-templates select="@*"/>
-      <xsl:for-each select="*[local-name()!='Packaging' and local-name()!='Checksum' and local-name()!='SystemRequirements']">
-        <xsl:text>&#10;      </xsl:text>
-        <xsl:apply-templates select="."/>
-        <xsl:if test="local-name()='Version'">
-          <xsl:text>&#10;      </xsl:text>
-          <xsl:element name="Packaging" namespace="{namespace-uri(..)}">database</xsl:element>
-          <xsl:text>&#10;      </xsl:text>
-          <xsl:element name="Checksum" namespace="{namespace-uri(..)}">
-            <xsl:attribute name="Algorithm">SHA-256</xsl:attribute>REPLACECHECKSUM</xsl:element>
-          <xsl:text>&#10;      </xsl:text>
-          <xsl:element name="SystemRequirements" namespace="{namespace-uri(..)}">
-            <xsl:attribute name="Version">REPLACEIRISVERSION</xsl:attribute>
-            <!-- Carry all non-Version attributes from any existing SystemRequirements element -->
-            <xsl:for-each select="../*[local-name()='SystemRequirements']/@*[local-name()!='Version']">
-              <xsl:copy/>
-            </xsl:for-each>
-          </xsl:element>
-        </xsl:if>
-      </xsl:for-each>
-      <xsl:text>&#10;    </xsl:text>
-    </xsl:copy>
-  </xsl:template>
-</xsl:stylesheet>
-}
-
-/// Compiles InjectDatabasePackagingTransform with the real checksum and IRIS version substituted in.
-ClassMethod CompilePackagingTransform(checksumHex As %String, irisVersion As %String) As %XML.XSLT.CompiledStyleSheet
-{
-    set xData = ##class(%Dictionary.CompiledXData).IDKEYOpen(
-        $classname(), "InjectDatabasePackagingTransform", , .sc)
-    $$$ThrowOnError(sc)
-
-    set raw = ""
-    while 'xData.Data.AtEnd {
-        set raw = raw _ xData.Data.Read()
-    }
-    set raw = $replace(raw, "REPLACECHECKSUM", checksumHex)
-    set raw = $replace(raw, "REPLACEIRISVERSION", irisVersion)
-
-    set stream = ##class(%Stream.TmpCharacter).%New()
-    $$$ThrowOnError(stream.Write(raw))
-    $$$ThrowOnError(stream.Rewind())
-
-    $$$ThrowOnError(##class(%XML.XSLT.CompiledStyleSheet).CreateFromStream(stream, .compiled))
-    quit compiled
 }
 
 /// Writes each dependency's IPM metadata to deps/<name>.xml as a standalone IRIS export,

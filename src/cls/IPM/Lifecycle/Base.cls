@@ -1132,6 +1132,7 @@ Method %Compile(ByRef pParams) As %Status
                     if tVerbose {
                         write !, tResource.Name_" was loaded as deployed code, so compilation isn't needed."
                     }
+                    set tNothingToCompile(tResource.Name) = ""
                 } elseif tResource.Processor.%IsA("%IPM.ResourceProcessor.AbstractCompilable") {
                     kill tOneResourceList
                     set tOneResourceList(tResource.Name) = ""
@@ -1162,11 +1163,16 @@ Method %Compile(ByRef pParams) As %Status
                     // Just copy the first level of subscripts (resource names), not all the gory details.
                     set tOneResourceKey = ""
                     set tAnyToCompile = 0
+                    set tAnyDeployed = 0
                     for {
                         set tOneResourceKey = $order(tOneResourceList(tOneResourceKey))
                         quit:(tOneResourceKey="")
                         set tDeployed = $get(tOneResourceList(tOneResourceKey, "Deploy")) && ##class(%IPM.Utils.Module).IsDeployableType($piece(tOneResourceKey, ".", *))
                         if 'devMode && tDeployed && ..Module.Deployed && ('isKitBuild || fromDeployedProject) {
+                            continue
+                        }
+                        if ##class(%IPM.Utils.Module).IsDeployed(tOneResourceKey) {
+                            set tAnyDeployed = 1
                             continue
                         }
                         set tCompileFlagMap(tFlags,tResource.Name,tOneResourceKey) = ""
@@ -1178,8 +1184,28 @@ Method %Compile(ByRef pParams) As %Status
                     // only clears resources it compiles.
                     if 'tAnyToCompile {
                         kill tCompilableMap(tResource.Name)
+                        set tNothingToCompile(tResource.Name) = ""
+                        if tAnyDeployed {
+                            write !, tResource.Name, " is deployed in this namespace, so Compile skips it."
+                        }
                     }
                 }
+            }
+        }
+
+        // Resources with nothing to compile are treated as already compiled for dependency purposes.
+        set tKey = ""
+        for {
+            set tKey = $order(tNothingToCompile(tKey))
+            quit:tKey=""
+
+            kill tDependencyMap(tKey)
+            set tDependent = ""
+            for {
+                set tDependent = $order(tDependentMap(tDependent))
+                quit:tDependent=""
+
+                kill tDependentMap(tDependent, tKey)
             }
         }
 
@@ -1324,6 +1350,7 @@ Method %Export(
     try {
         set tVerbose = $get(pParams("Verbose"))
         merge tParams = pParams
+        set ..HasDeployedResources = 0
 
         kill pDependencyGraph
         if ($get(pTargetDirectory) = "") {
@@ -1396,29 +1423,55 @@ Method %Export(
             kill tSingleModuleArray
             merge tSingleModuleArray = tResourceArray(tModuleName)
 
-            // Deployed items for each module + dependency should be exported as a studio project to a designated directory
-            set tDeployedProjectName = ##class(%IPM.Utils.Module).GetDeployedProjectName(tModuleName)
-            set tDeployedProject = ##class(%Studio.Project).%OpenId(tDeployedProjectName)
-            if '$isobject(tDeployedProject) {
-                set tDeployedProject = ##class(%Studio.Project).%New()
-                set tDeployedProject.Name = tDeployedProjectName
+            // A module marked deployed exports its Deploy="true" items as a studio project. An unmarked
+            // one exports them as source, with no project, because install loads every Deploy="true"
+            // item from the project whenever one ships.
+            if tModuleName = ..Module.Name {
+                set isDeployed = ..Module.Deployed
+            } else {
+                set dependency = ##class(%IPM.Storage.Module).NameOpen(tModuleName, , .sc)
+                $$$ThrowOnError(sc)
+                set isDeployed = dependency.Deployed
             }
-            do tDeployedProject.Items.Clear()
-            set tParams($$$DeployedProjectIndex) = tDeployedProject
+            kill tParams($$$DeployedProjectIndex)
+            set tDeployedProject = ""
+            if isDeployed {
+                set tDeployedProjectName = ##class(%IPM.Utils.Module).GetDeployedProjectName(tModuleName)
+                set tDeployedProject = ##class(%Studio.Project).%OpenId(tDeployedProjectName)
+                if '$isobject(tDeployedProject) {
+                    set tDeployedProject = ##class(%Studio.Project).%New()
+                    set tDeployedProject.Name = tDeployedProjectName
+                }
+                do tDeployedProject.Items.Clear()
+                set tParams($$$DeployedProjectIndex) = tDeployedProject
+            }
 
             do ..ExportSingleModule(.tSingleModuleArray, pTargetDirectory, .pDependencyGraph, .tParams, tVerbose, ..GetInstalledMode(tModuleName))
 
-            // Validate the deployed project once, now that all its items have been added
-            // (%IPM.ResourceProcessor.Default.Document skips the per-item check for this reason).
-            $$$ThrowOnError(tDeployedProject.Check())
+            if $isobject(tDeployedProject) {
+                // Validate the deployed project once, now that all its items have been added
+                // (%IPM.ResourceProcessor.Default.Document skips the per-item check for this reason).
+                $$$ThrowOnError(tDeployedProject.Check())
 
-            // Export the deployed project for this module to the target directory, if it's non-empty
-            if tDeployedProject.Items.Count() > 0 {
-                // Intentionally not calling .%Save() on the project; we don't want to persist it.
-                set tDeployTargetDirectory = pTargetDirectory _ $get(pDependencyGraph(tModuleName, "Location"))
-                set tDeployedProjectPath = ##class(%IPM.Utils.Module).GetDeployedProjectPath(tDeployTargetDirectory)
-                $$$ThrowOnError(tDeployedProject.DeployToFile(tDeployedProjectPath, $select(tVerbose:"d",1:"-d")_"/createdirs"))
+                // Export the deployed project for this module to the target directory, if it's non-empty
+                if tDeployedProject.Items.Count() > 0 {
+                    // Intentionally not calling .%Save() on the project; we don't want to persist it.
+                    set tDeployTargetDirectory = pTargetDirectory _ $get(pDependencyGraph(tModuleName, "Location"))
+                    set tDeployedProjectPath = ##class(%IPM.Utils.Module).GetDeployedProjectPath(tDeployTargetDirectory)
+                    $$$ThrowOnError(tDeployedProject.DeployToFile(tDeployedProjectPath, $select(tVerbose:"d",1:"-d")_"/createdirs"))
+                    set ..HasDeployedResources = 1
+                    // Deployed code runs only on the platform version that compiled it. The root
+                    // module is pinned after the loop.
+                    if tModuleName '= ..Module.Name {
+                        do ##class(%IPM.Utils.Manifest).PinFile(##class(%File).NormalizeFilename("module.xml", tDeployTargetDirectory))
+                    }
+                }
             }
+        }
+        // An artifact with any deployed code is deployed, so its root manifest is pinned even when
+        // only a dependency ships a Deployed.xml
+        if ..HasDeployedResources {
+            do ##class(%IPM.Utils.Manifest).PinFile(##class(%File).NormalizeFilename("module.xml", pTargetDirectory))
         }
 
         /// Always keep these files
@@ -1888,11 +1941,9 @@ Method %Publish(ByRef pParams) As %Status
         // parameter is fixed per lifecycle class and reflects how it's being published now.
         if ($parameter($this, "PACKAGING") = "database") {
             set tModule.IPMPackaging = "database"
-        } elseif (..Module.Deployed) {
+        } elseif ..HasDeployedResources {
             set tModule.Deployed = 1
-            if $isobject(..Module.SystemRequirements) {
-                set tModule.PlatformVersion = ..Module.SystemRequirements.VersionString
-            }
+            set tModule.PlatformVersion = $$$CurrentPlatformVersion
         }
         set tSC = ..Module.XMLExportToStream(tModule.Manifest)
         if $$$ISERR(tSC) {
@@ -2069,6 +2120,104 @@ Method %Document(ByRef pParams) As %Status
     quit tSC
 }
 
+/// Resolves items makedeployed would deploy. Sets items(moduleName, documentName) = ""
+/// for each item (e.g. items("manual-deploy-app","ManualDeployPkg.Item.cls")=""). Applies build-mode and
+/// deployability filters.
+Method GetItemsToDeploy(
+    recurse As %Boolean,
+    ByRef params,
+    Output items)
+{
+    kill items
+
+    $$$ThrowOnError(..Module.GetResolvedReferences(.tResourceArray, recurse, $listbuild("MakeDeployed"), .graph))
+
+    set tModuleKey = ""
+    for {
+        set tModuleKey = $order(tResourceArray(tModuleKey))
+        quit:(tModuleKey="")
+        // A recursive deploy reaches dependencies, and only those in build mode are deployed
+        if ..GetInstalledMode(tModuleKey) '= "build" {
+            continue
+        }
+        set tResourceKey = ""
+        for {
+            set tResourceKey = $order(tResourceArray(tModuleKey, tResourceKey))
+            quit:(tResourceKey="")
+
+            // Skip file resources - these are handled separately;
+            // "deployment" is the responsibility of resource processor classes.
+            if ($extract(tResourceKey) = "/") {
+                continue
+            }
+
+            // A child not active in its module's mode was never loaded
+            if '##class(%IPM.General.Mode).Includes($get(tResourceArray(tModuleKey, tResourceKey, "Mode")), "build") {
+                continue
+            }
+
+            kill tResourceInfo
+            merge tResourceInfo = tResourceArray(tModuleKey, tResourceKey)
+            set tResourceInfo("Name") = tResourceKey
+            set tSC = ..OnDetermineResourceDeployability(.params, .tResourceInfo, .tDeploy)
+            $$$ThrowOnError(tSC)
+
+            // Where deployment means something for another type, its resource processor
+            // handles it in OnBeforePhase/OnAfterPhase.
+            set tExt = $$$ucase($piece(tResourceKey, ".", *))
+            if tDeploy && ##class(%IPM.Utils.Module).IsDeployableType(tExt) {
+                set items(tModuleKey, tResourceKey) = ""
+            }
+        }
+    }
+    quit
+}
+
+/// Warns in build mode when package would ship source instead of deployed code.
+/// Lists the undeployed items and shows the makedeployed command to run.
+Method WarnUndeployedItems(
+    recurse As %Boolean,
+    ByRef params)
+{
+    if '..Module.IsBuild() {
+        quit
+    }
+
+    do ..GetItemsToDeploy(recurse, .params, .items)
+
+    set moduleName = ""
+    for {
+        set moduleName = $order(items(moduleName))
+        quit:moduleName=""
+
+        kill undeployedItems
+        set item = ""
+        for {
+            set item = $order(items(moduleName, item))
+            quit:item=""
+            if '##class(%IPM.Utils.Module).IsDeployed(item) {
+                set undeployedItems(item) = ""
+            }
+        }
+
+        if $data(undeployedItems) {
+            write !, "WARNING: ", moduleName, " has items that makedeployed would deploy but are not deployed, so the package ships their source:"
+            set item = ""
+            for {
+                set item = $order(undeployedItems(item))
+                quit:item=""
+                write !,"    ", item
+            }
+            set instruction = "Run makedeployed " _ ..Module.Name _ $select(moduleName '= ..Module.Name: " -r", 1: "")
+            if $data(params("Deploy","Parameter"), paramValue) && (paramValue '= "") {
+                set instruction = instruction _ " -DDeploy.Parameter=" _ paramValue
+            }
+            write !, instruction, " before packaging to ship deployed code."
+        }
+    }
+    quit
+}
+
 Method %MakeDeployed(ByRef pParams) As %Status
 {
     set tSC = $$$OK
@@ -2081,63 +2230,45 @@ Method %MakeDeployed(ByRef pParams) As %Status
 
         // If the recurse parameter is set, then this lifecycle method should recursively deploy all of the
         // module's dependencies marked for deployment
-        set tLockedDependencies = $get(pParams("Recurse"),0) // Indicates whether entire dependency graph should be traversed and deployed
+        set recurse = +$get(pParams("Recurse"))
 
-        // Default implementation: see which resources are expicitly flagged with Deploy = true.
-        // Build an array of those, then mark them as deployed.
-        $$$ThrowOnError(..Module.GetResolvedReferences(.tResourceArray,tLockedDependencies,..PhaseList,.pDependencyGraph))
+        do ..GetItemsToDeploy(recurse, .pParams, .items)
 
+        // Split items into class and routine arrays
         set tModuleKey = ""
         for {
-            set tModuleKey = $order(tResourceArray(tModuleKey))
+            set tModuleKey = $order(items(tModuleKey))
             quit:(tModuleKey="")
-            // A recursive deploy reaches dependencies, and only those in build mode are deployed
-            if ..GetInstalledMode(tModuleKey) '= "build" {
-                continue
-            }
             set tResourceKey = ""
             for {
-                set tResourceKey = $order(tResourceArray(tModuleKey, tResourceKey))
+                set tResourceKey = $order(items(tModuleKey, tResourceKey))
                 quit:(tResourceKey="")
-
-                // Skip file resources - these are handled separately;
-                // "deployment" is the responsibility of resource processor classes.
-                if ($extract(tResourceKey) = "/") {
-                    continue
-                }
-
-                // A child not active in its module's mode was never loaded
-                if '##class(%IPM.General.Mode).Includes($get(tResourceArray(tModuleKey, tResourceKey, "Mode")), "build") {
-                    continue
-                }
-
-                kill tResourceInfo
-                merge tResourceInfo = tResourceArray(tModuleKey, tResourceKey)
-                // TODO: Refactor tResourceInfo to be an object.
-                set tResourceInfo("Name") = tResourceKey
-                set tSC = ..OnDetermineResourceDeployability(.pParams,.tResourceInfo,.tDeploy)
-                $$$ThrowOnError(tSC)
-
-                // Where deployment means something for another type, its resource processor
-                // handles it in OnBeforePhase/OnAfterPhase.
-                set tExt = $$$ucase($piece(tResourceKey,".",*))
-                if tDeploy && ##class(%IPM.Utils.Module).IsDeployableType(tExt) {
-                    if (tExt = "CLS") {
-                        set tDeployClassArray($piece(tResourceKey,".",1,*-1)) = ""
-                    } else {
+                set tExt = $$$ucase($piece(tResourceKey, ".", *))
+                if (tExt = "CLS") {
+                    set tDeployClassArray($piece(tResourceKey, ".", 1, *-1)) = ""
+                } else {
+                    if '##class(%IPM.Utils.Module).IsDeployed(tResourceKey) {
                         set tDeployRtnArray(tResourceKey) = ""
                     }
                 }
             }
         }
         if ($data(tDeployRtnArray) || $data(tDeployClassArray)) {
-            set ..HasDeployedResources = 1
-            set ..Module.Deployed = 1
-            if '$isobject(..Module.SystemRequirements) {
-                set ..Module.SystemRequirements = ##class(%IPM.Storage.SystemRequirements).%New()
+            // Export ships a module's Deployed.xml only if the module is marked, so a recursive
+            // deploy marks every module it deploys
+            set tModuleKey = ""
+            for {
+                set tModuleKey = $order(items(tModuleKey))
+                quit:(tModuleKey="")
+                if tModuleKey = ..Module.Name {
+                    set module = ..Module
+                } else {
+                    set module = ##class(%IPM.Storage.Module).NameOpen(tModuleKey, , .sc)
+                    $$$ThrowOnError(sc)
+                }
+                set module.Deployed = 1
+                $$$ThrowOnError(module.%Save())
             }
-            set ..Module.SystemRequirements.VersionString = $$$CurrentPlatformVersion
-            $$$ThrowOnError(..Module.%Save())
             if $data(tDeployClassArray) {
                 if (tVerbose) {
                     set tClass = ""

@@ -56,24 +56,6 @@ Method TestSHA256HexFormat()
     do $$$AssertEquals(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256('abc') matches known value")
 }
 
-/// The packaging transform replaces an existing SystemRequirements Version with the IRIS version
-/// packaging ran on.
-Method TestPackagingTransformReplacesSystemRequirementsVersion()
-{
-    set source = ##class(%Stream.TmpCharacter).%New()
-    do source.Write("<Export generator=""IRIS"" version=""26""><Document name=""sysreq-check.ZPM""><Module>")
-    do source.Write("<Name>sysreq-check</Name><Version>1.0.0</Version><SystemRequirements Version=""2020.1""/>")
-    do source.Write("</Module></Document></Export>")
-    do source.Rewind()
-
-    set compiled = ##class(%IPM.Lifecycle.Database).CompilePackagingTransform("abc", "2099.1")
-    do $$$AssertStatusOK(##class(%XML.XSLT.Transformer).TransformStreamWithCompiledXSL(source, compiled, .transformed), "Applied packaging transform")
-    set result = transformed.Read($$$MaxStringLength)
-
-    do $$$AssertTrue(result [ "<SystemRequirements Version=""2099.1""", "SystemRequirements Version is the packaging IRIS version: " _ result)
-    do $$$AssertNotTrue(result [ "2020.1", "Previous SystemRequirements Version is gone")
-}
-
 /// GetDependencyNames must place a dependency before its dependent. Module names sort against the
 /// required order, so name order and dependency order differ.
 Method TestTopologicalDependencyOrder()

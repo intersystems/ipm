@@ -45,7 +45,7 @@ resources exported to the filesystem (and possible to source control) are consis
 with what is in the database.
 * compile: compiles all resources within the module.
 * activate: performs post-compilation installation/configuration steps.
-* makedeployed: deploys resources within the module for which deployment is enabled.
+* makedeployed: in build mode, deploys the module's Deploy="true" classes and routines. Run it before package or publish to ship deployed code.
 * document: regenerates the API documentation for the module
 * test: runs any unit tests associated with the module, in the current namespace.
 * package: exports the module's resources and bundles them into a module artifact (.tgz file).
@@ -239,9 +239,11 @@ Equivalent to running `package-database` followed by `publish`, but without need
 <modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
 </command>
 
-<command name="makedeployed">
+<command name="makedeployed" dataPrefix="D">
 <description>
 This command is an alias for `module-action module-name makedeployed`
+
+Deploys in build mode only. package, publish, and verify do not deploy, so run this first to ship deployed code.
 </description>
 <parameter name="module" required="true" description="Name of module on which to perform reload action" />
 <modifier name="recurse" aliases="r" description="Runs the specified phase (makedeployed) on the module and all of its dependencies." />
