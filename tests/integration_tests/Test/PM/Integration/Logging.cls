@@ -192,7 +192,6 @@ Method TestUpdateLogContents()
     do $$$AssertNotTrue(..FindStringInMultiDimArray("BaseMod.Class2", .terminal), "Compile output of the " _ ..#BaseModule _ " class added in 2.0.0 is not in the terminal output")
     do $$$AssertNotTrue(..FindStringInMultiDimArray("DepMod.Class2", .terminal), "Compile output of the " _ ..#DepModule _ " class added in 2.0.0 is not in the terminal output")
     do $$$AssertTrue(..FileContains(txtLogFile, "This is BaseMod.UpdatePackage.V2::LogStep()"), "Update step log line is present in the txt log file.")
-    break
 }
 
 /// Tests creation of a log file on the 'uninstall' command
