@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #1359: `ArtifactoryFile` resources download one file from JFrog Artifactory, verify it against the sha256 Artifactory reports, and copy it to `InstallFile` without extracting it. They find the file the way `ArtifactoryTarball` resources do, with the same `Filter` syntax and `ARTI_*` environment variables, and an exported package bundles the file so installing the package needs no download.
 
 ### Fixed
-- #1360: `<module> test -only` after `load -dev` now places `Scope="test"` `ArtifactoryTarball` and `ArtifactoryFile` resources before the tests run, and `<module> test` still places them once
+- #1360: `Scope="test"` `ArtifactoryTarball` and `ArtifactoryFile` resources are now placed before the tests run, once per run, by both `<module> test` and `<module> test -only` after `load -dev`
 
 ## [0.10.11] - 2026-12-02
 
