@@ -3,6 +3,12 @@ Include (%sySecurity, %IPM.Common)
 Class %IPM.Test.Utils
 {
 
+/// Directory where log files are created when no -log-dir modifier is given. Set by <method>SetLogFileDirs</method>.
+Property DefaultLogFileDir As %String;
+
+/// Directory a test passes with -log-dir. Set by <method>SetLogFileDirs</method>.
+Property CustomOutputDir As %String;
+
 /// Calls a class method that returns a %Status. If it fails with ERROR #453 ("Cannot quiesce
 /// the system for namespace reactivation"), waits 10 seconds and calls it once more.
 /// IRIS 2026.3 preview intermittently fails namespace activation this way, and a retry after
@@ -314,26 +320,38 @@ ClassMethod GetLogFilesInDir(directory As %String) As %DynamicObject [ Internal 
     return files
 }
 
-/// Deletes the .txt and .jsonl log files in the default log directory and the custom log directory,
-/// which tests record in <var>$$$IPMTestDefaultLogDir</var> and <var>$$$IPMTestCustomLogDir</var>.
-/// A directory whose global is unset is skipped.
-/// Throws an error if a file cannot be deleted.
-ClassMethod CleanLogFileDir() [ Internal ]
+/// Sets <property>DefaultLogFileDir</property> to the directory where log files are created when
+/// no -log-dir modifier is given, and <property>CustomOutputDir</property> to <var>customDir</var>.
+/// Call it from OnBeforeAllTests().
+/// @Argument   customDir   Directory the test passes with -log-dir. Leave empty if the test passes none.
+Method SetLogFileDirs(customDir As %String = "") [ Internal ]
 {
-    set directories = $listbuild($get($$$IPMTestDefaultLogDir), $get($$$IPMTestCustomLogDir))
-    set directoryPtr = 0
-    while $listnext(directories, directoryPtr, directory) {
-        if directory = "" {
-            continue
-        }
-        set files = ..GetLogFilesInDir(directory)
-        for extension = "txt", "jsonl" {
-            set fileList = files.%Get(extension)
-            set filePtr = 0
-            while $listnext(fileList, filePtr, file) {
-                if '##class(%File).Delete(file) {
-                    $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to delete file: %1", file)))
-                }
+    set ..DefaultLogFileDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/" _ $zconvert($namespace, "l") _ "/")
+    set ..CustomOutputDir = customDir
+}
+
+/// Deletes the log files in <property>DefaultLogFileDir</property> and <property>CustomOutputDir</property>.
+/// Call it from OnAfterAllTests().
+Method CleanAllLogFileDirs() [ Internal ]
+{
+    do ..CleanLogFileDir(..DefaultLogFileDir)
+    do ..CleanLogFileDir(..CustomOutputDir)
+}
+
+/// Deletes the .txt and .jsonl log files in <var>directory</var>. An empty <var>directory</var> is skipped.
+/// Throws an error if a file cannot be deleted.
+ClassMethod CleanLogFileDir(directory As %String) [ Internal ]
+{
+    if directory = "" {
+        return
+    }
+    set files = ..GetLogFilesInDir(directory)
+    for extension = "txt", "jsonl" {
+        set fileList = files.%Get(extension)
+        set filePtr = 0
+        while $listnext(fileList, filePtr, file) {
+            if '##class(%File).Delete(file) {
+                $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to delete file: %1", file)))
             }
         }
     }

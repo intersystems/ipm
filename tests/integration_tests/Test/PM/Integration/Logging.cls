@@ -22,15 +22,14 @@ Method OnBeforeAllTests() As %Status
 {
     set sc = $$$OK
     try {
-        set $$$IPMTestDefaultLogDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/"_$zconvert($namespace, "l") _ "/")
-        set $$$IPMTestCustomLogDir = ..GetModuleDir("logging", "custom-dir")
+        do ..SetLogFileDirs(..GetModuleDir("logging", "custom-dir"))
 
         // Setup repos for Logging tests
         $$$ThrowOnError(##class(%IPM.Main).Shell("repo -delete-all"))
         $$$ThrowOnError(##class(%IPM.Main).Shell("repo -n logging-test -fs -path " _ ..GetModuleDir("logging")))
 
         // Delete any log files that may already exist
-        do ##class(%IPM.Test.Utils).CleanLogFileDir()
+        do ..CleanAllLogFileDirs()
     } catch ex {
         set sc = ex.AsStatus()
     }
@@ -43,6 +42,8 @@ Method OnAfterAllTests() As %Status
     try {
         // Delete repos for logging tests
         $$$ThrowOnError(##class(%IPM.Main).Shell("repo -delete -name logging-test"))
+
+        do ..CleanAllLogFileDirs()
     } catch ex {
         set sc = ex.AsStatus()
     }
@@ -57,7 +58,7 @@ Method OnAfterOneTest() As %Status
         $$$ThrowOnError(##class(%IPM.Main).Shell("uninstall -all"))
 
         // Delete any log files created under either the default path or custom path
-        do ##class(%IPM.Test.Utils).CleanLogFileDir()
+        do ..CleanAllLogFileDirs()
     } catch ex {
         set sc = ex.AsStatus()
     }
@@ -68,14 +69,14 @@ Method OnAfterOneTest() As %Status
 Method TestInstall()
 {
     set commands = $listbuild("install -v " _ ..#BaseModule)
-    do ..GenericLoggingTest(commands, $$$IPMTestDefaultLogDir)
+    do ..GenericLoggingTest(commands, ..DefaultLogFileDir)
 }
 
 /// Tests creation of a log file on the 'load' command
 Method TestLoad()
 {
     set commands = $listbuild("load " _ ..GetModuleDir("logging", "v1", "base-mod"))
-    do ..GenericLoggingTest(commands, $$$IPMTestDefaultLogDir)
+    do ..GenericLoggingTest(commands, ..DefaultLogFileDir)
 }
 
 /// Tests that compiler output from a verbose 'load' is written to the .txt log file
@@ -84,7 +85,7 @@ Method TestLoadCapturesCompileOutput()
     set moduleDir = ..GetModuleDir("logging", "v1", "base-mod")
     $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ moduleDir))
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
     do $$$AssertTrue(..FileContains(txtLogFile, "BaseMod.Class1"), "Compiled class name is present in the txt log file")
 }
@@ -95,7 +96,7 @@ Method TestLoadCapturesAllResourceTypes()
     set moduleDir = ..GetModuleDir("logging", "v1", "all-resources-mod")
     $$$ThrowOnError(##class(%IPM.Main).Shell("load -v " _ moduleDir))
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
 
     set expected = $listbuild(
@@ -118,7 +119,7 @@ Method TestUpdate()
 {
     set commands = $listbuild("install -no-log " _ ..#BaseModule _ " 1.0.0",
                               "update " _ ..#BaseModule _ " 2.0.0")
-    do ..GenericLoggingTest(commands, $$$IPMTestDefaultLogDir)
+    do ..GenericLoggingTest(commands, ..DefaultLogFileDir)
 }
 
 /// Tests that a non-verbose 'update' of base-mod from 1.0.0 to 2.0.0 completes and that its log
@@ -141,7 +142,7 @@ Method TestUpdateLogContents()
     do $$$AssertEquals(installedDepVersion, "2.0.0", ..#DepModule _ " was updated to 2.0.0")
 
     // Verify existence and contents of logging files
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set fileCountsAsExpected = ($listlength(files.%Get("txt")) = 1) && ($listlength(files.%Get("jsonl")) = 1)
     do $$$AssertTrue(fileCountsAsExpected, "Created exactly 1 .txt and 1 .jsonl file as expected")
 
@@ -160,14 +161,14 @@ Method TestUninstall()
 {
     set commands = $listbuild("install -no-log " _ ..#BaseModule,
                               "uninstall -r " _ ..#BaseModule)
-    do ..GenericLoggingTest(commands, $$$IPMTestDefaultLogDir)
+    do ..GenericLoggingTest(commands, ..DefaultLogFileDir)
 }
 
 /// Test that the -log-dir modifier creates log files in a specified location
 Method TestOutputPath()
 {
-    set commands = $listbuild("install -v -log-dir " _ $$$IPMTestCustomLogDir _ " " _ ..#BaseModule)
-    do ..GenericLoggingTest(commands, $$$IPMTestCustomLogDir)
+    set commands = $listbuild("install -v -log-dir " _ ..CustomOutputDir _ " " _ ..#BaseModule)
+    do ..GenericLoggingTest(commands, ..CustomOutputDir)
 }
 
 /// Test that the -no-log flag does not create log files
@@ -177,7 +178,7 @@ Method TestNoLog()
     set sc = ##class(%IPM.Main).Shell(command)
     do $$$AssertStatusOK(sc, "Successfully installed " _ ..#BaseModule)
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     do $$$AssertTrue($listlength(files.%Get("txt")) = 0, "No .txt log file created when -no-log flag provided")
     do $$$AssertTrue($listlength(files.%Get("jsonl")) = 0, "No .jsonl log file created when -no-log flag provided")
 }
@@ -190,7 +191,7 @@ Method TestInstallFailure()
     set sc = ##class(%IPM.Main).Shell(command)
     do $$$AssertStatusNotOK(sc, "Install failure on " _ ..#NonExistentDepMod)
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set fileLengthsAsExpected = ($listlength(files.%Get("txt")) = 1) && ($listlength(files.%Get("jsonl")) = 1)
     do $$$AssertTrue(fileLengthsAsExpected, "Created exactly 1 .txt and 1 .jsonl file as expected")
 
@@ -209,7 +210,7 @@ Method TestExecutionInterrupted()
     set sc = ##class(%IPM.Main).Shell(command)
     do $$$AssertStatusNotOK(sc, "Install interrupted on " _ ..#InterruptModule)
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set fileLengthsAsExpected = ($listlength(files.%Get("txt")) = 1) && ($listlength(files.%Get("jsonl")) = 1)
     do $$$AssertTrue(fileLengthsAsExpected, "Created exactly 1 .txt and 1 .jsonl file as expected")
 
@@ -227,7 +228,7 @@ Method TestNestedShellFinalize()
     set command = "install " _ ..#NestedShellModule
     $$$ThrowOnError(##class(%IPM.Main).Shell(command))
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
 
     do $$$AssertTrue(..FileContains(txtLogFile, "Written after nested ShellInternal"), "Log file contains a log line written after a nested Finalize call.")
@@ -245,7 +246,7 @@ Method TestNonSupportedCommand()
     set command = "repo -list"
     $$$ThrowOnError(##class(%IPM.Main).Shell(command))
 
-    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ##class(%IPM.Test.Utils).GetLogFilesInDir(..DefaultLogFileDir)
     set noLogsCreated = ($listlength(files.%Get("txt")) = 0) && ($listlength(files.%Get("jsonl")) = 0)
     do $$$AssertTrue(noLogsCreated, "No log files created for an unsupported command")
 }

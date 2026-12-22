@@ -20,6 +20,28 @@ Parameter ErrorFileFragment = "redirect-error-target";
 
 Property LoadedClasses [Multidimensional];
 
+Method OnBeforeAllTests() As %Status
+{
+    set sc = $$$OK
+    try {
+        do ..SetLogFileDirs()
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    return sc
+}
+
+Method OnAfterAllTests() As %Status
+{
+    set sc = $$$OK
+    try {
+        do ..CleanAllLogFileDirs()
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    return sc
+}
+
 Method OnBeforeOneTest(testname As %String) As %Status
 {
     // Reset any log state leaked from an earlier suite before this test initializes its own.

@@ -7,17 +7,26 @@ Method OnBeforeAllTests() As %Status
 {
     set sc = $$$OK
     try {
-        set $$$IPMTestDefaultLogDir = ##class(%File).NormalizeDirectory(##class(%File).ManagerDirectory() _ "/ipm-logs/"_$zconvert($namespace, "l") _ "/")
-        set $$$IPMTestCustomLogDir = ..GetModuleDir("logging", "custom-dir")
+        do ..SetLogFileDirs(..GetModuleDir("logging", "custom-dir"))
 
         // Delete any log files that may already exist
-        do ..CleanLogFileDir()
+        do ..CleanAllLogFileDirs()
     } catch ex {
         set sc = ex.AsStatus()
     }
     return sc
 }
 
+Method OnAfterAllTests() As %Status
+{
+    set sc = $$$OK
+    try {
+        do ..CleanAllLogFileDirs()
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    return sc
+}
 
 Method OnAfterOneTest() As %Status
 {
@@ -28,7 +37,7 @@ Method OnAfterOneTest() As %Status
         $$$ThrowOnError(##class(%IPM.Main).Shell("uninstall -all"))
 
         // Delete any log files created under either the default path or custom path
-        do ..CleanLogFileDir()
+        do ..CleanAllLogFileDirs()
     } catch ex {
         set sc = ex.AsStatus()
     }
@@ -105,7 +114,7 @@ Method TestFormattedText()
     set commandInfo = "install"
     set commandInfo("logMgr") = logMgr
     set commandInfo("parameters","module") = "logging-test"
-    set commandInfo("data", "LogFileDir") = $$$IPMTestCustomLogDir
+    set commandInfo("data", "LogFileDir") = ..CustomOutputDir
     $$$ThrowOnError(logMgr.InitializeLog(command, .commandInfo))
 
     set line = $$$FormatText("Test formatting a warning with error code %1", "12345")
