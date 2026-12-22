@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
 
+### Fixed
+- #1361: During `<module> test`, `Scope="test"` resources now get their `OnAfterPhase("Activate")` call. Activate's nested Configure run replaced the module's lifecycle and its phase list, so Activate skipped them.
+
 ## [0.10.11] - 2026-12-02
 
 ### Added

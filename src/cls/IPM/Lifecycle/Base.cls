@@ -73,7 +73,11 @@ Method %DispatchMethod(
     if $listfind(..#PHASES,convertedMethod)=0 {
         do $zutil(96,3,$$$ERNOMETHOD,1,"","method "_convertedMethod_" of class "_$classname())
     }
-    quit ..Module.ExecutePhases(..Module.Name,$listbuild(convertedMethod),pIsComplete,.pParams)
+    set sc = ..Module.ExecutePhases(..Module.Name,$listbuild(convertedMethod),pIsComplete,.pParams)
+    // ExecutePhases reloads the in-memory module, which gives it a new lifecycle whose phase list is just this phase.
+    // Restore this lifecycle so the caller's remaining phase work scopes resources by the caller's phase list.
+    set ..Module.Lifecycle = $this
+    quit sc
 }
 
 /// Merges default parameters into pParams
