@@ -1,10 +1,10 @@
-Class Test.PM.Unit.ResourceProcessor.ArtifactoryTarball Extends %UnitTest.TestCase
+Class Test.PM.Unit.Artifactory Extends %UnitTest.TestCase
 {
 
 Method TestParseAnonymousFilter()
 {
     set filter = {"repo": "generic-local", "name": {"$match": "my-ui-1.2.*"}, "path": "my-ui/-", "type": "file", "@commit.branch": {"$eq": "main"}}
-    set criteria = ##class(%IPM.ResourceProcessor.ArtifactoryTarball).ParseAnonymousFilter(filter.%ToJSON())
+    set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
     do $$$AssertEquals(criteria.repo, "generic-local")
     do $$$AssertEquals(criteria.name.value, "my-ui-1.2.*")
     do $$$AssertEquals(criteria.name.isPattern, 1)
@@ -25,7 +25,7 @@ Method TestParseAnonymousFilterUnsupported()
                  "{""repo"": ""generic-local""}",
                  "" {
         try {
-            do ##class(%IPM.ResourceProcessor.ArtifactoryTarball).ParseAnonymousFilter(filter)
+            do ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter)
             do $$$AssertFailure("No error for filter: "_filter)
         } catch ex {
             do $$$AssertTrue(ex.DisplayString() [ "ERROR #5001", "Error for filter: "_filter)
@@ -35,12 +35,11 @@ Method TestParseAnonymousFilterUnsupported()
 
 Method TestWildcardMatch()
 {
-    set class = "%IPM.ResourceProcessor.ArtifactoryTarball"
-    do $$$AssertTrue($classmethod(class, "WildcardMatch", "my-ui-1.2.3-456.tgz", "my-ui-1.2.3-*.tgz"))
-    do $$$AssertTrue($classmethod(class, "WildcardMatch", "my-ui-1.2.3.tgz", "my-ui-1.2.?.tgz"))
-    do $$$AssertNotTrue($classmethod(class, "WildcardMatch", "my-ui-1.2.3.tgz", "my-ui-1.2.?"))
-    do $$$AssertNotTrue($classmethod(class, "WildcardMatch", "my-ui-1x2x3.tgz", "my-ui-1.2.3.tgz"))
-    do $$$AssertNotTrue($classmethod(class, "WildcardMatch", "other-my-ui-1.tgz", "my-ui-*"))
+    do $$$AssertTrue(##class(%IPM.Utils.Artifactory).WildcardMatch("my-ui-1.2.3-456.tgz", "my-ui-1.2.3-*.tgz"))
+    do $$$AssertTrue(##class(%IPM.Utils.Artifactory).WildcardMatch("my-ui-1.2.3.tgz", "my-ui-1.2.?.tgz"))
+    do $$$AssertNotTrue(##class(%IPM.Utils.Artifactory).WildcardMatch("my-ui-1.2.3.tgz", "my-ui-1.2.?"))
+    do $$$AssertNotTrue(##class(%IPM.Utils.Artifactory).WildcardMatch("my-ui-1x2x3.tgz", "my-ui-1.2.3.tgz"))
+    do $$$AssertNotTrue(##class(%IPM.Utils.Artifactory).WildcardMatch("other-my-ui-1.tgz", "my-ui-*"))
 }
 
 Method TestSelectNewestArtifact()
@@ -54,23 +53,24 @@ Method TestSelectNewestArtifact()
         {"repo": "other-local", "path": "/my-ui/-/my-ui-1.2.3-105.tgz", "lastUpdated": "2026-01-06T10:00:00.000Z", "properties": {"commit.branch": ["main"]}},
         {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.3.0-106.tgz", "lastUpdated": "2026-01-07T10:00:00.000Z", "properties": {"commit.branch": ["main"]}}
     ]
-    set class = "%IPM.ResourceProcessor.ArtifactoryTarball"
     set filter = {"repo": "generic-local", "name": {"$match": "my-ui-1.2.3-*"}, "@commit.branch": "main"}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", results, criteria), "artifactory/generic-local/my-ui/-/my-ui-1.2.3-102.tgz")
+    set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
+    do $$$AssertEquals(##class(%IPM.Utils.Artifactory).SelectNewestArtifact(results, criteria).path, "artifactory/generic-local/my-ui/-/my-ui-1.2.3-102.tgz")
 
     set filter = {"name": "my-ui-1.2.3-100.tgz", "path": "my-ui/-"}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", results, criteria), "artifactory/generic-local/my-ui/-/my-ui-1.2.3-100.tgz")
+    set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
+    do $$$AssertEquals(##class(%IPM.Utils.Artifactory).SelectNewestArtifact(results, criteria).path, "artifactory/generic-local/my-ui/-/my-ui-1.2.3-100.tgz")
 
     set filter = {"name": {"$match": "my-ui-*"}, "@commit.branch": "release"}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", results, criteria), "")
+    set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
+    do $$$AssertEquals(##class(%IPM.Utils.Artifactory).SelectNewestArtifact(results, criteria), "")
 
-    set rootResults = [{"repo": "generic-local", "path": "/my-ui.tgz", "lastUpdated": "2026-01-01T10:00:00.000Z"}]
+    set rootResults = [{"repo": "generic-local", "path": "/my-ui.tgz", "lastUpdated": "2026-01-01T10:00:00.000Z", "checksums": {"sha256": "abc123"}}]
     set filter = {"name": "my-ui.tgz", "path": "."}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", rootResults, criteria), "artifactory/generic-local/my-ui.tgz")
+    set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
+    set artifact = ##class(%IPM.Utils.Artifactory).SelectNewestArtifact(rootResults, criteria)
+    do $$$AssertEquals(artifact.path, "artifactory/generic-local/my-ui.tgz")
+    do $$$AssertEquals(artifact.sha256, "abc123")
 }
 
 }

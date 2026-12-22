@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="artifactory-file.ZPM">
+    <Module>
+      <Name>artifactory-file</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <Resources>
+        <Resource Name="/.testdata/sample" ProcessorClass="ArtifactoryFile">
+          <Attribute Name="InstallFile">{$mgrDir}artifactory-file-test/nested/sample.txt</Attribute>
+          <Attribute Name="Filter">{"repo": "generic-local", "path": "artifactory-file/sample/1.0.0", "name": "sample.txt"}</Attribute>
+        </Resource>
+      </Resources>
+    </Module>
+  </Document>
+</Export>
