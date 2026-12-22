@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="test-scope-activate.ZPM">
+    <Module>
+      <Name>test-scope-activate</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <Resources>
+        <Resource Name="/.testdata/folder/" ProcessorClass="ArtifactoryTarball" Scope="test">
+          <Attribute Name="InstallDirectory">{$mgrDir}test-scope-activate/folder/</Attribute>
+          <Attribute Name="Filter">{"repo": "generic-local", "name": "folder.tgz"}</Attribute>
+        </Resource>
+      </Resources>
+    </Module>
+  </Document>
+</Export>
