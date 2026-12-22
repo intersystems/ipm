@@ -10,7 +10,7 @@ Include (%IPM.Common, %IPM.Formatting)
 ///   <Attribute Name="Filter">{"repo": "generic-local", "path": "my-module/sample/1.0.0", "name": "sample.json"}</Attribute>
 /// </Resource>
 /// </example>
-Class %IPM.ResourceProcessor.ArtifactoryFile Extends %IPM.ResourceProcessor.Abstract
+Class %IPM.ResourceProcessor.ArtifactoryFile Extends %IPM.ResourceProcessor.AbstractArtifactory
 {
 
 /// Description of resource processor class (shown in UI).
@@ -21,13 +21,6 @@ Parameter ATTRIBUTES As STRING = "InstallFile,Filter";
 
 /// Full path, including the file name, to which the file is copied upon activation; may contain expressions.
 Property InstallFile As %String(MAXLEN = "") [ Required ];
-
-/// As JSON, the filter used to find the file, with the same syntax as the
-/// <property>Filter</property> of <class>%IPM.ResourceProcessor.ArtifactoryTarball</class>.
-Property Filter As %String(MAXLEN = "");
-
-/// Finds and downloads the file. Unit tests replace it with a mock.
-Property Client As %IPM.Utils.Artifactory [ Internal ];
 
 Method OnAfterPhase(
 	phase As %String,
@@ -52,6 +45,7 @@ Method OnAfterPhase(
                 do ##class(%IPM.Utils.File).WarnIfInInstallDirectory(..InstallFile, ..ResourceReference)
                 do ..CopyFile(stagedFile, ..InstallFile, verbose)
             }
+            set ..Placed = 1
         }
     } catch ex {
         set sc = ex.AsStatus()
@@ -153,14 +147,6 @@ ClassMethod CopyFile(
     if (verbose) {
         write !, "Copy Succeeded."
     }
-}
-
-Method GetClient() As %IPM.Utils.Artifactory [ Internal ]
-{
-    if '$isobject(..Client) {
-        set ..Client = ##class(%IPM.Utils.Artifactory).%New()
-    }
-    return ..Client
 }
 
 }

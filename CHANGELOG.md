@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
-- `ArtifactoryFile` resources download one file from JFrog Artifactory, verify it against the sha256 Artifactory reports, and copy it to `InstallFile` without extracting it. They find the file the way `ArtifactoryTarball` resources do, with the same `Filter` syntax and `ARTI_*` environment variables, and an exported package bundles the file so installing the package needs no download.
+- #1359: `ArtifactoryFile` resources download one file from JFrog Artifactory, verify it against the sha256 Artifactory reports, and copy it to `InstallFile` without extracting it. They find the file the way `ArtifactoryTarball` resources do, with the same `Filter` syntax and `ARTI_*` environment variables, and an exported package bundles the file so installing the package needs no download.
+
+### Fixed
+- #1360: `<module> test -only` after `load -dev` now places `Scope="test"` `ArtifactoryTarball` and `ArtifactoryFile` resources before the tests run, and `<module> test` still places them once
 
 ## [0.10.11] - 2026-12-02
 

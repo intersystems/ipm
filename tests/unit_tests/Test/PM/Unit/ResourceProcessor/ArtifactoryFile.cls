@@ -103,10 +103,44 @@ Method TestExportPath()
     do $$$AssertEquals(installer.Client.Requests.%Size(), 0)
 }
 
+/// As after <code>load -dev</code> then <code>test -only</code>: Activate never ran, so the Test phase places the file.
+Method TestTestScopePlacedBeforeTest()
+{
+    set installFile = ..Root_"installed/sample.json"
+    set processor = ..NewProcessor(..Root_"module/", installFile, , "test")
+    do ..ServeFile(processor.Client)
+    do $$$AssertStatusOK(processor.OnBeforePhase("Test", .params))
+    do $$$AssertEquals(..ReadFile(installFile), ..#CONTENT)
+}
+
+/// As in <code>test</code> without <code>-only</code>: Activate placed the file, so the Test phase does not place it again.
+Method TestTestScopePlacedOnce()
+{
+    set installFile = ..Root_"installed/sample.json"
+    set processor = ..NewProcessor(..Root_"module/", installFile, , "test")
+    do ..ServeFile(processor.Client)
+    do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
+    do $$$AssertTrue(##class(%File).Delete(installFile))
+    do $$$AssertStatusOK(processor.OnBeforePhase("Test", .params))
+    do $$$AssertNotTrue(##class(%File).Exists(installFile))
+    do $$$AssertEquals(processor.Client.Requests.%Size(), 2)
+}
+
+Method TestUnscopedNotPlacedBeforeTest()
+{
+    set installFile = ..Root_"installed/sample.json"
+    set processor = ..NewProcessor(..Root_"module/", installFile)
+    do ..ServeFile(processor.Client)
+    do $$$AssertStatusOK(processor.OnBeforePhase("Test", .params))
+    do $$$AssertNotTrue(##class(%File).Exists(installFile))
+    do $$$AssertEquals(processor.Client.Requests.%Size(), 0)
+}
+
 Method NewProcessor(
 	root As %String,
 	installFile As %String,
-	developerMode As %Boolean = 0) As %IPM.ResourceProcessor.ArtifactoryFile
+	developerMode As %Boolean = 0,
+	scope As %String = "") As %IPM.ResourceProcessor.ArtifactoryFile
 {
     set module = ##class(%IPM.Storage.Module).%New()
     set module.Name = "artifactory-file-test"
@@ -114,6 +148,7 @@ Method NewProcessor(
     set module.DeveloperMode = developerMode
     set resource = ##class(%IPM.Storage.ResourceReference).%New()
     set resource.Name = "/.testdata/sample"
+    set resource.Scope = scope
     set resource.Module = module
     if (installFile '= "") {
         do resource.Attributes.SetAt(installFile, "InstallFile")
