@@ -105,7 +105,7 @@ Method TestLoadCapturesPipOutput()
     set moduleDir = ..GetModuleDir("python-deps-tests", "lune-wheel-no-reqs")
     $$$ThrowOnError(##class(%IPM.Main).Shell("load " _ moduleDir))
 
-    set files = ..GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
     do $$$AssertTrue(..FileContains(txtLogFile, "lune-1.6.2"), "pip output is present in the txt log file")
 }
@@ -141,7 +141,7 @@ Method TestCPFMergeLogsInRealTime()
     set sc = ..ShellWithQuiesceRetry("load " _ ..GetModuleDir("logging", "v1", ..#CPFRealTimeModule))
     do $$$AssertStatusOK(sc, "Loaded " _ ..#CPFRealTimeModule)
 
-    set files = ..GetLogFilesInDir($$$IPMTestDefaultLogDir)
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
     set txtLogFile = $listget(files.%Get("txt"), 1)
     set mergeStartTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
     set mergeCompletedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed")
