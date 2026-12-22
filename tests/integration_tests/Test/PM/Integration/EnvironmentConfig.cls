@@ -3,53 +3,53 @@ Class Test.PM.Integration.EnvironmentConfig Extends Test.PM.Integration.Base
 
 Method TestInstallTimeConfig()
 {
-    Set TargetPath = "install-time-config"
-    Set localRepoPath = ..GetModuleDir(TargetPath)
-    Set packageName = "install-time-config"
-    Set envPath1 = ##class(%File).Construct($Get(^UnitTestRoot), "_data", TargetPath, "env1.json")
-    Set envPath2 = ##class(%File).Construct($Get(^UnitTestRoot), "_data", TargetPath, "env2.json")
+    set TargetPath = "install-time-config"
+    set localRepoPath = ..GetModuleDir(TargetPath)
+    set packageName = "install-time-config"
+    set envPath1 = ##class(%File).Construct($get(^UnitTestRoot), "_data", TargetPath, "env1.json")
+    set envPath2 = ##class(%File).Construct($get(^UnitTestRoot), "_data", TargetPath, "env2.json")
 
-    Set tSC = ##class(%IPM.Main).Shell("repo -fs -name local -path " _ localRepoPath)
-    Do $$$AssertStatusOK(tSC, "Set up local repo successfully")
+    set tSC = ##class(%IPM.Main).Shell("repo -fs -name local -path " _ localRepoPath)
+    do $$$AssertStatusOK(tSC, "Set up local repo successfully")
 
-    Do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
     // If the env.json files is not properly read, the RunOnLoad() method generator in the package will throw an error, causing a `Compile` failure
-    Set tSC = ##class(%IPM.Main).Shell($$$FormatText("install %1 -env %2;%3", packageName, envPath1, envPath2))
-    Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-    Do $$$AssertStatusOK(tSC, "Installed module with its dependency successfully")
-    Do $$$AssertTrue(..FindStringInMultiDimArray("Successfully acquired magic value: 1234", .output))
-    Do $$$AssertTrue(..FindStringInMultiDimArray("Successfully acquired magic value: 42", .output))
+    set tSC = ##class(%IPM.Main).Shell($$$FormatText("install %1 -verbose -env %2;%3", packageName, envPath1, envPath2))
+    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+    do $$$AssertStatusOK(tSC, "Installed module with its dependency successfully")
+    do $$$AssertTrue(..FindStringInMultiDimArray("Successfully acquired magic value: 1234", .output))
+    do $$$AssertTrue(..FindStringInMultiDimArray("Successfully acquired magic value: 42", .output))
 
-    Set tSC = ##class(%IPM.Main).Shell("repo -delete-all")
-    Do $$$AssertStatusOK(tSC, "Deleted all repos successfully")
+    set tSC = ##class(%IPM.Main).Shell("repo -delete-all")
+    do $$$AssertStatusOK(tSC, "Deleted all repos successfully")
 }
 
 Method TestPhaseConfig()
 {
-    Set TargetPath = "phase-config"
-    Set packagePath = ..GetModuleDir(TargetPath, "package")
-    Set envPath = ##class(%File).Construct($Get(^UnitTestRoot), "_data", TargetPath, "env.json")
-    Set packageName = "phase-config"
+    set TargetPath = "phase-config"
+    set packagePath = ..GetModuleDir(TargetPath, "package")
+    set envPath = ##class(%File).Construct($get(^UnitTestRoot), "_data", TargetPath, "env.json")
+    set packageName = "phase-config"
 
-    Do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
-    Set tSC = ##class(%IPM.Main).Shell($$$FormatText("load %1 -env %2", packagePath, envPath))
-    Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-    Do $$$AssertStatusOK(tSC, "Loaded module successfully")
-    Do $$$AssertTrue(..FindStringInMultiDimArray("AfterCompile: xxx", .output))
+    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+    set tSC = ##class(%IPM.Main).Shell($$$FormatText("load %1 -env %2", packagePath, envPath))
+    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+    do $$$AssertStatusOK(tSC, "Loaded module successfully")
+    do $$$AssertTrue(..FindStringInMultiDimArray("AfterCompile: xxx", .output))
 
-    For template = "verify %1 -only -env %2", "%1 verify -only -env %2" {
-        Do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
-        Set tSC = ##class(%IPM.Main).Shell($$$FormatText(template, packageName, envPath))
-        Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-        Do $$$AssertStatusOK(tSC, "Verified module successfully")
-        Do $$$AssertTrue(..FindStringInMultiDimArray("BeforeVerify: yyy", .output))
+    for template = "verify %1 -only -env %2", "%1 verify -only -env %2" {
+        do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+        set tSC = ##class(%IPM.Main).Shell($$$FormatText(template, packageName, envPath))
+        do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+        do $$$AssertStatusOK(tSC, "Verified module successfully")
+        do $$$AssertTrue(..FindStringInMultiDimArray("BeforeVerify: yyy", .output))
     }
 
-    Do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
-    Set tSC = ##class(%IPM.Main).Shell($$$FormatText("%1 CustomPhase -env %2", packageName, envPath))
-    Do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
-    Do $$$AssertStatusOK(tSC, "Ran custom phase ""MyPhase"" successfully")
-    Do $$$AssertTrue(..FindStringInMultiDimArray("MyPhase: zzz", .output))
+    do ##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie)
+    set tSC = ##class(%IPM.Main).Shell($$$FormatText("%1 CustomPhase -env %2", packageName, envPath))
+    do ##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .output)
+    do $$$AssertStatusOK(tSC, "Ran custom phase ""MyPhase"" successfully")
+    do $$$AssertTrue(..FindStringInMultiDimArray("MyPhase: zzz", .output))
 }
 
 }
