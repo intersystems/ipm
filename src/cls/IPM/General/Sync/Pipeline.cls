@@ -739,8 +739,8 @@ ClassMethod SyncCompile(module As %IPM.Storage.Module, orderedResourceList As %L
         }
 
         if $data(compileArray) > 1 {
-            set flags = $select(verbose:"d", 1:"-d") _ "cku"
-            set sc = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.compileArray, .flags)
+            set flags = "dcku"
+            set sc = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.compileArray, .flags, verbose)
         }
     } catch e {
         set sc = e.AsStatus()

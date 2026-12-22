@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
+- #1240: Add logging to .txt and .jsonl files under <instance install dir>/mgr/ipm-logs/<namespace>/ for any `write` statements touched by the zpm `load`, `install`, `update`, and `uninstall` commands.
+
+### Deprecated
+- #1240: Deprecated several %IPM.General.LogManager properties, methods, and %IPM.General.LogManager.Message in favor of the new logging framework which writes straight to files on the file system using the $$$LogLine macro.
 
 ## [0.10.11] - 2026-12-02
 

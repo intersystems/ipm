@@ -33,7 +33,7 @@ Method DeployedItemsHelper(noDevMode As %Boolean = 0)
     do $$$AssertStatusOK(sc, "Successfully published module")
     do ..UninstallModule()
 
-    set sc = ##class(%IPM.Main).Shell("load -v "_tmpDir_".tgz")
+    set sc = ##class(%IPM.Main).Shell("load -v -no-log "_tmpDir_".tgz")
     do $$$AssertStatusOK(sc, "Successfully loaded module with deployed items at "_tmpDir)
     do ..RunDeployedCode()
     do ..UninstallModule()
@@ -49,7 +49,7 @@ Method DeployedItemsHelper(noDevMode As %Boolean = 0)
 Method SetupModule(noDevMode As %Boolean = 0)
 {
     set folder = ..GetModuleDir(..#ModuleFolder)
-    set sc = ##class(%IPM.Main).Shell("load -v "_folder _ $select(noDevMode:" -nodev", 1:" -dev"))
+    set sc = ##class(%IPM.Main).Shell("load -v -no-log "_folder _ $select(noDevMode:" -nodev", 1:" -dev"))
     do $$$AssertStatusOK(sc, "Successfully loaded module at "_folder)
 }
 
@@ -113,7 +113,7 @@ Method TestDeployedDependencies()
     do $$$AssertStatusOK(sc, "Successfully uninstalled modules")
     set sc = ##class(%IPM.Main).Shell("repo -delete-all")
     do $$$AssertStatusOK(sc, "Successfully deleted repos")
-    set sc = ##class(%IPM.Main).Shell("load -v "_tmpDir_".tgz")
+    set sc = ##class(%IPM.Main).Shell("load -v -no-log "_tmpDir_".tgz")
     do $$$AssertStatusOK(sc, "Successfully loaded module with deployed items at "_tmpDir)
 
     // Check the class properties to confirm loaded as deployed

@@ -1,4 +1,4 @@
-Include %syPrompt
+Include (%syPrompt, %IPM.Common)
 
 /// Database packaging lifecycle. Packages a module as an IRIS.DAT file inside a .tgz.
 /// The .tgz contains IRIS.DAT, an enriched module.xml with SHA-256 checksum,
@@ -226,7 +226,7 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
         if $tlevel = 0 {
             set modules = ..GetSelfAndDependencyModules()
             for i = 1:1:modules.Count() {
-                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(modules.GetAt(i), verbose)
+                do ##class(%IPM.Lifecycle.Base).ApplyModuleMappings(modules.GetAt(i))
             }
         } else {
             do ..WarnMappingsNotApplied()
@@ -240,11 +240,11 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
         // A fresh install seeds every update step as already run, as Module.cls:%Activate does, so a
         // later 'update' runs only newer steps. An update runs its steps instead.
         if '$get(params("Update")) {
-            $$$ThrowOnError(..Module.HandleAllUpdateSteps(, 1, verbose))
+            $$$ThrowOnError(..Module.HandleAllUpdateSteps(, 1))
         }
 
-        write !, "Database swap complete for namespace ", ns
-        write !, "  Backup: ", backupPath
+        $$$LogLine("Database swap complete for namespace "_ns,, 1)
+        $$$LogLine("  Backup: "_backupPath,, 1)
 
     } catch ex {
         set sc = ex.AsStatus()
@@ -253,12 +253,12 @@ Method DoDatabaseInstall(ByRef params) As %Status [ Private ]
         } elseif swapStarted {
             // Written here as well as returned: DisplayError shows only the first error of a combined
             // status and the rest say what the restore could not do.
-            write !, "ERROR: the database swap failed: ", $system.Status.GetErrorText(sc)
+            $$$LogLine("The database swap failed: "_$system.Status.GetErrorText(sc), $$$Error, 1)
             if staleModules '= "" {
-                write !, "WARNING: the rollback restored the previous IRIS.DAT, but it cannot restore what was already"
-                write !, "  unconfigured before the swap. These modules had their web applications removed and their"
-                write !, "  installer-class teardown run, so they are now only partially installed: ", $listtostring(staleModules, ", ")
-                write !, "  Reinstall them to return the namespace to a working state."
+                $$$LogLine("The rollback restored the previous IRIS.DAT, but it cannot restore what was already unconfigured before the swap.", $$$Warning, 1)
+                $$$LogLine("The modules below had their web applications removed and their installer-class teardown run, so they are now only partially installed:",$$$Warning, 1)
+                $$$LogLine($listtostring(staleModules, ", "),$$$Warning, 1)
+                $$$LogLine("Reinstall them to return the namespace to a working state.",$$$Warning, 1)
             }
         }
     }
@@ -314,10 +314,9 @@ Method WarnMappingsNotApplied()
         quit:mKey=""
         continue:'module.Mappings.Count()
 
-        write !, "WARNING: ", module.Mappings.Count(), " <Mapping> element(s) in ", ..DescribeModule(module)
-        write " will not be applied during this install, because it runs inside an outer transaction."
-        write !, "  Globals, packages and routines these map from another database will resolve locally instead."
-        write !, "  Apply them manually after install, or install this module from source."
+        $$$LogLine(module.Mappings.Count()_" <Mapping> element(s) in "_..DescribeModule(module)_" will not be applied during this install, because it runs inside an outer transaction.", $$$Warning, 1)
+        $$$LogLine("Globals, packages and routines these map from another database will resolve locally instead.",$$$Warning, 1)
+        $$$LogLine("Apply them manually after install, or install this module from source.",$$$Warning, 1)
     }
 }
 
@@ -614,9 +613,9 @@ ClassMethod WarnRoutinesDatabaseIsGlobalsDatabase(ns As %String)
     set sharedDir = ..GetSharedRoutinesAndGlobalsDirectory(ns)
     quit:sharedDir=""
 
-    write !!, "WARNING: namespace ", ns, " uses the same database for routines and globals (", sharedDir, ")."
-    write !, "  The swap replaces that database, so this namespace's globals, including IPM's module registry, will be replaced by the package's."
-    write !, "  Give ", ns, " a globals database of its own before installing a database package."
+    $$$LogLine("Namespace "_ns_" uses the same database for routines and globals ("_sharedDir_").", $$$Warning, 1)
+    $$$LogLine("The swap replaces that database, so this namespace's globals, including IPM's module registry, will be replaced by the package's.",$$$Warning, 1)
+    $$$LogLine("Give "_ns_" a globals database of its own before installing a database package.",$$$Warning, 1)
 }
 
 /// Copies the routines database of ns into stagingDir as IRIS.DAT. The database is dismounted for
@@ -1099,7 +1098,7 @@ ClassMethod RemoveStaleModuleMetadata(staleModules As %List = "")
         }
         // Delete the document, not just the record, or the .ZPM is left behind.
         $$$ThrowOnError(##class(%IPM.StudioDocument.Module).Delete(moduleName _ ".ZPM"))
-        write !, "Removed module no longer carried by this package: ", moduleName
+        $$$LogLine("Removed module no longer carried by this package: "_moduleName,, 1)
     }
 }
 
@@ -1121,10 +1120,9 @@ ClassMethod UnconfigureStaleModules(
         set unconfigureParams("Verbose") = $get(params("Verbose"))
         set sc = ##class(%IPM.Storage.Module).ExecutePhases(moduleName, $listbuild("Unconfigure"), 0, .unconfigureParams)
         if $$$ISERR(sc) {
-            write !, "WARNING: could not unconfigure ", moduleName, ": ", $system.Status.GetErrorText(sc)
-            write !, "  Its web applications and installer-class effects may remain. This install"
-            write !, "  removes its module record and the swap removes its code, so IPM has no way to unconfigure"
-            write !, "  it afterwards; remove whatever it left behind by hand."
+            $$$LogLine("Could not unconfigure "_moduleName_": "_$system.Status.GetErrorText(sc), $$$Warning, 1)
+            $$$LogLine("  "_moduleName_"'s web applications and installer-class effects may remain.", $$$Warning,1)
+            $$$LogLine("  This install removes its module record and the swap removes its code, so IPM has no way to unconfigure it afterwards; remove whatever it left behind by hand",$$$Warning, 1)
         }
     }
 }
@@ -1189,11 +1187,11 @@ Method PromptForSwapConfirmation(
 {
     set dbDir = ##class(%IPM.Utils.Module).GetRoutineDatabaseDir(ns)
 
-    write !, "WARNING: This will replace the routines database for namespace ", ns
-    write !, "  Current database: ", ##class(%Library.File).Construct(dbDir, "IRIS.DAT")
-    write !, "  The current IRIS.DAT will be renamed to a timestamped backup before the swap."
+    $$$LogLine("This will replace the routines database for namespace "_ns, $$$Warning, 1)
+    $$$LogLine("  Current database: "_##class(%Library.File).Construct(dbDir, "IRIS.DAT"),, 1)
+    $$$LogLine("  The current IRIS.DAT will be renamed to a timestamped backup before the swap.",, 1)
     if staleModules '= "" {
-        write !, "  These modules are no longer part of this package and will be removed: ", $listtostring(staleModules, ", ")
+        $$$LogLine("  These modules are no longer part of this package and will be removed: "_$listtostring(staleModules, ", "),, 1)
     }
     write !
 
@@ -1277,7 +1275,7 @@ ClassMethod RegisterDependencyMetadata(packageDir As %String)
         set oneSC = $system.OBJ.Load(fileName, "ck")
         if $$$ISERR(oneSC) {
             // Written as it happens: DisplayError shows only the first error of a combined status.
-            write !, "ERROR: failed to register dependency metadata from ", fileName, ": ", $system.Status.GetErrorText(oneSC)
+            $$$LogLine("Failed to register dependency metadata from "_fileName_": "_$system.Status.GetErrorText(oneSC), $$$Error, 1)
             set loadSC = $$$ADDSC(loadSC, oneSC)
         }
     }
@@ -1337,7 +1335,7 @@ Method ApplyDependencyResources(
         set depName = depModule.Name
         do ..CollectInitializePhaseClasses(depModule, .depInitClasses)
 
-        write:verbose !, "Applying resources for dependency ", depName
+        $$$LogLine("Applying resources for dependency "_depName)
 
         // Only Verbose and Update carry over: the root's remaining install params (install context,
         // root directory, swap flag, previous dependency set) describe the incoming package. Update
@@ -1352,7 +1350,7 @@ Method ApplyDependencyResources(
             // isComplete = 0: expanding the chain again would reintroduce the excluded phases.
             set sc = ##class(%IPM.Storage.Module).ExecutePhases(depName, $listbuild(depPhase), 0, .depParams)
             if $$$ISERR(sc) {
-                write !, "ERROR: dependency '", depName, "' failed during ", depPhase, ": ", $system.Status.GetErrorText(sc)
+                $$$LogLine("Dependency '"_depName_"' failed during "_depPhase_": "_$system.Status.GetErrorText(sc), $$$Error, 1)
                 $$$ThrowStatus(sc)
             }
         }
@@ -1387,7 +1385,7 @@ Method ReassertRootInitializeResources(
             if (resource.Processor.CustomPhase '= "") || (resource.Processor.Phase '= "Initialize") {
                 continue
             }
-            write !, "Re-merging Configuration Parameter File (CPF) '", resource.Name, "', as a dependency merged a CPF after this module's Initialize phase."
+            $$$LogLine("Re-merging Configuration Parameter File (CPF) '"_resource.Name_"', as a dependency merged a CPF after this module's Initialize phase.",, 1)
             if resource.Processor.When = "After" {
                 $$$ThrowOnError(resource.Processor.OnAfterPhase("Initialize", .params))
             } else {
@@ -1395,7 +1393,7 @@ Method ReassertRootInitializeResources(
             }
 
         } elseif resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel") && $data(depInitClasses("%IPM.ResourceProcessor.PythonWheel")) {
-            write !, "Re-installing Python wheel '", resource.Name, "', as a dependency installed a wheel after this module's Initialize phase."
+            $$$LogLine("Re-installing Python wheel '"_resource.Name_"', as a dependency installed a wheel after this module's Initialize phase.",, 1)
             set handled = 0
             $$$ThrowOnError(resource.Processor.OnPhase("Initialize", .params, .handled))
         }
@@ -1436,24 +1434,24 @@ Method ReportPostSwapFailure(
 	backupPath As %String,
 	isUpdate As %Boolean) [ Private ]
 {
-    write !, "ERROR: the database swap succeeded but a later step failed: ", $system.Status.GetErrorText(sc)
-    write !, "  Namespace ", ns, " is running on the newly installed IRIS.DAT. It was not rolled back."
+    $$$LogLine("The database swap succeeded but a later step failed: "_$system.Status.GetErrorText(sc), $$$Error, 1)
+    $$$LogLine("  Namespace "_ns_" is running on the newly installed IRIS.DAT. It was not rolled back.",$$$Error, 1)
     // Inside an outer transaction the install's commit only folds into it, so the caller's rollback
     // still undoes the records.
     if $tlevel > 0 {
-        write !, "  Module metadata is in globals and will be rolled back with the enclosing transaction; the swapped"
-        write !, "  IRIS.DAT is a file rename and stays. 'list' will then report the previous version."
+        $$$LogLine("  Module metadata is in globals and will be rolled back with the enclosing transaction; the swapped IRIS.DAT is a file rename and stays.",, 1)
+        $$$LogLine("  'list' will then report the previous version.",, 1)
     } else {
-        write !, "  The record for ", ..Module.Name, " matches the mounted code."
+        $$$LogLine("  The record for "_..Module.Name_" matches the mounted code.",, 1)
     }
     if isUpdate {
-        write !, "  Fix the error reported above. Re-run the same update command, not 'load' or 'install':"
-        write !, "  those would mark this version's update steps as done without running them."
+        $$$LogLine("  Fix the error reported above. Re-run the same update command, not 'load' or 'install':",, 1)
+        $$$LogLine("  those would mark this version's update steps as done without running them.",, 1)
     } else {
-        write !, "  Fix the error reported above, then re-run the same install."
+        $$$LogLine("  Fix the error reported above, then re-run the same install.",, 1)
     }
-    write !, "  Re-run from the .tgz or the registry: the package directory no longer holds IRIS.DAT."
-    write !, "  To revert manually instead, restore the previous database from: ", backupPath
+    $$$LogLine("  Re-run from the .tgz or the registry: the package directory no longer holds IRIS.DAT.",, 1)
+    $$$LogLine("  To revert manually instead, restore the previous database from: "_backupPath,, 1)
 }
 
 }
