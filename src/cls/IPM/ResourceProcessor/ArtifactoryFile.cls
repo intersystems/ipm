@@ -3,7 +3,7 @@ Include (%IPM.Common, %IPM.Formatting)
 /// Resource processor class to be used to obtain one file from JFrog Artifactory and copy it, unextracted, to a given path. <br />
 /// The file is staged in /&lt;module root&gt;/&lt;resource name&gt;/ and verified against the sha256 Artifactory reports for it.
 /// A package exported from the module bundles that folder, so installing the package places the file without a download. <br />
-/// Finding the file works as in <class>%IPM.ResourceProcessor.ArtifactoryTarball</class>, with the same environment variables.
+/// Finding the file works as in <class>%IPM.ResourceProcessor.ArtifactoryTarball</class>, with the settings <class>%IPM.Utils.Artifactory</class> describes.
 /// <example language="xml">
 /// <Resource Name="/.testdata/sample" ProcessorClass="ArtifactoryFile">
 ///   <Attribute Name="InstallFile">{$root}tests/_data/sample.json</Attribute>
@@ -86,7 +86,7 @@ Method DownloadFile(ByRef params) As %String [ Internal, Private ]
     set developerMode = $get(params("DeveloperMode"), ..ResourceReference.Module.DeveloperMode)
     set verbose = $get(params("Verbose"), 0)
 
-    set downloadedFile = ..GetClient().Download(..Filter, ..ResourceReference.Name, developerMode, verbose, 1)
+    set downloadedFile = ..GetClient(.params).Download(..Filter, ..ResourceReference.Name, developerMode, verbose, 1)
     if (downloadedFile = "") {
         return ""
     }

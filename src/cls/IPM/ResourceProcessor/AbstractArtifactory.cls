@@ -31,11 +31,13 @@ Method OnBeforePhase(
     quit sc
 }
 
-Method GetClient() As %IPM.Utils.Artifactory [ Internal ]
+/// Returns the client, with the settings <var>params</var> gives from <code>-DArtifactory.*</code> modifiers.
+Method GetClient(ByRef params) As %IPM.Utils.Artifactory [ Internal ]
 {
     if '$isobject(..Client) {
         set ..Client = ##class(%IPM.Utils.Artifactory).%New()
     }
+    do ..Client.ApplyParams(.params)
     return ..Client
 }
 

@@ -2,8 +2,17 @@ Include (%IPM.Common, %IPM.Formatting)
 
 /// Finds and downloads artifacts from JFrog Artifactory for the <class>%IPM.ResourceProcessor.ArtifactoryTarball</class>
 /// and <class>%IPM.ResourceProcessor.ArtifactoryFile</class> resource processors. <br />
-/// The server and credentials come from the <code>ARTI_SERVER</code>, <code>ARTI_PORT</code>, <code>ARTI_AQL_URL</code>,
-/// <code>ARTI_USERNAME</code>, <code>ARTI_PASSWORD</code> and <code>ARTI_TOKEN</code> environment variables.
+/// Each setting comes from the command's <code>-DArtifactory.*</code> modifier if given, and otherwise from its environment variable:
+/// <table>
+/// <tr><th>Modifier</th><th>Environment variable</th></tr>
+/// <tr><td><code>-DArtifactory.Server</code></td><td><code>ARTI_SERVER</code></td></tr>
+/// <tr><td><code>-DArtifactory.Port</code></td><td><code>ARTI_PORT</code></td></tr>
+/// <tr><td><code>-DArtifactory.APIURL</code></td><td><code>ARTI_AQL_URL</code></td></tr>
+/// <tr><td><code>-DArtifactory.Username</code></td><td><code>ARTI_USERNAME</code></td></tr>
+/// <tr><td><code>-DArtifactory.Password</code></td><td><code>ARTI_PASSWORD</code></td></tr>
+/// <tr><td><code>-DArtifactory.Token</code></td><td><code>ARTI_TOKEN</code></td></tr>
+/// </table>
+/// A namespace keeps modifiers across commands with <code>default-modifiers -set -DArtifactory.Server=artifactory.example.com</code>.
 /// With credentials, artifacts are found with AQL. Without them, the artifact and property search APIs are used.
 Class %IPM.Utils.Artifactory Extends %RegisteredObject
 {
@@ -36,6 +45,25 @@ Method %OnNew() As %Status [ Private, ServerOnly = 1 ]
     return $$$OK
 }
 
+/// Replaces each setting given in <code>params("Artifactory", &lt;name&gt;)</code>, as set by <code>-DArtifactory.&lt;name&gt;</code>.
+Method ApplyParams(ByRef params)
+{
+    for name = "Server", "Port", "Username", "Password" {
+        set value = $get(params("Artifactory", name))
+        if (value '= "") {
+            set $property($this, name) = value
+        }
+    }
+    set token = $get(params("Artifactory", "Token"))
+    if (token '= "") {
+        set ..BearerToken = token
+    }
+    set aqlURL = $get(params("Artifactory", "APIURL"))
+    if (aqlURL '= "") {
+        set ..AqlURL = $select($extract(aqlURL) = "/": "", 1: "/")_aqlURL
+    }
+}
+
 Method HasCredentials() As %Boolean
 {
     return (..BearerToken '= "") || ((..Username '= "") && (..Password '= ""))
@@ -43,7 +71,7 @@ Method HasCredentials() As %Boolean
 
 /// Downloads the most recently updated artifact matching <var>filter</var> into a temporary folder named for <var>resourceName</var>
 /// and returns the downloaded file's path. <br />
-/// In developer mode, a missing <code>ARTI_SERVER</code>, a failed anonymous download or a failed checksum is a warning and this returns "". <br />
+/// In developer mode, a missing server, a failed anonymous download or a failed checksum is a warning and this returns "". <br />
 /// If <var>verifyChecksum</var> is set, the file is downloaded again even if the temporary folder already holds it,
 /// and it must match the sha256 the search returned.
 Method Download(
@@ -55,10 +83,10 @@ Method Download(
 {
     if (..Server = "") {
         if (developerMode) {
-            write !, $$$FormattedLine($$$Yellow, "WARNING: ARTI_SERVER was not provided, skipping downloading artifact.")
+            write !, $$$FormattedLine($$$Yellow, "WARNING: No Artifactory server is set with -DArtifactory.Server or ARTI_SERVER, skipping downloading artifact.")
             return ""
         }
-        $$$ThrowStatus($$$ERROR($$$GeneralError,"ARTI_SERVER must be provided to download an artifact"))
+        $$$ThrowStatus($$$ERROR($$$GeneralError,"Set the Artifactory server with -DArtifactory.Server or ARTI_SERVER to download an artifact"))
     }
     if (verbose) {
         write !, "Start retrieving artifact..."
@@ -210,7 +238,7 @@ Method SearchAnonymous(
     $$$ThrowOnError(responseData.Rewind())
     set statusCode = httpResponse.StatusCode
     if (statusCode = 401) || (statusCode = 403) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Anonymous search was refused (HTTP %1); provide ARTI_TOKEN, or ARTI_USERNAME and ARTI_PASSWORD", statusCode)))
+        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Anonymous search was refused (HTTP %1); provide a token (-DArtifactory.Token or ARTI_TOKEN), or a username and password", statusCode)))
     } elseif (statusCode '= 200) {
         $$$ThrowStatus($$$ERROR($$$GeneralError, "The following error occurred while retrieving artifact info: " _ responseDataStr))
     }
@@ -295,7 +323,7 @@ ClassMethod ParseCondition(
 
 ClassMethod ThrowUnsupportedFilter(key As %String) [ Internal, Private ]
 {
-    $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Filter key %1 cannot be evaluated without credentials; provide ARTI_TOKEN, or ARTI_USERNAME and ARTI_PASSWORD, to use AQL", key)))
+    $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Filter key %1 cannot be evaluated without credentials; provide a token (-DArtifactory.Token or ARTI_TOKEN), or a username and password, to use AQL", key)))
 }
 
 /// Returns the most recently updated search result that matches the criteria, as in <method>SearchAQL</method>,
