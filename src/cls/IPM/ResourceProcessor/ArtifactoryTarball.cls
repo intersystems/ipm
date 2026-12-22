@@ -103,7 +103,7 @@ Method DownloadArtifact(ByRef params) [ Internal, Private ]
     set verbose  = $get(params("Verbose"),0)
     set downloadDirectory = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
 
-    set artifactTarPath = ..GetClient().Download(..Filter, ..ResourceReference.Name, developerMode, verbose)
+    set artifactTarPath = ..GetClient(.params).Download(..Filter, ..ResourceReference.Name, developerMode, verbose)
     if (artifactTarPath = "") {
         quit
     }

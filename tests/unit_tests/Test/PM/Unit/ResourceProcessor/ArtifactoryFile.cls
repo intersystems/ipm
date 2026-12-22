@@ -77,6 +77,19 @@ Method TestChecksumMismatch()
     do $$$AssertNotTrue(##class(%File).Exists(installFile))
 }
 
+/// -DArtifactory.* modifiers reach the client, so no environment variable is needed.
+Method TestServerFromParams()
+{
+    set installFile = ..Root_"installed/sample.json"
+    set processor = ..NewProcessor(..Root_"module/", installFile)
+    set processor.Client.Server = ""
+    do ..ServeFile(processor.Client)
+    set params("Artifactory", "Server") = "params.example.com"
+    do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
+    do $$$AssertEquals(processor.Client.Server, "params.example.com")
+    do $$$AssertEquals(..ReadFile(installFile), ..#CONTENT)
+}
+
 Method TestMissingInstallFile()
 {
     set processor = ..NewProcessor(..Root_"module/", "")

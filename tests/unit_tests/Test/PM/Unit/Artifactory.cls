@@ -73,4 +73,31 @@ Method TestSelectNewestArtifact()
     do $$$AssertEquals(artifact.sha256, "abc123")
 }
 
+Method TestApplyParams()
+{
+    // As read from the environment
+    set client = ##class(%IPM.Utils.Artifactory).%New()
+    set client.Server = "env.example.com"
+    set client.BearerToken = "env-token"
+
+    set params("Artifactory", "Server") = "params.example.com"
+    set params("Artifactory", "Port") = "8443"
+    set params("Artifactory", "APIURL") = "artifactory/api/search/aql"
+    do client.ApplyParams(.params)
+    do $$$AssertEquals(client.Server, "params.example.com")
+    do $$$AssertEquals(client.Port, "8443")
+    do $$$AssertEquals(client.AqlURL, "/artifactory/api/search/aql")
+    do $$$AssertEquals(client.BearerToken, "env-token", "A setting the params leave out keeps its environment value")
+
+    kill params
+    set params("Artifactory", "Token") = "params-token"
+    set params("Artifactory", "Username") = "user"
+    set params("Artifactory", "Password") = "secret"
+    do client.ApplyParams(.params)
+    do $$$AssertEquals(client.BearerToken, "params-token")
+    do $$$AssertEquals(client.Username, "user")
+    do $$$AssertEquals(client.Password, "secret")
+    do $$$AssertEquals(client.Server, "params.example.com")
+}
+
 }
