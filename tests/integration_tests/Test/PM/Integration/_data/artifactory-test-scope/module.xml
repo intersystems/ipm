@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="artifactory-test-scope.ZPM">
+    <Module>
+      <Name>artifactory-test-scope</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <Resources>
+        <Resource Name="/.testdata/sample" ProcessorClass="ArtifactoryFile" Scope="test">
+          <Attribute Name="InstallFile">{$mgrDir}artifactory-test-scope/sample.txt</Attribute>
+          <Attribute Name="Filter">{"repo": "generic-local", "path": "artifactory-test-scope/sample/1.0.0", "name": "sample.txt"}</Attribute>
+        </Resource>
+        <Resource Name="/.testdata/folder/" ProcessorClass="ArtifactoryTarball" Scope="test">
+          <Attribute Name="InstallDirectory">{$mgrDir}artifactory-test-scope/folder/</Attribute>
+          <Attribute Name="Filter">{"repo": "generic-local", "path": "artifactory-test-scope/folder/1.0.0", "name": "folder.tgz"}</Attribute>
+        </Resource>
+      </Resources>
+    </Module>
+  </Document>
+</Export>

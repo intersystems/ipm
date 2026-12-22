@@ -4,7 +4,7 @@ Include (%IPM.Common, %IPM.Formatting)
 /// and unpack that artifact into given directories. <br />
 /// This is currently programmed to work exclusively with JFrog Artifactory but the core logic can be extended
 /// to any other artifact repository if needed. <br />
-Class %IPM.ResourceProcessor.ArtifactoryTarball Extends %IPM.ResourceProcessor.Abstract
+Class %IPM.ResourceProcessor.ArtifactoryTarball Extends %IPM.ResourceProcessor.AbstractArtifactory
 {
 
 /// Description of resource processor class (shown in UI).
@@ -15,15 +15,6 @@ Parameter ATTRIBUTES As STRING = "InstallDirectory,Filter";
 
 /// Path to which the artifact should be unpacked upon activation; may contain expressions.
 Property InstallDirectory As %String(MAXLEN = "") [ Aliases = {Target,Dest}, Required ];
-
-/// As JSON, the contents of the filter to be used in the items.find() query in JFrog Artifactory
-/// For more details on specific values, visit <a href="https://jfrog.com/help/r/jfrog-artifactory-documentation/artifactory-query-language" target="_blank">JFrog AQL Documentation</a>
-/// Without credentials, the filter may only use <code>repo</code>, <code>name</code>, <code>path</code>,
-/// <code>type</code> and <code>@property</code> keys, with <code>$eq</code> (or <code>$match</code> for name and path), and must set a name or a property.
-Property Filter As %String(MAXLEN = "");
-
-/// Finds and downloads the artifact. Unit tests replace it with a mock.
-Property Client As %IPM.Utils.Artifactory [ Internal ];
 
 Method OnAfterPhase(
 	phase As %String,
@@ -66,6 +57,7 @@ Method OnAfterPhase(
                     write !, "Copy Succeeded."
                 }
             }
+            set ..Placed = 1
         }
     } catch ex {
         set sc = ex.AsStatus()
@@ -125,14 +117,6 @@ Method DownloadArtifact(ByRef params) [ Internal, Private ]
     if (verbose) {
         write !, "Extract Succeeded."
     }
-}
-
-Method GetClient() As %IPM.Utils.Artifactory [ Internal ]
-{
-    if '$isobject(..Client) {
-        set ..Client = ##class(%IPM.Utils.Artifactory).%New()
-    }
-    return ..Client
 }
 
 }
