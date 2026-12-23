@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.12] - Unreleased
+
+### Fixed
+- #1361: During `<module> test`, `Scope="test"` resources now get their `OnAfterPhase("Activate")` call. Activate's nested Configure run replaced the module's lifecycle and its phase list, so Activate skipped them.
+
 ## [0.10.11] - 2026-12-02
 
 ### Added
