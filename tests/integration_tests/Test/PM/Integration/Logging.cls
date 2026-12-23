@@ -141,9 +141,8 @@ Method TestCPFMergeLogsInRealTime()
     set sc = ..ShellWithQuiesceRetry("load " _ ..GetModuleDir("logging", "v1", ..#CPFRealTimeModule))
     do $$$AssertStatusOK(sc, "Loaded " _ ..#CPFRealTimeModule)
 
-    // Returns log files by modification date (last modified first)
     set files = ..GetLogFilesInDir(..DefaultLogFileDir)
-    // Get last modified log file (ShellWithQuiesceRetry may run the `load` command several times so we need to inspect only the last log file to be modified)
+    // A retry can create more than one log file, so inspect the latest.
     set txtLogFile = $listget(files.%Get("txt"), *)
     set mergeStartTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
     set mergeCompletedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed")
