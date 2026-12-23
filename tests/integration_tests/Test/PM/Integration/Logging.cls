@@ -141,13 +141,14 @@ Method TestCPFMergeLogsInRealTime()
     set sc = ..ShellWithQuiesceRetry("load " _ ..GetModuleDir("logging", "v1", ..#CPFRealTimeModule))
     do $$$AssertStatusOK(sc, "Loaded " _ ..#CPFRealTimeModule)
 
+    // Returns log files by modification date (last modified first)
     set files = ..GetLogFilesInDir(..DefaultLogFileDir)
-    set txtLogFile = $listget(files.%Get("txt"), 1)
+    // Get last modified log file (ShellWithQuiesceRetry may run the `load` command several times so we need to inspect only the last log file to be modified)
+    set txtLogFile = $listget(files.%Get("txt"), *)
     set mergeStartTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
     set mergeCompletedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed")
     do $$$AssertNotEquals(mergeStartTime, "", "Merge start message is in the log")
     do $$$AssertNotEquals(mergeCompletedTime, "", "Merge completion message is in the log")
-    write !, "seconds between: ", ##class(%IPM.Test.Utils).SecondsBetween(mergeStartTime, mergeCompletedTime)
     do $$$AssertTrue(##class(%IPM.Test.Utils).SecondsBetween(mergeStartTime, mergeCompletedTime) >= 1.5, "Merge start message is logged before the merge exits")
 }
 

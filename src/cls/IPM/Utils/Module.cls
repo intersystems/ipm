@@ -2554,7 +2554,7 @@ ClassMethod RunCommand(
 /// @Argument mergeStderr		Include stderr in the output. A command pipe only reads stdout and runs the command without a shell, so this runs the command through sh on Unix and cmd.exe on Windows.
 ClassMethod RunCommandAndStreamToLog(
 	command As %List,
-	outputStream As %Stream.TmpCharacter,
+	ByRef outputStream As %Stream.TmpCharacter,
 	currentWorkingDir As %String = "",
 	writeToTerminal As %Boolean = 0,
 	mergeStderr As %Boolean = 0) As %Integer [ Internal ]
@@ -2720,10 +2720,10 @@ ClassMethod PipInstall(
         set args = $listbuild($listget(args, 1), "-t", target) _ $list(args, 2, *)
         set command = ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.params) _ args
         $$$LogLine("Running the following command:")
-        $$$RedirectOutputToLog(verbose,zwrite command)
+        $$$RedirectOutputToLog(,zwrite command)
 
         set pipOutput = ##class(%Stream.TmpCharacter).%New()
-        set exitCode = ..RunCommandAndStreamToLog(command, pipOutput, cwd, 'quiet, 1)
+        set exitCode = ..RunCommandAndStreamToLog(command, .pipOutput, cwd, 'quiet, 1)
         if exitCode '= 0 {
             if quiet {
                 // pip's own diagnostics are what explains a failed install, so let them through the suppression

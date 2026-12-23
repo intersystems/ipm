@@ -200,7 +200,7 @@ ClassMethod MergeCPF(
     do ##class(%SYS.System).WriteToConsoleLog("The InterSystems Package Manager (IPM) is running the following `iris` command: iris merge " _ instanceName _ " " _ file)
 
     set output = ##class(%Stream.TmpCharacter).%New()
-    set exitCode = ##class(%IPM.Utils.Module).RunCommandAndStreamToLog($listbuild("iris", "merge", instanceName, file), output)
+    set exitCode = ##class(%IPM.Utils.Module).RunCommandAndStreamToLog($listbuild("iris", "merge", instanceName, file), .output)
     if exitCode '= 0 {
         set msg = $$$FormatText("Error merging CPF file '%1'. iris merge exited with '%2'", $select(sourceFile = "": file, 1: sourceFile), exitCode)
         do output.Rewind()
