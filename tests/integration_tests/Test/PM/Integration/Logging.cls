@@ -18,6 +18,15 @@ Parameter InterruptModule As String = "execution-interrupt-mod";
 /// Module with an <Invoke> that runs a nested ShellInternal() call during its install
 Parameter NestedShellModule As String = "nested-shell-mod";
 
+/// Module whose CPF file runs a method that hangs during the merge
+Parameter CPFRealTimeModule As String = "cpf-realtime-logging";
+
+/// Custom directory to use to store log files using the -log-dir flag
+Property CustomOutputDir As %String;
+
+/// Default log file directory
+Property DefaultLogFileDir As %String;
+
 Method OnBeforeAllTests() As %Status
 {
     set sc = $$$OK
@@ -90,6 +99,17 @@ Method TestLoadCapturesCompileOutput()
     do $$$AssertTrue(..FileContains(txtLogFile, "BaseMod.Class1"), "Compiled class name is present in the txt log file")
 }
 
+/// Tests that pip output from installing a PythonWheel resource is written to the .txt log file
+Method TestLoadCapturesPipOutput()
+{
+    set moduleDir = ..GetModuleDir("python-deps-tests", "lune-wheel-no-reqs")
+    $$$ThrowOnError(##class(%IPM.Main).Shell("load " _ moduleDir))
+
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    set txtLogFile = $listget(files.%Get("txt"), 1)
+    do $$$AssertTrue(..FileContains(txtLogFile, "lune-1.6.2"), "pip output is present in the txt log file")
+}
+
 /// Tests that output from every resource type that produces IRIS output is written to the .txt log file
 Method TestLoadCapturesAllResourceTypes()
 {
@@ -112,6 +132,23 @@ Method TestLoadCapturesAllResourceTypes()
         set $listbuild(text, description) = item
         do $$$AssertTrue(..FileContains(txtLogFile, text), "Output of " _ description _ " is present in the txt log file")
     }
+}
+
+/// Tests that the output of an iris merge is logged in real-time while the merge is still running.
+/// NOTE: IRIS merge does not output Execute output in real-time, so we can only compare the IRIS Merge start and end messages to ensure that there are at least 1.5 seconds (the length of the hang in the executed method) between them
+Method TestCPFMergeLogsInRealTime()
+{
+    set sc = ..ShellWithQuiesceRetry("load " _ ..GetModuleDir("logging", "v1", ..#CPFRealTimeModule))
+    do $$$AssertStatusOK(sc, "Loaded " _ ..#CPFRealTimeModule)
+
+    set files = ..GetLogFilesInDir(..DefaultLogFileDir)
+    // A retry can create more than one log file, so inspect the latest.
+    set txtLogFile = $listget(files.%Get("txt"), *)
+    set mergeStartTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge of ")
+    set mergeCompletedTime = ##class(%IPM.Test.Utils).GetLogTimestamp(txtLogFile, "IRIS Merge completed")
+    do $$$AssertNotEquals(mergeStartTime, "", "Merge start message is in the log")
+    do $$$AssertNotEquals(mergeCompletedTime, "", "Merge completion message is in the log")
+    do $$$AssertTrue(##class(%IPM.Test.Utils).SecondsBetween(mergeStartTime, mergeCompletedTime) >= 1.5, "Merge start message is logged before the merge exits")
 }
 
 /// Tests creation of a log file on the 'update' command
@@ -154,6 +191,7 @@ Method TestUpdateLogContents()
     do $$$AssertTrue(..FileContains(txtLogFile, "DepMod.Class2"), "Compile output of the " _ ..#DepModule _ " class added in 2.0.0 is present in the txt log file")
     do $$$AssertNotTrue(..FindStringInMultiDimArray("BaseMod.Class2", .terminal), "Compile output of the " _ ..#BaseModule _ " class added in 2.0.0 is not in the terminal output")
     do $$$AssertNotTrue(..FindStringInMultiDimArray("DepMod.Class2", .terminal), "Compile output of the " _ ..#DepModule _ " class added in 2.0.0 is not in the terminal output")
+    do $$$AssertTrue(..FileContains(txtLogFile, "This is BaseMod.UpdatePackage.V2::LogStep()"), "Update step log line is present in the txt log file.")
 }
 
 /// Tests creation of a log file on the 'uninstall' command

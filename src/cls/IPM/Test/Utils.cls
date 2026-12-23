@@ -286,7 +286,40 @@ ClassMethod CloseConnectionsForNamespace(pNamespace As %String) As %Status
     quit tStatus
 }
 
-/// Retrieves a %DynamicObject containing the names of .txt and .jsonl log files in the specified directory.
+/// Returns the UTC timestamp of format $zdatetime($ztimestamp, 3, 7, 3), such as "2026-12-10T14:42:33.123Z", at which the first line of the .txt log file
+/// containing text was logged, or "" if no line contains it.
+/// @Argument txtLogFile	Path of the .txt log file.
+/// @Argument text			Text to look for in each log line.
+ClassMethod GetLogTimestamp(
+	txtLogFile As %String,
+	text As %String) As %String [ Internal ]
+{
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(txtLogFile))
+    while 'stream.AtEnd {
+        // Log lines look like "2026-12-10T14:42:33.123Z [INFO] message"
+        set line = stream.ReadLine()
+        if line [ text {
+            return $piece(line, " ", 1)
+        }
+    }
+    return ""
+}
+
+/// Returns the seconds, including fractions, from firstTimeStamp to secondTimeStamp. Negative if secondTimeStamp is before firstTimeStamp.
+/// @Argument firstTimeStamp	UTC timestamp in the log format, such as "2026-12-10T14:42:33.123Z".
+/// @Argument secondTimeStamp	UTC timestamp in the log format.
+ClassMethod SecondsBetween(
+	firstTimeStamp As %String,
+	secondTimeStamp As %String) As %Numeric [ Internal ]
+{
+    set firstH = $zdatetimeh(firstTimeStamp, 3, 7)
+    set secondH = $zdatetimeh(secondTimeStamp, 3, 7)
+    return (($piece(secondH, ",", 1) - $piece(firstH, ",", 1)) * 86400) + ($piece(secondH, ",", 2) - $piece(firstH, ",", 2))
+}
+
+/// Retrieves a %DynamicObject containing the names of .txt and .jsonl log files in the specified directory,
+/// ordered by last-modified time from oldest to newest.
 ///
 /// Return object:
 /// {
@@ -299,25 +332,30 @@ ClassMethod GetLogFilesInDir(directory As %String) As %DynamicObject [ Internal 
 {
     set files = {}
 
-    // Compile all .txt files
-    set txtFiles = ""
-    set file = $zsearch(directory _ "*.txt")
-    while file '="" {
-        set txtFiles = txtFiles _ $listbuild(file)
-        set file = $zsearch("")
-    }
-
-    // Compile all .jsonl files
-    set jsonlFiles = ""
-    set file = $zsearch(directory _ "*.jsonl")
-    while file '="" {
-        set jsonlFiles = jsonlFiles _ $listbuild(file)
-        set file = $zsearch("")
-    }
-
-    do files.%Set("txt", txtFiles)
-    do files.%Set("jsonl", jsonlFiles)
+    do files.%Set("txt", ..GetLogFilesByModificationTime(directory, "txt"))
+    do files.%Set("jsonl", ..GetLogFilesByModificationTime(directory, "jsonl"))
     return files
+}
+
+/// Returns log file paths ordered by their last-modified time.
+/// @Argument directory	Directory to search for log files.
+/// @Argument extension	Log file extension without a leading period.
+ClassMethod GetLogFilesByModificationTime(directory As %String, extension As %String) As %List [ Internal, Private ]
+{
+    set statement = ##class(%SQL.Statement).%New()
+    $$$ThrowOnError(statement.%PrepareClassQuery("%File", "FileSet"))
+    set results = statement.%Execute(directory, "*." _ extension, "DateModified")
+    $$$ThrowSQLIfError(results.%SQLCODE, results.%Message)
+
+    set fileList = ""
+    while results.%Next(.sc) {
+        $$$ThrowOnError(sc)
+        if results.%Get("Type") = "F" {
+            set fileList = fileList _ $listbuild(results.%Get("Name"))
+        }
+    }
+    $$$ThrowOnError(sc)
+    return fileList
 }
 
 /// Sets <property>DefaultLogFileDir</property> to the directory where log files are created when
