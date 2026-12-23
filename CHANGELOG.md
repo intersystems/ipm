@@ -8,8 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.10.12] - Unreleased
 
 ### Added
-- #1359: `ArtifactoryFile` resources download one file from JFrog Artifactory, verify it against the sha256 Artifactory reports, and copy it to `InstallFile` without extracting it. They find the file the way `ArtifactoryTarball` resources do, with the same `Filter` syntax and settings, and an exported package bundles the file so installing the package needs no download.
+- #1359: `ArtifactoryFile` resources download one file from JFrog Artifactory and copy it to `InstallFile` without extracting it. They find the file the way `ArtifactoryTarball` resources do, with the same `Filter` syntax and settings, and an exported package bundles the file so installing the package needs no download.
+- #1366: `Overlay` attribute on `ArtifactoryTarball` resources adds the unpacked files to `InstallDirectory` instead of replacing it, as on `FileCopy` resources
 - #1363: `ArtifactoryTarball` and `ArtifactoryFile` resources take each Artifactory setting from a `-DArtifactory.*` modifier (`Server`, `Port`, `APIURL`, `Username`, `Password`, `Token`) before its `ARTI_*` environment variable, so `default-modifiers -set -DArtifactory.Server=<host>` configures a namespace without environment variables
+
+### Changed
+- #1366: `ArtifactoryTarball` resources download their artifact on each Activate instead of reusing one an earlier load left in the module root. Only a module installed from a package uses its bundled copy. Unless `Overlay` is set, they now empty `InstallDirectory` before unpacking on Linux too, where they only replaced the files they unpacked.
 
 ### Fixed
 - #1360: `Scope="test"` `ArtifactoryTarball` and `ArtifactoryFile` resources are now placed before the tests run, once per run, by both `<module> test` and `<module> test -only` after `load -dev`

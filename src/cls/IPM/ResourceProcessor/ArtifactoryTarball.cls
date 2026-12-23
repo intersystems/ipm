@@ -11,10 +11,14 @@ Class %IPM.ResourceProcessor.ArtifactoryTarball Extends %IPM.ResourceProcessor.A
 Parameter DESCRIPTION As STRING = "Retrieves a build artifact from an external repository and unpacks it into the desired location(s).";
 
 /// Comma-separated list of resource attribute names that this processor uses.
-Parameter ATTRIBUTES As STRING = "InstallDirectory,Filter";
+Parameter ATTRIBUTES As STRING = "InstallDirectory,Overlay,Filter";
 
 /// Path to which the artifact should be unpacked upon activation; may contain expressions.
 Property InstallDirectory As %String(MAXLEN = "") [ Aliases = {Target,Dest}, Required ];
+
+/// If true, the unpacked files are added to <property>InstallDirectory</property>, replacing files of the same name,
+/// rather than fully replacing it, which deletes the other files there.
+Property Overlay As %Boolean [ InitialExpression = 0 ];
 
 Method OnAfterPhase(
 	phase As %String,
@@ -22,37 +26,26 @@ Method OnAfterPhase(
 {
     #dim ex As %Exception.AbstractException
     set sc = $$$OK
+    set extractDirectory = ""
     try {
         if (phase = "Activate") {
-            set verbose  = $get(params("Verbose"),0)
-            // If install directory exists, use that
-            // Else, download from artifactory
-            set downloadDirectory = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
-            if '##class(%File).DirectoryExists(downloadDirectory) {
+            set verbose = $get(params("Verbose"), 0)
+            set sourceDirectory = ..GetBundleDirectory()
+            if ##class(%File).DirectoryExists(sourceDirectory) {
                 if (verbose) {
-                    write !, "No artifact found in "_downloadDirectory_", will now download it from artifactory."
+                    write !, "Using the artifact the package bundles at "_sourceDirectory
                 }
-                do ..DownloadArtifact(.params)
             } else {
-                if (verbose) {
-                    write !, "Artifact found in "_downloadDirectory_". Will use that instead of downloading a new one."
-                }
+                set (sourceDirectory, extractDirectory) = ..DownloadArtifact(.params)
             }
-            // Check that an artifact was downloaded in DownloadArtifact(). If so, copy contents over to the final destination
-            if ##class(%File).DirectoryExists(downloadDirectory) {
-                // copy everything from /<module root>/<resource name>/ into the final destination
-                // overwrite existing files if there are any in destination dir
+            // In developer mode, a skipped download leaves nothing to copy.
+            if (sourceDirectory '= "") {
                 if (verbose) {
-                    write !, "Going to copy extracted contents from "_downloadDirectory_" to "_..InstallDirectory
-                    if ##class(%File).DirectoryExists(..InstallDirectory) {
-                        write !, $$$FormattedLine($$$Yellow, "WARNING: "_..InstallDirectory_" has contents which will be overwritten by this action.")
-                    }
+                    write !, "Going to copy extracted contents from "_sourceDirectory_" to "_..InstallDirectory
                 }
                 do ##class(%IPM.Utils.File).WarnIfInInstallDirectory(..InstallDirectory, ..ResourceReference)
-                // Copy contents over with pDeleteBeforeCopy = 1
-                if '##class(%File).CopyDir(downloadDirectory, ..InstallDirectory, 1, , 1) {
-                    $$$ThrowStatus($$$ERROR($$$GeneralError, "Failed to copy to directory: "_..InstallDirectory))
-                }
+                do ..ClearInstallDirectory(sourceDirectory, verbose)
+                $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(sourceDirectory, ..InstallDirectory, '..Overlay))
                 if (verbose) {
                     write !, "Copy Succeeded."
                 }
@@ -62,6 +55,7 @@ Method OnAfterPhase(
     } catch ex {
         set sc = ex.AsStatus()
     }
+    do ..RemoveExtract(extractDirectory)
     quit sc
 }
 
@@ -73,49 +67,86 @@ Method OnExportItem(
 	Output itemHandled As %Boolean = 0) As %Status
 {
     set sc = $$$OK
+    set extractDirectory = ""
     try {
-        do ..DownloadArtifact(.params)
-        set downloadDirectory = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
+        set verbose = $get(params("Verbose"), 0)
+        set (sourceDirectory, extractDirectory) = ..DownloadArtifact(.params)
+        // A skipped download re-exports the artifact of an installed package.
+        if (sourceDirectory = "") && ##class(%File).DirectoryExists(..GetBundleDirectory()) {
+            set sourceDirectory = ..GetBundleDirectory()
+        }
+        if (sourceDirectory = "") {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No artifact to export for resource %1", ..ResourceReference.Name)))
+        }
         set exportPath = params("ModuleExportPath")
-        set verbose  = $get(params("Verbose"),0)
         if (verbose) {
-            write !, "Going to copy extracted contents from "_downloadDirectory_" to "_exportPath
+            write !, "Going to copy extracted contents from "_sourceDirectory_" to "_exportPath
         }
-        // Copy contents over to package directory with pDeleteBeforeCopy = 1
-        if '##class(%File).CopyDir(downloadDirectory, exportPath, 1, , 1) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Failed to copy to directory: "_exportPath))
-        }
+        $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(sourceDirectory, exportPath, 1))
         set itemHandled = 1
         if (verbose) {
             write !, "Copy Succeeded."
         }
-    } catch (ex) {
+    } catch ex {
         set sc = ex.AsStatus()
     }
+    do ..RemoveExtract(extractDirectory)
     return sc
 }
 
-/// Downloads the artifact, then untars its contents
-/// into a directory defined by /<module root>/<resource name>/
-Method DownloadArtifact(ByRef params) [ Internal, Private ]
+/// Unless <property>Overlay</property> is set, removes <property>InstallDirectory</property> so the artifact replaces it.
+/// A protected IRIS or IPM directory is copied into without clearing it.
+Method ClearInstallDirectory(
+	sourceDirectory As %String,
+	verbose As %Boolean) [ Internal, Private ]
 {
-    set developerMode = $get(params("DeveloperMode"), ..ResourceReference.Module.DeveloperMode)
-    set verbose  = $get(params("Verbose"),0)
-    set downloadDirectory = ##class(%File).NormalizeDirectory(..ResourceReference.Module.Root_..ResourceReference.Name)
+    if ..Overlay || '##class(%File).DirectoryExists(..InstallDirectory) {
+        return
+    }
+    if ##class(%IPM.Utils.File).IsProtectedDirectory(..InstallDirectory) {
+        write !, $$$FormattedLine($$$Yellow, "WARNING: "_..InstallDirectory_" is a protected IRIS or IPM directory. Copying into it without clearing it first.")
+        return
+    }
+    if ##class(%IPM.Utils.File).DirectoriesOverlap(sourceDirectory, ..InstallDirectory) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Source %1 and target %2 are the same directory or one contains the other", sourceDirectory, ..InstallDirectory)))
+    }
+    if (verbose) {
+        write !, "Clearing "_..InstallDirectory
+    }
+    $$$ThrowOnError(##class(%IPM.Utils.File).RemoveDirectoryTree(..InstallDirectory))
+}
 
-    set artifactTarPath = ..GetClient(.params).Download(..Filter, ..ResourceReference.Name, developerMode, verbose)
+/// Downloads the artifact and unpacks it into a new temporary folder, which it returns,
+/// or returns "" if developer mode skips the download.
+Method DownloadArtifact(ByRef params) As %String [ Internal, Private ]
+{
+    set verbose = $get(params("Verbose"), 0)
+    set artifactTarPath = ..Download(.params)
     if (artifactTarPath = "") {
-        quit
+        return ""
     }
+    try {
+        set extractDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
+        if (verbose) {
+            write !, "Going to extract contents from "_artifactTarPath_" to "_extractDirectory
+        }
+        $$$ThrowOnError(##class(%IPM.General.Archive).Extract(artifactTarPath, extractDirectory))
+        if (verbose) {
+            write !, "Extract Succeeded."
+        }
+    } catch ex {
+        do ..RemoveDownload(artifactTarPath)
+        throw ex
+    }
+    do ..RemoveDownload(artifactTarPath)
+    return extractDirectory
+}
 
-    // Unpack artifact in temp location (so that if anything goes wrong, the true destination does not get affected)
-    // and copy artifact to destination
-    if (verbose) {
-        write !, "Going to extract contents from "_artifactTarPath_" to "_downloadDirectory
-    }
-    $$$ThrowOnError(##class(%IPM.General.Archive).Extract(artifactTarPath, downloadDirectory))
-    if (verbose) {
-        write !, "Extract Succeeded."
+/// Removes a folder <method>DownloadArtifact</method> returned.
+ClassMethod RemoveExtract(extractDirectory As %String) [ Internal, Private ]
+{
+    if (extractDirectory '= "") {
+        do ##class(%File).RemoveDirectoryTree(extractDirectory)
     }
 }
 

@@ -22,17 +22,18 @@ Method OnAfterOneTest(testname As %String) As %Status
 
 Method TestTestOnlyAfterLoad()
 {
-    do $$$AssertNotTrue(..IsPlaced(), "load -dev does not place test-scoped resources")
+    do $$$AssertNotTrue(##class(%File).Exists(..InstallDir_"sample.txt"), "load -dev does not place the file")
+    do $$$AssertNotTrue(##class(%File).Exists(..InstallDir_"folder/data.txt"), "load -dev does not place the folder")
     set sc = ##class(%IPM.Main).Shell("artifactory-test-scope test -only")
     do $$$AssertStatusOK(sc, "Ran test -only")
-    do $$$AssertTrue(..IsPlaced(), "test -only placed both resources")
+    do ..AssertPlaced("test -only")
 }
 
-Method TestTest()
+Method TestFullTestPhase()
 {
     set sc = ##class(%IPM.Main).Shell("artifactory-test-scope test")
     do $$$AssertStatusOK(sc, "Ran test")
-    do $$$AssertTrue(..IsPlaced(), "test placed both resources")
+    do ..AssertPlaced("test")
 }
 
 Method TestPackageLeavesOutTestScope()
@@ -44,9 +45,10 @@ Method TestPackageLeavesOutTestScope()
     do $$$AssertTrue(##class(%File).Exists(root_"/.testdata/folder/data.txt"), "package -include-tests bundles the folder")
 }
 
-Method IsPlaced() As %Boolean
+Method AssertPlaced(command As %String)
 {
-    return ##class(%File).Exists(..InstallDir_"sample.txt") && ##class(%File).Exists(..InstallDir_"folder/data.txt")
+    do $$$AssertTrue(##class(%File).Exists(..InstallDir_"sample.txt"), command_" placed the file")
+    do $$$AssertTrue(##class(%File).Exists(..InstallDir_"folder/data.txt"), command_" placed the folder")
 }
 
 /// Packages the module with <var>flags</var> and returns the directory its archive is extracted to.

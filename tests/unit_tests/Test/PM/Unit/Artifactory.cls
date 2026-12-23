@@ -65,12 +65,11 @@ Method TestSelectNewestArtifact()
     set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
     do $$$AssertEquals(##class(%IPM.Utils.Artifactory).SelectNewestArtifact(results, criteria), "")
 
-    set rootResults = [{"repo": "generic-local", "path": "/my-ui.tgz", "lastUpdated": "2026-01-01T10:00:00.000Z", "checksums": {"sha256": "abc123"}}]
+    set rootResults = [{"repo": "generic-local", "path": "/my-ui.tgz", "lastUpdated": "2026-01-01T10:00:00.000Z"}]
     set filter = {"name": "my-ui.tgz", "path": "."}
     set criteria = ##class(%IPM.Utils.Artifactory).ParseAnonymousFilter(filter.%ToJSON())
     set artifact = ##class(%IPM.Utils.Artifactory).SelectNewestArtifact(rootResults, criteria)
     do $$$AssertEquals(artifact.path, "artifactory/generic-local/my-ui.tgz")
-    do $$$AssertEquals(artifact.sha256, "abc123")
 }
 
 Method TestApplyParams()

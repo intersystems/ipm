@@ -3,9 +3,6 @@ Class Test.PM.Unit.ResourceProcessor.ArtifactoryFile Extends %UnitTest.TestCase
 
 Parameter CONTENT = "hello";
 
-/// sha256 of <parameter>CONTENT</parameter>
-Parameter SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-
 Parameter FILTER = "{""repo"": ""generic-local"", ""path"": ""my-module/sample/1.0.0"", ""name"": ""sample.json""}";
 
 /// A scratch directory, emptied around each test.
@@ -32,7 +29,7 @@ Method TestAnonymousSearch()
 
     do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
     do $$$AssertEquals(..ReadFile(installFile), ..#CONTENT)
-    do $$$AssertEquals(..ReadFile(..Root_"module/.testdata/sample/sample.json"), ..#CONTENT)
+    do $$$AssertNotTrue(##class(%File).DirectoryExists(..Root_"module/.testdata/sample/"), "The download is not kept in the module root")
 
     set search = processor.Client.Requests.%Get(0)
     do $$$AssertEquals(search.path, "/artifactory/api/search/artifact")
@@ -45,7 +42,7 @@ Method TestAuthenticatedSearch()
     set installFile = ..Root_"installed/sample.json"
     set processor = ..NewProcessor(..Root_"module/", installFile)
     set processor.Client.BearerToken = "secret"
-    set results = {"results": [{"repo": "generic-local", "path": "my-module/sample/1.0.0", "name": "sample.json", "sha256": (..#SHA256)}]}
+    set results = {"results": [{"repo": "generic-local", "path": "my-module/sample/1.0.0", "name": "sample.json"}]}
     do processor.Client.Responses.%Set("/artifactory/api/search/aql", {"status": 200, "body": (results.%ToJSON())})
     do ..ServeFile(processor.Client)
 
@@ -56,25 +53,19 @@ Method TestAuthenticatedSearch()
     do $$$AssertEquals(search.method, "POST")
     do $$$AssertEquals(search.path, "/artifactory/api/search/aql")
     do $$$AssertEquals(search.authorization, "Bearer secret")
-    do $$$AssertTrue(search.body [ """sha256""", "AQL query includes sha256: "_search.body)
 }
 
-Method TestChecksumMismatch()
+/// Each Activate downloads the file again, so a changed file in Artifactory is placed.
+Method TestDownloadsEachTime()
 {
     set installFile = ..Root_"installed/sample.json"
     set processor = ..NewProcessor(..Root_"module/", installFile)
-    do ..ServeFile(processor.Client, "0000")
-    set sc = processor.OnAfterPhase("Activate", .params)
-    do $$$AssertStatusNotOK(sc)
-    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "Checksum", "Error names the checksum: "_$system.Status.GetErrorText(sc))
-    do $$$AssertNotTrue(##class(%File).Exists(installFile))
-    do $$$AssertNotTrue(##class(%File).DirectoryExists(..Root_"module/.testdata/sample/"))
-
-    // In developer mode the mismatch is a warning and nothing is placed.
-    set processor = ..NewProcessor(..Root_"module/", installFile, 1)
-    do ..ServeFile(processor.Client, "0000")
+    do ..ServeFile(processor.Client)
     do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
-    do $$$AssertNotTrue(##class(%File).Exists(installFile))
+    do ..ServeFile(processor.Client, "changed")
+    do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
+    do $$$AssertEquals(..ReadFile(installFile), "changed")
+    do $$$AssertEquals(processor.Client.Requests.%Size(), 4)
 }
 
 /// -DArtifactory.* modifiers reach the client, so no environment variable is needed.
@@ -172,17 +163,14 @@ Method NewProcessor(
     return processor
 }
 
-/// Makes the mock answer an anonymous search for the file, reporting <var>sha256</var> (by default the file's own), and the file's download.
+/// Makes the mock answer an anonymous search for the file, and its download with <var>content</var>.
 Method ServeFile(
 	mock As Test.PM.Unit.MockArtifactory,
-	sha256 As %String = "")
+	content As %String = {..#CONTENT})
 {
-    if (sha256 = "") {
-        set sha256 = ..#SHA256
-    }
-    set results = {"results": [{"repo": "generic-local", "path": "/my-module/sample/1.0.0/sample.json", "lastUpdated": "2026-01-01T10:00:00.000Z", "checksums": {"sha256": (sha256)}}]}
+    set results = {"results": [{"repo": "generic-local", "path": "/my-module/sample/1.0.0/sample.json", "lastUpdated": "2026-01-01T10:00:00.000Z"}]}
     do mock.Responses.%Set("/artifactory/api/search/artifact", {"status": 200, "body": (results.%ToJSON())})
-    do mock.Responses.%Set("artifactory/generic-local/my-module/sample/1.0.0/sample.json", {"status": 200, "body": (..#CONTENT), "filename": "sample.json"})
+    do mock.Responses.%Set("artifactory/generic-local/my-module/sample/1.0.0/sample.json", {"status": 200, "body": (content), "filename": "sample.json"})
 }
 
 ClassMethod ReadFile(path As %String) As %String
