@@ -69,17 +69,13 @@ Method HasCredentials() As %Boolean
     return (..BearerToken '= "") || ((..Username '= "") && (..Password '= ""))
 }
 
-/// Downloads the most recently updated artifact matching <var>filter</var> into a temporary folder named for <var>resourceName</var>
+/// Downloads the most recently updated artifact matching <var>filter</var> into a new temporary folder
 /// and returns the downloaded file's path. <br />
-/// In developer mode, a missing server, a failed anonymous download or a failed checksum is a warning and this returns "". <br />
-/// If <var>verifyChecksum</var> is set, the file is downloaded again even if the temporary folder already holds it,
-/// and it must match the sha256 the search returned.
+/// In developer mode, a missing server or a failed anonymous download is a warning and this returns "".
 Method Download(
 	filter As %String,
-	resourceName As %String,
 	developerMode As %Boolean,
-	verbose As %Boolean = 0,
-	verifyChecksum As %Boolean = 0) As %String
+	verbose As %Boolean = 0) As %String
 {
     if (..Server = "") {
         if (developerMode) {
@@ -91,61 +87,28 @@ Method Download(
     if (verbose) {
         write !, "Start retrieving artifact..."
     }
-
-    set tempFile = ##class(%File).TempFilename(,,.errorCode)
-    if (errorCode < 0) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Unable to create temporary directory, system error code: "_errorCode))
-    }
-    // In Windows: C:\Windows\TEMP\GZGWGAs0
-    // In Unix: /tmp/filJeBjAr
-    set osTempDir = $piece(tempFile,$$$SLASH,1,*-1)
-
-    // A subdir for the resource identified by its Name, e.g.: /tmp/ui/hs-app-hub/package/
-    // SubDirectoryName does normalization as well
-    set downloadDirectory = ##class(%File).SubDirectoryName(osTempDir, resourceName, 1)
-
+    set downloadDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
     if (..HasCredentials()) {
-        set artifact = ..SearchAQL(filter, verbose, verifyChecksum)
-        set localPath = ..RetrieveArtifact(artifact.path, downloadDirectory, verbose, verifyChecksum)
-    } else {
-        try {
-            set artifact = ..SearchAnonymous(filter, verbose)
-            set localPath = ..RetrieveArtifact(artifact.path, downloadDirectory, verbose, verifyChecksum)
-        } catch ex {
-            if ('developerMode) {
-                throw ex
-            }
-            write !, $$$FormattedLine($$$Yellow, "WARNING: Anonymous download failed, skipping downloading artifact: "_ex.DisplayString())
-            return ""
-        }
+        return ..RetrieveArtifact(..SearchAQL(filter, verbose).path, downloadDirectory, verbose)
     }
-
-    if (verifyChecksum) {
-        set actual = ..FileSHA256(localPath)
-        if ($zconvert(artifact.sha256, "L") '= actual) {
-            do ##class(%File).Delete(localPath)
-            set message = $$$FormatText("Checksum of %1 is %2, but Artifactory reported %3", artifact.path, actual, $select(artifact.sha256 = "": "no sha256", 1: artifact.sha256))
-            if ('developerMode) {
-                $$$ThrowStatus($$$ERROR($$$GeneralError, message))
-            }
-            write !, $$$FormattedLine($$$Yellow, "WARNING: "_message_", skipping downloading artifact.")
-            return ""
+    try {
+        return ..RetrieveArtifact(..SearchAnonymous(filter, verbose).path, downloadDirectory, verbose)
+    } catch ex {
+        do ##class(%File).RemoveDirectoryTree(downloadDirectory)
+        if ('developerMode) {
+            throw ex
         }
-        if (verbose) {
-            write !, "Checksum verified: "_actual
-        }
+        write !, $$$FormattedLine($$$Yellow, "WARNING: Anonymous download failed, skipping downloading artifact: "_ex.DisplayString())
+        return ""
     }
-    return localPath
 }
 
 /// Returns the most recently updated artifact matching the AQL <var>filter</var>, as
-/// <code>{"path": "artifactory/&lt;repo&gt;/&lt;path&gt;/&lt;name&gt;", "sha256": "..."}</code>. <br />
-/// The sha256 is only requested if <var>includeChecksum</var> is set. <br />
+/// <code>{"path": "artifactory/&lt;repo&gt;/&lt;path&gt;/&lt;name&gt;"}</code>. <br />
 /// Errors if no valid artifact is found.
 Method SearchAQL(
 	filter As %String,
-	verbose As %Boolean = 0,
-	includeChecksum As %Boolean = 0) As %DynamicObject
+	verbose As %Boolean = 0) As %DynamicObject
 {
     set httpRequest = ..NewRequest()
     if (..BearerToken '= "") {
@@ -161,12 +124,11 @@ Method SearchAQL(
         }
     }
 
-    set include = $select(includeChecksum: ".include(""repo"", ""path"", ""name"", ""updated"", ""sha256"")", 1: "")
     set sort = ".sort({""$desc"": [""updated""]})"
-    set body = "items.find("_filter_")"_include_sort
+    set body = "items.find("_filter_")"_sort
     if (verbose) {
         // {}.%FromJSON(filter).%ToJSON() does not change the contents of the filter but does normalize its whitespace to make it easier for readability in verbose mode
-        set body = "items.find("_{}.%FromJSON(filter).%ToJSON()_")"_include_sort
+        set body = "items.find("_{}.%FromJSON(filter).%ToJSON()_")"_sort
         write !, "Going to POST with the following query to retrieve info of qualified artifacts: "
         write !, body
     }
@@ -194,8 +156,7 @@ Method SearchAQL(
         $$$ThrowStatus($$$ERROR($$$GeneralError, "No valid artifact was found based on the query parameters"))
     }
     set artifact = {
-        "path": ("artifactory/"_result.%Get("repo")_"/"_result.%Get("path")_"/"_result.%Get("name")),
-        "sha256": (result.%Get("sha256"))
+        "path": ("artifactory/"_result.%Get("repo")_"/"_result.%Get("path")_"/"_result.%Get("name"))
     }
     if (verbose) {
         write !, "Valid artifact found at: "_artifact.path
@@ -352,8 +313,7 @@ ClassMethod SelectNewestArtifact(
         if (artifact = "") || (result.lastUpdated ] newestUpdated) {
             set newestUpdated = result.lastUpdated
             set artifact = {
-                "path": ("artifactory/"_result.repo_"/"_$select(folder = "": "", 1: folder_"/")_name),
-                "sha256": ($select($isobject(result.checksums): result.checksums.sha256, 1: ""))
+                "path": ("artifactory/"_result.repo_"/"_$select(folder = "": "", 1: folder_"/")_name)
             }
         }
     }
@@ -417,12 +377,10 @@ ClassMethod WildcardMatch(
 }
 
 /// Downloads the artifact at <var>artifactPath</var> into <var>downloadDirectory</var> and returns the local file's path. <br />
-/// A file already there is kept unless <var>replace</var> is set.
 Method RetrieveArtifact(
 	artifactPath As %String,
 	downloadDirectory As %String,
-	verbose As %Boolean = 0,
-	replace As %Boolean = 0) As %String
+	verbose As %Boolean = 0) As %String
 {
     set httpRequest = ..NewRequest()
     if verbose {
@@ -450,26 +408,13 @@ Method RetrieveArtifact(
     }
 
     set localPath = ##class(%File).NormalizeFilename(artifactName, downloadDirectory)
-    if replace || '##class(%File).Exists(localPath) {
-        if verbose {
-            write !, "Saving to " _ localPath
-        }
-        do ##class(%File).Delete(localPath)
-        set stream = ##class(%Stream.FileBinary).%New()
-        $$$ThrowOnError(stream.LinkToFile(localPath))
-        $$$ThrowOnError(stream.CopyFromAndSave(responseData))
+    if verbose {
+        write !, "Saving to " _ localPath
     }
-    return localPath
-}
-
-/// Returns the lowercase hex sha256 of a file.
-ClassMethod FileSHA256(path As %String) As %String [ Internal ]
-{
     set stream = ##class(%Stream.FileBinary).%New()
-    $$$ThrowOnError(stream.LinkToFile(path))
-    set hash = $system.Encryption.SHAHashStream(256, stream, .sc)
-    $$$ThrowOnError(sc)
-    return $zconvert(##class(%xsd.hexBinary).LogicalToXSD(hash), "L")
+    $$$ThrowOnError(stream.LinkToFile(localPath))
+    $$$ThrowOnError(stream.CopyFromAndSave(responseData))
+    return localPath
 }
 
 /// Returns an HTTPS request to the Artifactory server.
