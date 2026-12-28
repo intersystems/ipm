@@ -1,6 +1,25 @@
 Class Test.PM.Unit.Artifactory Extends %UnitTest.TestCase
 {
 
+/// A file served with a text Content-Type keeps its bytes, including non-ASCII ones.
+Method TestRetrieveArtifactKeepsBytes()
+{
+    set client = ##class(Test.PM.Unit.MockArtifactory).%New()
+    set body = "{""name"": ""Mar"_$char(239,191,189)_"a""}"
+    do client.Responses.%Set("artifactory/generic-local/sample/1.0.0/sample.json", {"status": 200, "body": (body), "filename": "sample.json"})
+    set downloadDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
+    try {
+        set localPath = client.RetrieveArtifact("artifactory/generic-local/sample/1.0.0/sample.json", downloadDirectory)
+        do $$$AssertEquals(client.Requests.%Get(0).readRawMode, 1, "Response body read without charset translation")
+        set stream = ##class(%Stream.FileBinary).%New()
+        do $$$AssertStatusOK(stream.LinkToFile(localPath))
+        do $$$AssertEquals(stream.Read(), body, "Saved file has the served bytes")
+    } catch ex {
+        do $$$AssertStatusOK(ex.AsStatus(), "An exception occurred in TestRetrieveArtifactKeepsBytes.")
+    }
+    do ##class(%File).RemoveDirectoryTree(downloadDirectory)
+}
+
 Method TestParseAnonymousFilter()
 {
     set filter = {"repo": "generic-local", "name": {"$match": "my-ui-1.2.*"}, "path": "my-ui/-", "type": "file", "@commit.branch": {"$eq": "main"}}

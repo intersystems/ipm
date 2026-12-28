@@ -5,7 +5,7 @@ Class Test.PM.Unit.MockArtifactory Extends %IPM.Utils.Artifactory
 /// Keyed by request path: <code>{"status": 200, "body": "...", "filename": "..."}</code>. Any other path answers 404.
 Property Responses As %DynamicObject;
 
-/// Each request sent, as <code>{"method", "path", "params", "authorization", "username", "body"}</code>.
+/// Each request sent, as <code>{"method", "path", "params", "authorization", "username", "body", "readRawMode"}</code>.
 Property Requests As %DynamicArray;
 
 Method %OnNew() As %Status [ Private, ServerOnly = 1 ]
@@ -28,7 +28,8 @@ Method Send(
         "params": (httpRequest.ReturnParams()),
         "authorization": (httpRequest.GetHeader("Authorization")),
         "username": (httpRequest.Username),
-        "body": (httpRequest.EntityBody.Read())
+        "body": (httpRequest.EntityBody.Read()),
+        "readRawMode": (httpRequest.ReadRawMode)
     })
 
     set canned = ..Responses.%Get(path)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="artifactory-export.ZPM">
+    <Module>
+      <Name>artifactory-export</Name>
+      <Version>1.0.0</Version>
+      <Packaging>module</Packaging>
+      <Resources>
+        <Resource Name="/data/" ProcessorClass="ArtifactoryTarball">
+          <Attribute Name="InstallDirectory">{$mgrDir}artifactory-export-test/</Attribute>
+          <Attribute Name="Filter">{"repo": "generic-local", "path": "artifactory-export/data/1.0.0", "name": "data-1.0.0.tgz"}</Attribute>
+        </Resource>
+      </Resources>
+    </Module>
+  </Document>
+</Export>
