@@ -383,6 +383,8 @@ Method RetrieveArtifact(
 	verbose As %Boolean = 0) As %String
 {
     set httpRequest = ..NewRequest()
+    // Save the artifact's bytes as served; a text Content-Type such as application/json would otherwise be decoded.
+    set httpRequest.ReadRawMode = 1
     if verbose {
         write !, "Start retrieving artifact at https://"_..Server_$select(..Port = "": "", 1: ":"_..Port)_"/"_artifactPath
     }
