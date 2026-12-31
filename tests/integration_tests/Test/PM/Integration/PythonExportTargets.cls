@@ -172,6 +172,81 @@ Method TestPipFallback()
     do $$$AssertNotTrue(##class(%File).Exists(directory _ "pylock.toml"), "pip generates no lock file")
 }
 
+/// Writes a module with a requirements.txt and declared wheels to its own folder, loads it and returns the folder.
+Method LoadNewModule(
+	name As %String,
+	requirements As %List,
+	wheels As %List = "") As %String
+{
+    set directory = ##class(%File).NormalizeDirectory(..OutputDirectory _ "source-" _ name)
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(directory))
+    set resources = ""
+    set pointer = 0
+    while $listnext(wheels, pointer, wheel) {
+        do ##class(%IPM.Test.Utils).WriteWheel(directory _ "wheels", wheel)
+        set resources = resources _ "<PythonWheel Name=""" _ wheel _ """/>"
+    }
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(directory _ "module.xml"))
+    $$$ThrowOnError(stream.Write("<Export generator=""IRIS"" version=""26""><Document name=""" _ name _ ".ZPM""><Module><Name>" _ name _ "</Name><Version>1.0.0</Version><Packaging>module</Packaging>" _ resources _ "</Module></Document></Export>"))
+    $$$ThrowOnError(stream.%Save())
+    if requirements '= "" {
+        set stream = ##class(%Stream.FileCharacter).%New()
+        $$$ThrowOnError(stream.LinkToFile(directory _ "requirements.txt"))
+        $$$ThrowOnError(stream.Write($listtostring(requirements, $char(10)) _ $char(10)))
+        $$$ThrowOnError(stream.%Save())
+    }
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -bypass-py-deps " _ directory), "Loaded " _ name)
+    quit directory
+}
+
+/// A module declares a wheel for each platform. Each target and this instance use the one that fits.
+Method TestWheelPerPlatform()
+{
+    set arch = $select($system.Version.GetPlatform() [ "ARM": "aarch64", 1: "x86_64")
+    set wheels = $listbuild("platform_test-1.0-py3-none-win_amd64.whl", "platform_test-1.0-py3-none-manylinux_2_17_" _ arch _ ".whl")
+    do ..LoadNewModule("python-per-platform", "", wheels)
+    do ..AssertInstalled("platform_test", "1.0")
+    do ##class(Test.PM.Integration.ProcessPythonWheel).PurgePythonPackage("platform_test")
+    do ..PackageModule("python-per-platform", "-python-platforms windows-x86_64,manylinux_2_28_" _ arch, .tarball)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+    do ..AssertInstalled("platform_test", "1.0")
+    do ##class(Test.PM.Integration.ProcessPythonWheel).PurgePythonPackage("platform_test")
+}
+
+/// A wheel that requirements.txt gives as a path is packaged at that path, with and without a generated lock file.
+Method TestLocalWheelPath()
+{
+    set directory = ..LoadNewModule("python-local-path", $listbuild("./vendor/path_test-1.0-py3-none-any.whl"))
+    do ##class(%IPM.Test.Utils).WriteWheel(directory _ "vendor", "path_test-1.0-py3-none-any.whl")
+    for flags = "-export-python-deps", "-python-platforms linux-x86_64,linux-arm64" {
+        set packaged = ..PackageModule("python-local-path", flags, .tarball)
+        do $$$AssertTrue(##class(%File).Exists(packaged _ "vendor/path_test-1.0-py3-none-any.whl"), "The wheel is at its own path")
+        do ..AssertWheels(packaged, $listbuild("path_test-1.0-py3-any"))
+        do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+        do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+        do ..AssertInstalled("path_test", "1.0")
+        do ##class(Test.PM.Integration.ProcessPythonWheel).PurgePythonPackage("path_test")
+        do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -bypass-py-deps " _ directory))
+    }
+}
+
+/// Hashes in one module's requirements.txt do not apply to its declared wheel or to installing without the network.
+Method TestHashedRequirements()
+{
+    set hash = "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+    do ..LoadNewModule("python-hashed", $listbuild("six==1.17.0 --hash=sha256:" _ hash), $listbuild("hash_test-1.0-py3-none-any.whl"))
+    do ##class(Test.PM.Integration.ProcessPythonWheel).PurgePythonPackage("hash_test")
+    set packaged = ..PackageModule("python-hashed", "-export-python-deps", .tarball)
+    do ..AssertWheels(packaged, $listbuild("six-1.17.0-py2.py3-any"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+    do ..AssertInstalled("six", "1.17.0")
+    do ..AssertInstalled("hash_test", "1.0")
+    do ##class(Test.PM.Integration.ProcessPythonWheel).PurgePythonPackage("hash_test")
+}
+
 /// pip obeys the constraints file that requirements.txt names, and the package includes it.
 Method TestConstraintsFile()
 {

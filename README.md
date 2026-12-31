@@ -110,6 +110,7 @@ package my-module -python-versions 3.10,3.12 -python-platforms linux-x86_64,wind
 * Packaging fails if a dependency has no wheel for one of the targets, or if modules in the package need conflicting versions.
 * Install [uv](https://docs.astral.sh/uv/) on the instance that packages the module. IPM uses it to generate a `pylock.toml`, which records exact versions and hashes. Without uv, IPM falls back to pip, which generates no lock file and cannot resolve every module for another platform. uv does not read pip's configuration, so set `UV_DEFAULT_INDEX` to use a private index.
 * If `pylock.toml` is already beside `module.xml`, IPM uses its versions and needs no uv.
+* A `requirements.txt` that includes another one by URL needs the network when the package is installed, unless the package has a `pylock.toml`.
 
 Installing the package never needs uv. If none of its wheels fit the instance, IPM warns and uses the network. Pass `-extra-pip-flags "--no-index"` to fail instead of installing `requirements.txt` from the network.
 

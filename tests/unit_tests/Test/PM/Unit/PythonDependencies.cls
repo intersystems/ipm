@@ -1,3 +1,5 @@
+Include %IPM.Common
+
 /// Tests how export targets, lock files and requirements are read. Uses files in a temporary folder and no network.
 Class Test.PM.Unit.PythonDependencies Extends %UnitTest.TestCase
 {
@@ -167,7 +169,7 @@ Method TestRelativePaths()
     set input = {"modules": [(..GetModule(requirements))], "target": (..GetTargets([], []).%Get(0)), "extra": [], "out": (out)}
     do ..Execute("requirements", input)
     set text = ..ReadFile(out)
-    do $$$AssertTrue(text [ ("-c """ _ $translate(..Directory, "\", "/") _ "limits.txt"""), "The constraints file has a full path")
+    do $$$AssertTrue(text [ ("-c " _ $translate(..Directory, "\", "/") _ "limits.txt"), "The constraints file has a full path")
     do $$$AssertNotTrue(text [ "--find-links=.", "The wheel folder has a full path")
     do $$$AssertTrue(text [ (..Directory _ "local-1.0-py3-none-any.whl"), "The wheel has a full path")
     do $$$AssertTrue(text [ "--extra-index-url https://example.invalid/simple", "A URL is unchanged")
@@ -181,7 +183,8 @@ Method TestRelativePaths()
 Method TestIncludedFiles()
 {
     $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..Directory _ "sub"))
-    do ..WriteFile("requirements.txt", "-r sub/more.txt  # comment", "--constraint=limits.txt", "-r ../outside.txt", "-r https://example.invalid/r.txt", "six")
+    do ..WriteFile("requirements.txt", "-r sub/more.txt  # comment", "--constraint=limits.txt", "-r ../outside.txt", "-r https://example.invalid/r.txt", "six",
+        "./vendor/a-1.0-py3-none-any.whl ; python_version > '3'", "b @ https://example.invalid/b-1.0-py3-none-any.whl", "../c-1.0-py3-none-any.whl")
     do ..WriteFile("sub/more.txt", "-c ../limits.txt", "-r ./deep.txt", "-r more.txt")
     do ..WriteFile("sub/deep.txt", "lune")
     do ##class(%IPM.Python.Dependencies).GetIncludedFiles(..Directory, "requirements.txt", .found)
@@ -191,7 +194,7 @@ Method TestIncludedFiles()
         set list = list _ $listbuild(file)
         set file = $order(found(file))
     }
-    do $$$AssertEquals($listtostring(list), "limits.txt,sub/deep.txt,sub/more.txt")
+    do $$$AssertEquals($listtostring(list), "limits.txt,sub/deep.txt,sub/more.txt,vendor/a-1.0-py3-none-any.whl")
 }
 
 /// A lock file gives a requirement on a URL as an archive instead of as wheels.
@@ -207,6 +210,135 @@ Method TestWheelFromUrl()
     set out = ..Directory _ "locked-requirements.txt"
     do ..Execute("locked", {"module": (module), "targets": (targets), "out": (out)})
     do $$$AssertTrue(..ReadFile(out) [ "direct==1.0 --hash=sha256:00", "Installed by version")
+}
+
+/// Returns a module's description with declared wheels.
+ClassMethod GetModuleWithWheels(paths... As %String) As %DynamicObject
+{
+    set module = ..GetModule()
+    for i = 1:1:paths {
+        do module.wheels.%Push({"path": (paths(i)), "relative": ("wheels/" _ ##class(%File).GetFilename(paths(i))), "flags": ""})
+    }
+    quit module
+}
+
+/// A version that only the target rules out counts as missing.
+Method TestVersionForTarget()
+{
+    do ##class(%IPM.Test.Utils).WriteWheel(..Directory, "app_a-1.0-py3-none-any.whl", "app-b<2; sys_platform == 'win32'|app-b")
+    do ##class(%IPM.Test.Utils).WriteWheel(..Directory, "app_b-2.0-py3-none-any.whl")
+    set module = ..GetModule(..WriteFile("requirements.txt", "app-a"))
+    set targets = ..GetTargets(["3.12"], ["windows-x86_64", "linux-x86_64"])
+    set result = ..Execute("complete", {"modules": [(module)], "target": (targets.%Get(0)), "dir": (..Directory)})
+    do $$$AssertEquals(result.missing.%ToJSON(), "[""app-b<2""]", "Windows needs an older version")
+    set result = ..Execute("complete", {"modules": [(module)], "target": (targets.%Get(1)), "dir": (..Directory)})
+    do $$$AssertEquals(result.missing.%ToJSON(), "[]")
+    do $$$AssertEquals(result.wheels.app.%Size(), 2)
+}
+
+/// A module can declare a wheel for each platform, but every target needs one that fits.
+Method TestWheelPerPlatform()
+{
+    set windows = ##class(%IPM.Test.Utils).WriteWheel(..Directory, "plat-1.0-py3-none-win_amd64.whl")
+    set linux = ##class(%IPM.Test.Utils).WriteWheel(..Directory, "plat-1.0-py3-none-manylinux_2_17_x86_64.whl")
+    set input = {"modules": [(..GetModuleWithWheels(windows, linux))], "workDir": (..Directory)}
+    set input.targets = ..GetTargets(["3.12"], ["windows-x86_64", "linux-x86_64"])
+    do $$$AssertEquals(..Execute("check", input).errors.%ToJSON(), "[]")
+
+    set out = ..Directory _ "out.txt"
+    do ..Execute("requirements", {"modules": (input.modules), "target": (input.targets.%Get(0)), "extra": [], "out": (out)})
+    set text = ..ReadFile(out)
+    do $$$AssertTrue((text [ "win_amd64") && (text '[ "manylinux"), "Only the wheel for the target is used")
+
+    set input.targets = ..GetTargets(["3.12"], ["macos-arm64"])
+    set errors = ..Execute("check", input).errors
+    do $$$AssertEquals(errors.%Size(), 2)
+    do $$$AssertTrue(errors.%Get(0) [ "does not support Python 3.12 on macos-arm64")
+
+    set any = ##class(%IPM.Test.Utils).WriteWheel(..Directory, "plat-1.0-py3-none-any.whl")
+    set unfit = ##class(%IPM.Test.Utils).WriteWheel(..Directory, "plat-1.0-py3-none-win32.whl")
+    do $$$AssertEquals(..Execute("unfit", {"paths": [(unfit), (any)]}).%Size(), $select($$$isWINDOWS: 0, 1: 1), "Another wheel fits this instance")
+    do $$$AssertEquals(..Execute("unfit", {"paths": [(unfit)]}).%Size(), 0, "The only wheel is never skipped")
+}
+
+/// pip applies hash checking to every requirement in a call, so a module with hashes is resolved on its own.
+Method TestHashedRequirements()
+{
+    set wheel = ##class(%IPM.Test.Utils).WriteWheel(..Directory, "local-1.0-py3-none-any.whl")
+    set hashed = ..GetModuleWithWheels(wheel)
+    set hashed.requirements = ..WriteFile("hashed.txt", "six==1.17.0 \", "  --hash=sha256:00")
+    set plain = ..GetModule(..WriteFile("plain.txt", "lune"))
+    set groups = ..Execute("groups", {"modules": [(plain), (hashed)]})
+    do $$$AssertEquals(groups.%Size(), 2)
+    do $$$AssertEquals(groups.%Get(0).%Get(0).requirements, hashed.requirements, "The versions of a module with hashes are settled first")
+
+    set out = ..Directory _ "out.txt"
+    set input = {"modules": [(hashed)], "target": (..GetTargets([], []).%Get(0)), "extra": [], "out": (out)}
+    do ..Execute("requirements", input)
+    do $$$AssertTrue(..ReadFile(out) [ (wheel _ " --hash=sha256:"), "The declared wheel gets a hash too")
+    set input.extra = ["lune"]
+    do ..AssertThrows("requirements", input, "has hashes, but leaves out lune")
+
+    set constraints = ..WriteFile("constraints.txt", "colorama==0.4.6")
+    set constraintsOut = ..Directory _ "constraints-out.txt"
+    set input = {"modules": [(plain)], "target": (input.target), "extra": [], "out": (out), "constraints": (constraints), "earlier": [(..Directory)], "constraintsOut": (constraintsOut)}
+    do ..Execute("requirements", input)
+    set text = ..ReadFile(constraintsOut)
+    do $$$AssertTrue((text [ "colorama==0.4.6") && (text [ "local==1.0"), "The other modules are held to the same versions")
+}
+
+/// A requirements file included by URL is left to pip, which can only read it for this machine.
+Method TestRequirementsUrl()
+{
+    set line = "-r https://example.invalid/r.txt"
+    set module = ..GetModule(..WriteFile("requirements.txt", line))
+    set out = ..Directory _ "out.txt"
+    set input = {"modules": [(module)], "target": (..GetTargets([], []).%Get(0)), "extra": [], "out": (out)}
+    do ..Execute("requirements", input)
+    do $$$AssertTrue(..ReadFile(out) [ line)
+    set input.target = ..GetTargets([], ["windows-x86_64"]).%Get(0)
+    do ..AssertThrows("requirements", input, "needs uv")
+}
+
+/// A wheel that is copied into the package must have the hash that the lock file gives.
+Method TestWrongHash()
+{
+    set wheel = ##class(%IPM.Test.Utils).WriteWheel(..Directory _ "wheels", "local-1.0-py3-none-any.whl")
+    set lock = ..WriteFile("pylock.toml", "lock-version = ""1.0""", "created-by = ""test""", "[[packages]]", "name = ""local""", "version = ""1.0""",
+        "wheels = [{ path = ""wheels/local-1.0-py3-none-any.whl"", hashes = { sha256 = ""00"" } }]")
+    set input = {"module": (..GetModule(, lock)), "targets": (..GetTargets([], [])), "workDir": (..Directory), "sources": {}}
+    do ..AssertThrows("select", input, "does not have the hash")
+    do input.sources.%Set("local-1.0-py3-none-any.whl", wheel)
+    do ..AssertThrows("select", input, "does not have the hash")
+}
+
+/// A lock file is out of date if it breaks a constraint or leaves out what a requested extra needs.
+Method TestLockConstraintsAndExtras()
+{
+    do ..WriteFile("limits.txt", "app-b<2")
+    set requirements = ..WriteFile("requirements.txt", "app-a[more]", "-c limits.txt")
+    set lock = ..WriteFile("pylock.toml", "lock-version = ""1.0""", "created-by = ""test""",
+        "[[packages]]", "name = ""app-a""", "version = ""1.0""", "wheels = [{ url = ""https://example.invalid/app_a-1.0-py3-none-any.whl"", hashes = { sha256 = ""00"" } }]", "[[packages]]", "name = ""app-b""", "version = ""2.0""", "wheels = [{ url = ""https://example.invalid/app_b-2.0-py3-none-any.whl"", hashes = { sha256 = ""00"" } }]")
+    set module = ..GetModule(requirements, lock)
+    set targets = ..GetTargets(["3.12"], ["linux-x86_64"])
+    set errors = ..Execute("check", {"modules": [(module)], "targets": (targets), "workDir": (..Directory)}).errors
+    do $$$AssertEquals(errors.%Size(), 1)
+    do $$$AssertTrue(errors.%Get(0) [ "a constraints file asks for app-b<2, but it locks 2.0")
+
+    do ##class(%IPM.Test.Utils).WriteWheel(..Directory, "app_a-1.0-py3-none-any.whl", "not-locked-on-purpose|app-a[all]; extra == 'more'|app-b; extra == 'all'|app-c; extra == 'all'")
+    set errors = ..Execute("extras", {"module": (module), "targets": (targets), "dirs": [(..Directory)]}).errors
+    do $$$AssertEquals(errors.%Size(), 1)
+    do $$$AssertTrue(errors.%Get(0) [ "asks for app-a[more], but it leaves out app-c")
+}
+
+/// The generated lock file has no paths of the machine it was made on.
+Method TestRelocate()
+{
+    set lock = ..WriteFile("pylock.toml", "archive = { path = ""../vendor/a-1.0-py3-none-any.whl"" }", "{ url = ""file:///somewhere/b-1.0-py3-none-any.whl"" }", "{ url = ""https://example.invalid/c.whl"" }")
+    set located = ..Execute("relocate", {"lock": (lock), "base": (..Directory _ "sub"), "module": (..GetModule()), "directory": "python-wheels"})
+    set text = ..ReadFile(lock)
+    do $$$AssertTrue((text [ "path = ""python-wheels/a-1.0-py3-none-any.whl""") && (text [ "path = ""python-wheels/b-1.0-py3-none-any.whl""") && (text [ "https://example.invalid/c.whl"))
+    do $$$AssertEquals(located.%Get("a-1.0-py3-none-any.whl"), ##class(%File).Construct(..Directory, "vendor", "a-1.0-py3-none-any.whl"))
 }
 
 Method TestLockedRequirements()

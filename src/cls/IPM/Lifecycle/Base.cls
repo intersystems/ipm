@@ -1285,7 +1285,7 @@ Method %Export(
         for {
             set tModuleName = $order(tResourceArray(tModuleName))
             quit:tModuleName=""
-            set packagedModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName, , .tSC)
+            set packagedModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName, 0, .tSC)
             $$$ThrowOnError(tSC)
             if '$isobject(packagedModule) {
                 $$$ThrowStatus($$$ERROR($$$GeneralError, "Module '" _ tModuleName _ "' is part of the package but is not installed in this namespace."))

@@ -66,6 +66,12 @@ Method GetWheelPath() As %String [ Internal ]
     quit ##class(%File).Construct(..ResourceReference.Module.Root, ..Directory, ..Name)
 }
 
+/// Returns the path of the wheel file relative to the module's root, with forward slashes.
+Method GetRelativePath() As %String [ Internal ]
+{
+    quit $translate(##class(%File).Construct(..Directory, ..Name), "\", "/")
+}
+
 Method OnExportItem(
 	pFullExportPath As %String,
 	pItemName As %String,

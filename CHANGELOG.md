@@ -15,12 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - #1369: Exported Python wheels are packaged in `python-wheels/` instead of being added to `module.xml`, and are no longer written to the module's source folder. IPM versions before 0.11.0 install these packages' Python dependencies from the network, and not at all with `-bypass-py-deps`.
 - #1369: `install`, `load`, and `update` install Python dependencies from the wheels in the package, including `<PythonWheel>` resources, before trying the network. `-bypass-py-deps` only skips installing `requirements.txt` from the network.
 - #1369: `-export-python-deps` fails when modules in the package need conflicting versions of a Python package
-- #1369: Dependencies in a package include their `requirements.txt`, and every `requirements.txt` is packaged with the files it includes through `-r` or `-c`
+- #1369: Dependencies in a package include their `requirements.txt`, and every `requirements.txt` is packaged with the files it includes through `-r` or `-c` and the wheels it gives as a path
 - #1369: Several modules can declare the same `<PythonWheel>`
+- #1369: A module can declare a `<PythonWheel>` of one Python package for each platform. Install skips the ones for other platforms.
 
 ### Fixed
 - #1369: A package whose Python wheels depend on each other installs without network access
-
 
 ## [0.10.11] - 2026-12-02
 
