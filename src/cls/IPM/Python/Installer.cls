@@ -12,13 +12,21 @@ Class %IPM.Python.Installer Extends %RegisteredObject [ Abstract ]
 /// Only the install, load and update commands install requirements. -bypass-py-deps skips step 2's requirements, but a
 /// declared wheel in step 2 can still use the network for what it depends on.
 /// A declared wheel with its own ExtraPipFlags is left to its resource processor. One for another platform is skipped if the
-/// module also declares a wheel of the same Python package that fits this instance.
+/// module also declares a wheel of the same Python package that fits this instance. handled is what <method>GetHandledWheels</method> sets.
 ClassMethod Install(
 	module As %IPM.Storage.Module,
-	ByRef params) [ Internal ]
+	ByRef params,
+	Output handled) [ Internal ]
 {
     set description = ##class(%IPM.Python.Dependencies).Describe(module)
-    set wheels = ..GetUnflaggedWheels(description)
+    do ..GetHandledWheels(description, .handled)
+    set wheels = ""
+    set iterator = description.wheels.%GetIterator()
+    while iterator.%GetNext(, .wheel) {
+        if $get(handled(wheel.name)) {
+            set wheels = wheels _ $listbuild(wheel.path)
+        }
+    }
     set exportedDir = ##class(%File).NormalizeDirectory(##class(%File).Construct(description.root, ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY))
     set hasExported = (description.root '= "") && ##class(%File).DirectoryExists(exportedDir)
     set isInstalling = $listfind($listbuild("install", "load", "update"), $get(params("cmd"))) > 0
@@ -56,7 +64,7 @@ ClassMethod Install(
             set sc = ..InstallOffline(description, wheels, "", .params)
         }
         if $$$ISERR(sc) && 'hasExported {
-            do ..InstallEachWheel(module, .params)
+            do ..InstallEachWheel(module, .handled, .params)
         } elseif $$$ISERR(sc) {
             set message = "The wheels in the package of " _ module.Name _ " cannot provide all of its Python dependencies on this instance."
             if bypass {
@@ -65,7 +73,7 @@ ClassMethod Install(
                 set message = message _ " Using the network for the rest."
             }
             write !, $$$FormattedLine($$$Yellow, "WARNING: " _ message), !, $system.Status.GetErrorText(sc)
-            do ..InstallEachWheel(module, .params)
+            do ..InstallEachWheel(module, .handled, .params)
         }
     }
     if (requirements '= "") && 'bypass {
@@ -73,18 +81,22 @@ ClassMethod Install(
     }
 }
 
-/// Returns the paths of the declared wheels that have no ExtraPipFlags and are not for another platform.
-ClassMethod GetUnflaggedWheels(description As %DynamicObject) As %List [ Private ]
+/// Sets handled(resource name) for each declared wheel that <method>Install</method> takes care of: 1 if it installs the wheel,
+/// or 0 if it skips one for another platform. The resource processor installs the others, and reports a missing file.
+ClassMethod GetHandledWheels(
+	description As %DynamicObject,
+	Output handled) [ Internal ]
 {
-    set wheels = ""
+    kill handled
     do ..GetWheelsForOtherPlatforms(description, .others)
     set iterator = description.wheels.%GetIterator()
     while iterator.%GetNext(, .wheel) {
-        if (wheel.flags = "") && '$data(others(wheel.path)) {
-            set wheels = wheels _ $listbuild(wheel.path)
+        if $data(others(wheel.path)) {
+            set handled(wheel.name) = 0
+        } elseif wheel.flags = "" {
+            set handled(wheel.name) = 1
         }
     }
-    quit wheels
 }
 
 /// Sets others(path) for each declared wheel that does not fit this instance although another one of the same Python package does.
@@ -110,13 +122,6 @@ ClassMethod GetWheelsForOtherPlatforms(
     while iterator.%GetNext(, .path) {
         set others(path) = ""
     }
-}
-
-/// Returns 1 for a declared wheel that this instance skips, because the module has another one that fits.
-ClassMethod IsForOtherPlatform(resource As %IPM.Storage.ResourceReference) As %Boolean [ Private ]
-{
-    do ..GetWheelsForOtherPlatforms(##class(%IPM.Python.Dependencies).Describe(resource.Module), .others)
-    quit $data(others(resource.Processor.GetWheelPath())) > 0
 }
 
 /// Returns the locked requirements in exportedDir if they cover this instance, or requirements.
@@ -169,9 +174,10 @@ ClassMethod InstallOffline(
     quit sc
 }
 
-/// Installs the wheels that <method>HandlesResource</method> accepts one at a time, using the network for what they depend on.
+/// Installs the wheels that have handled(resource name) = 1 one at a time, using the network for what they depend on.
 ClassMethod InstallEachWheel(
 	module As %IPM.Storage.Module,
+	ByRef handled,
 	ByRef params) [ Private ]
 {
     set orderedResourceList = module.GetOrderedResourceList()
@@ -180,26 +186,10 @@ ClassMethod InstallEachWheel(
         #dim resource As %IPM.Storage.ResourceReference
         set resource = orderedResourceList.GetNext(.key)
         quit:key=""
-        if ..HandlesResource(resource) && '..IsForOtherPlatform(resource) {
+        if $get(handled(resource.Name)) {
             $$$ThrowOnError(resource.Processor.OnPhase("Initialize", .params))
         }
     }
-}
-
-/// Returns 1 for a declared wheel that <method>Install</method> installs along with the others, or skips.
-ClassMethod HandlesResource(resource As %IPM.Storage.ResourceReference) As %Boolean [ Internal ]
-{
-    if ('$isobject(resource.Processor)) || ('resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel")) {
-        quit 0
-    }
-    if resource.IsTestScoped() {
-        quit 0
-    }
-    if resource.Processor.ExtraPipFlags '= "" {
-        quit ..IsForOtherPlatform(resource)
-    }
-    // The resource processor reports a missing file.
-    quit ##class(%File).Exists(resource.Processor.GetWheelPath())
 }
 
 /// Installs a requirements file using the network and the package's own wheels. Throws if pip fails.

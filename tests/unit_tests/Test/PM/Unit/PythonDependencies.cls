@@ -325,10 +325,47 @@ Method TestLockConstraintsAndExtras()
     do $$$AssertEquals(errors.%Size(), 1)
     do $$$AssertTrue(errors.%Get(0) [ "a constraints file asks for app-b<2, but it locks 2.0")
 
-    do ##class(%IPM.Test.Utils).WriteWheel(..Directory, "app_a-1.0-py3-none-any.whl", "not-locked-on-purpose|app-a[all]; extra == 'more'|app-b; extra == 'all'|app-c; extra == 'all'")
-    set errors = ..Execute("extras", {"module": (module), "targets": (targets), "dirs": [(..Directory)]}).errors
-    do $$$AssertEquals(errors.%Size(), 1)
-    do $$$AssertTrue(errors.%Get(0) [ "asks for app-a[more], but it leaves out app-c")
+    do ##class(%IPM.Test.Utils).WriteWheel(..Directory, "app_a-1.0-py3-none-any.whl", "app-a[all]; extra == 'more'|app-b; extra == 'all'|app-c; extra == 'all'|app-d; extra == 'other'")
+    set errors = ..Execute("unlocked", {"module": (module), "targets": (targets), "dirs": [(..Directory)]}).errors
+    do $$$AssertEquals(errors.%Size(), 1, "Only what the requested extra needs")
+    do $$$AssertTrue(errors.%Get(0) [ "app-a[all] needs app-c for Python 3.12 on linux-x86_64, but it locks no version")
+}
+
+/// A lock file must have everything that its packages need on each target, in a version they accept.
+Method TestIncompleteLock()
+{
+    set lock = ..WriteFile("pylock.toml", "lock-version = ""1.0""", "created-by = ""test""",
+        "[[packages]]", "name = ""app-a""", "version = ""1.0""", "wheels = [{ url = ""https://example.invalid/app_a-1.0-py3-none-any.whl"", hashes = { sha256 = ""00"" } }]", "[[packages]]", "name = ""app-b""", "version = ""2.0""", "wheels = [{ url = ""https://example.invalid/app_b-2.0-py3-none-any.whl"", hashes = { sha256 = ""00"" } }]")
+    set module = ..GetModule(..WriteFile("requirements.txt", "app-a"), lock)
+    set locked = ..Directory _ "locked"
+    do ##class(%IPM.Test.Utils).WriteWheel(locked, "app_a-1.0-py3-none-any.whl", "app-b")
+    do ##class(%IPM.Test.Utils).WriteWheel(locked, "app_b-2.0-py3-none-any.whl", "app-a>=2|app-c|app-d; sys_platform == 'win32'")
+    set input = {"module": (module), "targets": (..GetTargets(["3.12"], ["linux-x86_64"])), "dirs": [(locked)]}
+    set errors = ..Execute("unlocked", input).errors
+    do $$$AssertEquals(errors.%Size(), 2, "What only Windows needs is not missing on Linux")
+    do $$$AssertTrue(errors.%Get(0) [ "app-b needs app-a>=2 for Python 3.12 on linux-x86_64, but it locks 1.0")
+    do $$$AssertTrue(errors.%Get(1) [ "app-b needs app-c for Python 3.12 on linux-x86_64, but it locks no version")
+
+    set input.targets = ..GetTargets(["3.12"], ["windows-x86_64"])
+    do $$$AssertEquals(..Execute("unlocked", input).errors.%Size(), 3, "Windows also needs app-d")
+
+    // Declared wheels install separately, so they can need each other. A locked package cannot need one.
+    do ##class(%IPM.Test.Utils).WriteWheel(locked, "app_b-2.0-py3-none-any.whl", "")
+    for name = "own_a", "own_b" {
+        set path = ##class(%IPM.Test.Utils).WriteWheel(..Directory _ "declared", name _ "-1.0-py3-none-any.whl", $select(name = "own_a": "own-b|app-a", 1: ""))
+        do module.wheels.%Push({"name": (name), "path": (path), "relative": (name), "flags": ""})
+    }
+    do $$$AssertEquals(..Execute("unlocked", input).errors.%Size(), 0)
+    do ##class(%IPM.Test.Utils).WriteWheel(locked, "app_b-2.0-py3-none-any.whl", "own-b")
+    do $$$AssertTrue(..Execute("unlocked", input).errors.%Get(0) [ "app-b needs own-b")
+}
+
+/// The error for a damaged wheel names it.
+Method TestUnreadableWheel()
+{
+    do ..WriteFile("broken-1.0-py3-none-any.whl", "not a zip file")
+    set input = {"modules": [], "target": (..GetTargets([], []).%Get(0)), "dir": (..Directory)}
+    do ..AssertThrows("complete", input, "broken-1.0-py3-none-any.whl")
 }
 
 /// The generated lock file has no paths of the machine it was made on.
@@ -362,6 +399,11 @@ Method TestFlagsNamingTargets()
     kill params
     do ##class(%IPM.Python.Exporter).ResolveParameters(.params, 0)
     do $$$AssertEquals(params("ExportPythonDependencies"), 0)
+    do ##class(%IPM.Python.Exporter).ResolveParameters(.params, 0)
+    do $$$AssertEquals(params("KeepPythonWheels"), 1, "Resolving twice does not count as a flag")
+    kill params("KeepPythonWheels")
+    do ##class(%IPM.Python.Exporter).ResolveParameters(.params, 0)
+    do $$$AssertEquals(params("KeepPythonWheels"), 0, "An explicit 0 leaves the wheels out")
     set params("PythonPlatforms") = "linux-x86_64"
     try {
         do ##class(%IPM.Python.Exporter).ResolveParameters(.params, 1)

@@ -46,6 +46,7 @@ Property Verbose As %Boolean [ Private ];
 
 /// Sets params("ExportPythonDependencies") from the flags of a package or publish command.
 /// Naming targets turns the export on. Throws if it was turned off explicitly.
+/// Also sets params("KeepPythonWheels"), which is 1 unless a flag says whether to export.
 ClassMethod ResolveParameters(
 	ByRef params,
 	default As %Boolean) [ Internal ]
@@ -53,6 +54,9 @@ ClassMethod ResolveParameters(
     set hasTargets = ($get(params("PythonVersions")) '= "") || ($get(params("PythonPlatforms")) '= "")
     if hasTargets && ($get(params("ExportPythonDependencies"), 1) = 0) {
         $$$ThrowStatus($$$ERROR($$$GeneralError, "-python-versions and -python-platforms cannot be used with -export-python-deps 0."))
+    }
+    if '$data(params("KeepPythonWheels")) {
+        set params("KeepPythonWheels") = '$data(params("ExportPythonDependencies"))
     }
     set params("ExportPythonDependencies") = $select(hasTargets: 1, 1: $get(params("ExportPythonDependencies"), default))
 }
@@ -202,6 +206,21 @@ ClassMethod CopySourceFiles(
     while name '= "" {
         do ##class(%IPM.Utils.File).StageResourceFile(name, ##class(%File).Construct(module.Root, name), ##class(%File).Construct(directory, name))
         set name = $order(files(name))
+    }
+}
+
+/// Copies the exported wheels that the module was installed with into directory, so that packaging it again keeps them.
+ClassMethod CopyExportedWheels(
+	module As %IPM.Storage.Module,
+	directory As %String) [ Internal ]
+{
+    if module.Root = "" {
+        quit
+    }
+    set name = ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY
+    set source = ##class(%File).Construct(module.Root, name)
+    if ##class(%File).DirectoryExists(source) {
+        $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(source, ##class(%File).Construct(directory, name), 0))
     }
 }
 
@@ -379,7 +398,7 @@ Method CollectLocked(modules As %DynamicArray) [ Private ]
             do gaps.%Push(gap)
         }
     }
-    do ..ThrowProblems("Some Python dependencies have no wheel for a requested target:", gaps)
+    do ..ThrowProblems("Some Python dependencies have no wheel for a requested target. Another version may have one, which you can ask for in requirements.txt:", gaps)
 
     set problems = []
     set iterator = modules.%GetIterator()
@@ -396,8 +415,8 @@ Method CollectLocked(modules As %DynamicArray) [ Private ]
         set out = ##class(%File).Construct(directory, ##class(%IPM.Python.Dependencies).#LOCKEDREQUIREMENTS)
         do ##class(%IPM.Python.Dependencies).Execute("locked", {"module": (module), "targets": (..Targets), "out": (out)})
 
-        // What an extra needs is only in the wheel's metadata, so this has to wait for the download.
-        set errors = ##class(%IPM.Python.Dependencies).Execute("extras", {"module": (module), "targets": (..Targets), "dirs": [(directory)]}).errors.%GetIterator()
+        // What a package needs is only in its wheel's metadata, so this has to wait for the download.
+        set errors = ##class(%IPM.Python.Dependencies).Execute("unlocked", {"module": (module), "targets": (..Targets), "dirs": [(directory)]}).errors.%GetIterator()
         while errors.%GetNext(, .error) {
             do problems.%Push(error)
         }
@@ -493,6 +512,8 @@ Method Download(
         set iterator = target.platforms.%GetIterator()
         while iterator.%GetNext(, .platform) {
             set command = command _ $listbuild("--platform", platform)
+            // pip works out the earlier macOS versions itself, and all of them together are too long for one command.
+            quit:$extract(platform, 1, 6)="macosx"
         }
     }
     merge params = ..Params

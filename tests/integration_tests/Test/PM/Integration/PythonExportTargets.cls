@@ -269,6 +269,47 @@ Method TestExportAgain()
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package python-targets-dep -only -path " _ ..OutputDirectory _ "again -python-versions 3." _ $extract(..GetPythonTag(), 4, *)), "Exported it again")
 }
 
+/// Packaging a module that was installed from a package keeps its exported wheels, unless the export is turned off.
+Method TestPackageAgain()
+{
+    do ..LoadModule("python-targets-dep")
+    do ..PackageModule("python-targets-dep", "-export-python-deps", .tarball)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed the first package")
+    set directory = ..PackageModule("python-targets-dep", "")
+    do ..AssertWheels(directory, $listbuild("markupsafe-3.0.2-" _ ..GetPythonTag() _ "-manylinux"))
+    set directory = ..PackageModule("python-targets-dep", "-DExportPythonDependencies=0")
+    do $$$AssertNotTrue(##class(%File).DirectoryExists(directory _ "python-wheels"), "The wheels are left out")
+}
+
+/// macOS for x86_64 has the most platform tags of any target.
+Method TestMacPlatform()
+{
+    do ..LoadModule("python-targets-dep")
+    set directory = ..PackageModule("python-targets-dep", "-python-versions 3.12 -python-platforms macosx_13_0_x86_64")
+    do ..AssertWheels(directory, $listbuild("markupsafe-3.0.2-cp312-macosx"))
+}
+
+/// A lock file that leaves out what one of its packages needs fails the export, because pip would refuse to install it.
+Method TestIncompleteLockFile()
+{
+    set directory = ..LoadNewModule("python-incomplete-lock", $listbuild("lock-test"))
+    set wheel = ##class(%IPM.Test.Utils).WriteWheel(directory _ "vendor", "lock_test-1.0-py3-none-any.whl", "six")
+    set wheelStream = ##class(%Stream.FileBinary).%New()
+    $$$ThrowOnError(wheelStream.LinkToFile(wheel))
+    set hash = $zconvert(##class(%xsd.hexBinary).LogicalToXSD($system.Encryption.SHAHashStream(256, wheelStream, .sc)), "L")
+    $$$ThrowOnError(sc)
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(directory _ "pylock.toml"))
+    for line = "lock-version = ""1.0""", "created-by = ""test""", "[[packages]]", "name = ""lock-test""", "version = ""1.0""", "wheels = [{ path = ""vendor/lock_test-1.0-py3-none-any.whl"", hashes = { sha256 = """ _ hash _ """ } }]" {
+        $$$ThrowOnError(stream.WriteLine(line))
+    }
+    $$$ThrowOnError(stream.%Save())
+    set sc = ##class(%IPM.Main).Shell("package python-incomplete-lock -only -export-python-deps")
+    do $$$AssertStatusNotOK(sc, "An incomplete lock file fails the export")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "lock-test needs six", "The error says what is missing")
+}
+
 /// With -bypass-py-deps, a package whose locked requirements do not cover this instance still installs.
 Method TestBypassUncoveredLock()
 {

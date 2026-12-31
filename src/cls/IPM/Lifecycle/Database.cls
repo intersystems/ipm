@@ -72,7 +72,7 @@ Method %Package(ByRef params) As %Status
             set module = modules.GetAt(i)
             set moduleDir = $select(i = 1: stagingDir, 1: ..GetDependencyStagingDir(stagingDir, module.Name))
             $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(moduleDir))
-            do ..AddPythonFiles(pythonExporter, module, moduleDir)
+            do ..AddPythonFiles(pythonExporter, module, moduleDir, .params)
         }
 
         set packageFile = ..AssemblePackage(stagingDir, .params)
@@ -1382,6 +1382,9 @@ Method ReassertRootInitializeResources(
     }
 
     set hasGroupedWheels = 0
+    if $data(depInitClasses("%IPM.ResourceProcessor.PythonWheel")) {
+        do ##class(%IPM.Python.Installer).GetHandledWheels(##class(%IPM.Python.Dependencies).Describe(..Module), .handledWheels)
+    }
     set orderedResourceList = ..Module.GetOrderedResourceList()
     set key = ""
     for {
@@ -1404,7 +1407,7 @@ Method ReassertRootInitializeResources(
             }
 
         } elseif resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel") && $data(depInitClasses("%IPM.ResourceProcessor.PythonWheel")) {
-            if ##class(%IPM.Python.Installer).HandlesResource(resource) {
+            if $data(handledWheels(resource.Name)) {
                 set hasGroupedWheels = 1
                 continue
             }

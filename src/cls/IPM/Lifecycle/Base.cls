@@ -585,14 +585,14 @@ Method %Initialize(ByRef pParams) As %Status
 {
     set status = $$$OK
     try {
-        do ##class(%IPM.Python.Installer).Install(..Module, .pParams)
+        do ##class(%IPM.Python.Installer).Install(..Module, .pParams, .handledWheels)
 
         set orderedResourceList = ..Module.GetOrderedResourceList()
         set key = ""
         for {
             set resource = orderedResourceList.GetNext(.key)
             quit:key=""
-            if $isobject(resource.Processor) && '##class(%IPM.Python.Installer).HandlesResource(resource) {
+            if $isobject(resource.Processor) && '$data(handledWheels(resource.Name)) {
                 set status = $$$ADDSC(status,resource.Processor.OnPhase("Initialize",.pParams))
             }
         }
@@ -1296,7 +1296,7 @@ Method %Export(
         for i = 1:1:packagedModules.Count() {
             set packagedModule = packagedModules.GetAt(i)
             set moduleDirectory = ##class(%File).NormalizeDirectory(pTargetDirectory _ $get(pDependencyGraph(packagedModule.Name, "Location")))
-            do ..AddPythonFiles(pythonExporter, packagedModule, moduleDirectory)
+            do ..AddPythonFiles(pythonExporter, packagedModule, moduleDirectory, .pParams)
         }
 
         set tModuleName = ""
@@ -1386,15 +1386,20 @@ Method CollectPythonDependencies(
 }
 
 /// Adds the module's Python requirements, and what exporter collected for it, to its folder in the package.
+/// Without an exporter, it keeps the wheels from the package the module came from if params("KeepPythonWheels") is 1.
 Method AddPythonFiles(
 	exporter As %IPM.Python.Exporter,
 	module As %IPM.Storage.Module,
-	directory As %String) [ Internal ]
+	directory As %String,
+	ByRef params) [ Internal ]
 {
     if $isobject(exporter) {
         do exporter.CopyTo(module, directory)
     } else {
         do ##class(%IPM.Python.Exporter).CopySourceFiles(module, directory)
+        if $get(params("KeepPythonWheels")) {
+            do ##class(%IPM.Python.Exporter).CopyExportedWheels(module, directory)
+        }
     }
 }
 

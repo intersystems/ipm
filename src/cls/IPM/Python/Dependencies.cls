@@ -20,7 +20,7 @@ Parameter REQUIREDPACKAGES = """packaging>=26"" tomli";
 /// <li>inputs: {"module", "out"} writes the module's requirements, and one for each declared wheel without ExtraPipFlags.</li>
 /// <li>relocate: {"lock", "base", "module", "directory"} replaces the local files in a generated lock file with paths inside the package, and returns {wheel name: original path}. base is the folder uv wrote the lock file to and directory is where exported wheels go.</li>
 /// <li>select: {"module", "targets", "workDir", "sources": {wheel name: path}} to {"gaps": [], "files": [], "copies": []}. Each entry of files lists wheels to download for one target.</li>
-/// <li>extras: {"module", "targets", "dirs"} to {"errors": []} for extras in requirements.txt that the lock file leaves out. dirs hold the locked wheels.</li>
+/// <li>unlocked: {"module", "targets", "dirs"} to {"errors": []} for what the locked packages and declared wheels need, but the lock file leaves out. dirs hold the locked wheels.</li>
 /// <li>locked: {"module", "targets", "out"} writes <parameter>LOCKEDREQUIREMENTS</parameter>.</li>
 /// <li>groups: {"modules"} to an array of arrays of modules that pip can resolve together. One whose requirements have hashes is on its own, and comes first.</li>
 /// <li>requirements: {"modules", "target", "extra", "out", "constraints", "earlier", "constraintsOut"} writes the modules' requirements with markers resolved for one target, and the constraints together with the versions of the wheels in the earlier folders.</li>
@@ -31,7 +31,7 @@ Parameter REQUIREDPACKAGES = """packaging>=26"" tomli";
 /// <li>unfit: {"paths": []} to an array of the wheels that do not fit this instance although another wheel of the same Python package does.</li>
 /// <li>covers: {"file"} to {"covers": boolean} for this instance and a <parameter>LOCKEDREQUIREMENTS</parameter> file.</li>
 /// </ul>
-/// A module is {"name", "root", "requirements", "lock", "wheels": [{"path", "relative", "flags"}]}, where a missing file is "".
+/// A module is {"name", "root", "requirements", "lock", "wheels": [{"name", "path", "relative", "flags"}]}, where a missing file is "".
 /// After relocate it also has "located", the result of that operation.
 ClassMethod Execute(
 	operation As %String,
@@ -87,7 +87,7 @@ ClassMethod Describe(module As %IPM.Storage.Module) As %DynamicObject [ Internal
         }
         set path = resource.Processor.GetWheelPath()
         if ##class(%File).Exists(path) {
-            do description.wheels.%Push({"path": (path), "relative": (resource.Processor.GetRelativePath()), "flags": (resource.Processor.ExtraPipFlags)})
+            do description.wheels.%Push({"name": (resource.Name), "path": (path), "relative": (resource.Processor.GetRelativePath()), "flags": (resource.Processor.ExtraPipFlags)})
         }
     }
     quit description
@@ -183,7 +183,7 @@ ClassMethod ExecutePython(
 	operation As %String,
 	input As %String) As %String [ Internal, Language = python, Private ]
 {
-    import glob, hashlib, json, os, re, sys, zipfile
+    import functools, glob, hashlib, json, os, re, sys, zipfile
     from email.parser import Parser
     from urllib.parse import unquote, urlparse
     from urllib.request import url2pathname
@@ -301,12 +301,20 @@ ClassMethod ExecutePython(
         with open(path, "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()
 
+    @functools.lru_cache(maxsize=None)
     def read_metadata(path):
         """The wheel's package name and the requirements in its metadata"""
-        with zipfile.ZipFile(path) as archive:
-            metadata = next(n for n in archive.namelist() if re.fullmatch(r"[^/]+\.dist-info/METADATA", n))
-            headers = Parser().parsestr(archive.read(metadata).decode("utf-8"), headersonly=True)
-        return canonicalize_name(headers["Name"]), [Requirement(r) for r in headers.get_all("Requires-Dist") or []]
+        try:
+            with zipfile.ZipFile(path) as archive:
+                found = [n for n in archive.namelist() if re.fullmatch(r"[^/]+\.dist-info/METADATA", n)]
+                if not found:
+                    raise ValueError("it has no METADATA file")
+                headers = Parser().parsestr(archive.read(found[0]).decode("utf-8"), headersonly=True)
+            if not headers["Name"]:
+                raise ValueError("its METADATA has no Name")
+            return canonicalize_name(headers["Name"]), [Requirement(r) for r in headers.get_all("Requires-Dist") or []]
+        except Exception as ex:
+            raise ValueError("Cannot read the wheel %s: %s" % (path, ex))
 
     def wheel_files(folder):
         return sorted(glob.glob(os.path.join(glob.escape(folder), "*.whl")))
@@ -457,7 +465,7 @@ ClassMethod ExecutePython(
                 for wheel in module["wheels"]:
                     package, version, _ = wheel_info(wheel["path"])
                     if package not in fitting:
-                        errors.append("The wheel %s of %s does not support %s." % (os.path.basename(wheel["path"]), name, target["label"]))
+                        errors.append("The wheel %s of %s does not support %s. Declare one that does, or remove its <PythonWheel> from module.xml if an earlier export added it." % (os.path.basename(wheel["path"]), name, target["label"]))
                     elif not fits(wheel["path"], ranks):
                         continue
                     found.setdefault(package, set()).add(version)
@@ -552,27 +560,40 @@ ClassMethod ExecutePython(
         write_lines(out, lines)
         return {}
 
-    def extras(module, targets, dirs):
-        """Only an extra's own requirements are compared, because a lock file may leave out other packages on purpose."""
-        errors = []
-        lock = read_lock(module)
+    def unlocked(module, targets, dirs):
+        """pip rejects a locked package that needs something the lock file does not have in a matching version."""
+        errors, lock = [], read_lock(module)
+        declared = [w["path"] for w in module["wheels"] if not w["flags"]]
+        paths = declared + [p for d in dirs for p in wheel_files(d)]
         for target in targets:
-            ranks, versions, needs = wheel_tags(target), locked_versions(lock, target), {}
-            for path in [p for d in dirs for p in wheel_files(d)] + [w["path"] for w in module["wheels"]]:
-                if fits(path, ranks):
-                    needs.setdefault(*read_metadata(path))
-            for requirement in direct_requirements(module, target):
-                name, todo, seen = canonicalize_name(requirement.name), set(requirement.extras), set()
-                while todo:
-                    extra = todo.pop()
-                    seen.add(extra)
-                    for need in needs.get(name, []):
-                        if applies(need.marker, target) or not applies(need.marker, target, (extra,)):
-                            continue
-                        if canonicalize_name(need.name) == name:
-                            todo |= need.extras - seen
-                        elif canonicalize_name(need.name) not in versions:
-                            errors.append("The pylock.toml of %s is out of date: requirements.txt asks for %s, but it leaves out %s." % (module["name"], bare(requirement), bare(need)))
+            ranks, versions, own, wheels = wheel_tags(target), locked_versions(lock, target), {}, {}
+            for path in paths:
+                name, version, _ = wheel_info(path)
+                if not fits(path, ranks):
+                    continue
+                if path in declared:
+                    own[name] = {version}
+                elif not {version, None} & versions.get(name, set()):
+                    continue
+                wheels.setdefault(name, path)
+            todo, seen = [(name, "") for name in wheels], set()
+            todo += [(canonicalize_name(r.name), extra) for r in direct_requirements(module, target) for extra in r.extras]
+            while todo:
+                item = todo.pop()
+                name, extra = item
+                if item in seen or name not in wheels:
+                    continue
+                seen.add(item)
+                for need in read_metadata(wheels[name])[1]:
+                    if not applies(need.marker, target, (extra,)):
+                        continue
+                    other = canonicalize_name(need.name)
+                    todo += [(other, e) for e in need.extras]
+                    # The install command puts declared wheels that are not locked in their own pip call.
+                    found = versions.get(other, set()) | (set() if name in versions else own.get(other, set()))
+                    if not any(v is None or need.specifier.contains(v, prereleases=True) for v in found):
+                        errors.append("The pylock.toml of %s is incomplete or out of date: %s needs %s for %s, but it locks %s." % (
+                            module["name"], "%s[%s]" % (name, extra) if extra else name, bare(need), target["label"], show(found)))
         return {"errors": list(dict.fromkeys(errors))}
 
     def groups(modules):
@@ -690,7 +711,7 @@ ClassMethod ExecutePython(
     operations = {
         "inputs": inputs, "targets": make_targets, "check": check, "pins": write_pins, "relocate": relocate, "select": select, "locked": locked,
         "requirements": requirements, "complete": complete, "conflicts": conflicts, "covers": file_covers, "options": write_options,
-        "extras": extras, "groups": groups, "hashes": file_hashes, "unfit": unfit,
+        "unlocked": unlocked, "groups": groups, "hashes": file_hashes, "unfit": unfit,
     }
     try:
         return json.dumps({"result": operations[operation](**json.loads(input))})
