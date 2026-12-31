@@ -20,6 +20,37 @@ Method TestRetrieveArtifactKeepsBytes()
     do ##class(%File).RemoveDirectoryTree(downloadDirectory)
 }
 
+/// A file served without an X-ARTIFACTORY-FILENAME header is saved under the last part of its path.
+Method TestRetrieveArtifactWithoutFilename()
+{
+    set client = ##class(Test.PM.Unit.MockArtifactory).%New()
+    do client.Responses.%Set("artifactory/generic-local/sample/1.0.0/sample.json", {"status": 200, "body": "{}"})
+    set downloadDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
+    try {
+        set localPath = client.RetrieveArtifact("artifactory/generic-local/sample/1.0.0/sample.json", downloadDirectory)
+        do $$$AssertEquals(##class(%File).GetFilename(localPath), "sample.json")
+        do $$$AssertTrue(##class(%File).Exists(localPath), "File saved")
+    } catch ex {
+        do $$$AssertStatusOK(ex.AsStatus(), "An exception occurred in TestRetrieveArtifactWithoutFilename.")
+    }
+    do ##class(%File).RemoveDirectoryTree(downloadDirectory)
+}
+
+/// An AQL response without results is reported as no match, naming the filter.
+Method TestSearchAQLWithoutResults()
+{
+    set client = ##class(Test.PM.Unit.MockArtifactory).%New()
+    set client.BearerToken = "token"
+    do client.Responses.%Set(client.AqlURL, {"status": 200, "body": "{}"})
+    set filter = {"repo": "generic-local", "name": "missing.tgz"}.%ToJSON()
+    try {
+        do client.SearchAQL(filter)
+        do $$$AssertFailure("No error for a response without results")
+    } catch ex {
+        do $$$AssertTrue(ex.DisplayString() [ ("No artifact matches the filter "_filter), "Error names the filter: "_ex.DisplayString())
+    }
+}
+
 Method TestParseAnonymousFilter()
 {
     set filter = {"repo": "generic-local", "name": {"$match": "my-ui-1.2.*"}, "path": "my-ui/-", "type": "file", "@commit.branch": {"$eq": "main"}}

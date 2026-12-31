@@ -76,7 +76,7 @@ Method OnExportItem(
             set sourceDirectory = ..GetBundleDirectory()
         }
         if (sourceDirectory = "") {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No artifact to export for resource %1", ..ResourceReference.Name)))
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No artifact to export for resource %1, because developer mode skipped its download. Set the Artifactory server with -DArtifactory.Server or ARTI_SERVER.", ..ResourceReference.Name)))
         }
         set exportPath = params("ModuleExportPath")
         if (verbose) {
@@ -100,7 +100,7 @@ Method ClearInstallDirectory(
 	sourceDirectory As %String,
 	verbose As %Boolean) [ Internal, Private ]
 {
-    if ..Overlay || '##class(%File).DirectoryExists(..InstallDirectory) {
+    if (..Overlay) || ('##class(%File).DirectoryExists(..InstallDirectory)) {
         return
     }
     if ##class(%IPM.Utils.File).IsProtectedDirectory(..InstallDirectory) {
@@ -125,6 +125,7 @@ Method DownloadArtifact(ByRef params) As %String [ Internal, Private ]
     if (artifactTarPath = "") {
         return ""
     }
+    set extractDirectory = ""
     try {
         set extractDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
         if (verbose) {
@@ -135,6 +136,7 @@ Method DownloadArtifact(ByRef params) As %String [ Internal, Private ]
             write !, "Extract Succeeded."
         }
     } catch ex {
+        do ..RemoveExtract(extractDirectory)
         do ..RemoveDownload(artifactTarPath)
         throw ex
     }
@@ -146,6 +148,7 @@ Method DownloadArtifact(ByRef params) As %String [ Internal, Private ]
 ClassMethod RemoveExtract(extractDirectory As %String) [ Internal, Private ]
 {
     if (extractDirectory '= "") {
+        // A temporary folder left behind is harmless, so a failed removal is not an error.
         do ##class(%File).RemoveDirectoryTree(extractDirectory)
     }
 }

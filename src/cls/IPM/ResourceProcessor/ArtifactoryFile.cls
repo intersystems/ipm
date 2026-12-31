@@ -69,7 +69,7 @@ Method OnExportItem(
             set sourceFile = ..GetBundledFile()
         }
         if (sourceFile = "") {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No file to export for resource %1", ..ResourceReference.Name)))
+            $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No file to export for resource %1, because developer mode skipped its download. Set the Artifactory server with -DArtifactory.Server or ARTI_SERVER.", ..ResourceReference.Name)))
         }
         set exportFile = ##class(%File).NormalizeDirectory(params("ModuleExportPath"))_##class(%File).GetFilename(sourceFile)
         do ..CopyFile(sourceFile, exportFile, verbose)
@@ -90,11 +90,14 @@ Method GetBundledFile() As %String [ Internal ]
     }
     set files = ""
     set resultSet = ##class(%File).FileSetFunc(bundleDirectory, "*")
-    while resultSet.%Next() {
+    $$$ThrowSQLIfError(resultSet.%SQLCODE, resultSet.%Message)
+    while resultSet.%Next(.sc) {
         if (resultSet.%Get("Type") = "F") {
             set files = files _ $listbuild(resultSet.%Get("Name"))
         }
     }
+    $$$ThrowOnError(sc)
+    $$$ThrowSQLIfError(resultSet.%SQLCODE, resultSet.%Message)
     if ($listlength(files) > 1) {
         $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Expected one file in %1 but found %2", bundleDirectory, $listlength(files))))
     }
@@ -117,8 +120,8 @@ ClassMethod CopyFile(
     if '##class(%File).DirectoryExists(targetDirectory) {
         $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(targetDirectory))
     }
-    if '##class(%File).CopyFile(source, target, 1, .return) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to copy %1 to %2, system error code: %3", source, target, return)))
+    if '##class(%File).CopyFile(source, target, 1, .errorCode) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Failed to copy %1 to %2, system error code: %3", source, target, errorCode)))
     }
     if (verbose) {
         write !, "Copy Succeeded."
