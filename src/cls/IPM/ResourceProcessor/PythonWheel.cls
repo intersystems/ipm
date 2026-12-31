@@ -63,8 +63,7 @@ Method OnPhase(
 /// Returns the full path of the wheel file.
 Method GetWheelPath() As %String [ Internal ]
 {
-    set directory = ##class(%File).NormalizeDirectory(..Directory, ..ResourceReference.Module.Root)
-    quit ##class(%File).NormalizeFilename(..Name, directory)
+    quit ##class(%File).Construct(..ResourceReference.Module.Root, ..Directory, ..Name)
 }
 
 Method OnExportItem(

@@ -411,7 +411,12 @@ Method AssertWheelsExistForModule(wheels As %DynamicObject)
 {
     set wheelsIter = wheels.%GetIterator()
     while wheelsIter.%GetNext(.moduleName, .moduleWheels) {
-        set module = ##class(%IPM.Storage.Module).NameOpen(moduleName)
+        set module = ##class(%IPM.Storage.Module).NameOpen(moduleName, , .sc)
+        $$$ThrowOnError(sc)
+        if '$isobject(module) {
+            do $$$AssertFailure("Module " _ moduleName _ " is not installed")
+            continue
+        }
         set fileList = ""
         for directory = module.Root, ##class(%File).Construct(module.Root, "wheels"), ##class(%File).Construct(module.Root, "python-wheels") {
             set file = $zsearch(##class(%File).NormalizeDirectory(directory) _ "*.whl")

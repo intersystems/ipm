@@ -1287,6 +1287,9 @@ Method %Export(
             quit:tModuleName=""
             set packagedModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName, , .tSC)
             $$$ThrowOnError(tSC)
+            if '$isobject(packagedModule) {
+                $$$ThrowStatus($$$ERROR($$$GeneralError, "Module '" _ tModuleName _ "' is part of the package but is not installed in this namespace."))
+            }
             $$$ThrowOnError(packagedModules.Insert(packagedModule))
         }
         set pythonExporter = ..CollectPythonDependencies(packagedModules, .pParams)
@@ -1376,7 +1379,7 @@ Method CollectPythonDependencies(
     }
     set exporter = ##class(%IPM.Python.Exporter).%New(modules, unpackaged, .params)
     if '$isobject(exporter) {
-        $$$ThrowStatus(%objlasterror)
+        $$$ThrowStatus($get(%objlasterror, $$$ERROR($$$GeneralError, "Could not create the Python dependency exporter.")))
     }
     do exporter.Run()
     quit exporter

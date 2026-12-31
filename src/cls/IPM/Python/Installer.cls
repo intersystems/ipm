@@ -91,6 +91,8 @@ ClassMethod ChooseRequirements(
     quit requirements
 }
 
+/// Installs wheels, a list of paths, and the requirements file from the package's own wheels.
+/// Returns an error instead of throwing it, because <method>Install</method> then uses the network.
 ClassMethod InstallOffline(
 	description As %DynamicObject,
 	wheels As %List,
@@ -100,16 +102,16 @@ ClassMethod InstallOffline(
     set sc = $$$OK
     try {
         set offline = $listbuild("--no-index", "--only-binary=:all:") _ ##class(%IPM.Python.Dependencies).GetFindLinks(description)
-        set extra = $listfromstring($zstrip($get(params("ExtraPipFlags")), "<>WC"), " ")
+        set extra = ..GetExtraPipFlags(.params)
         set isLocked = (requirements '= "") && (requirements '= description.requirements)
         // pip rejects a wheel without a hash alongside the locked requirements, so they need their own call.
         if (wheels '= "") && ((requirements = "") || isLocked) {
-            do ..PipInstall($listbuild("install") _ offline _ wheels, description.root, .params, 1)
+            do ..PipInstall($listbuild("install") _ offline _ wheels, description.root, .params, 1, 1)
             set wheels = ""
         }
         if requirements '= "" {
             set version = $listbuild("--python-version", ..GetPythonVersion())
-            do ..PipInstall($listbuild("install") _ offline _ version _ wheels _ $listbuild("-r", requirements) _ extra, description.root, .params, 1)
+            do ..PipInstall($listbuild("install") _ offline _ version _ wheels _ $listbuild("-r", requirements) _ extra, description.root, .params, 1, 1)
         }
     } catch ex {
         set sc = ex.AsStatus()
@@ -117,6 +119,7 @@ ClassMethod InstallOffline(
     quit sc
 }
 
+/// Installs the wheels that <method>HandlesResource</method> accepts one at a time, using the network for what they depend on.
 ClassMethod InstallEachWheel(
 	module As %IPM.Storage.Module,
 	ByRef params) [ Private ]
@@ -136,12 +139,17 @@ ClassMethod InstallEachWheel(
 /// Returns 1 for a declared wheel that <method>Install</method> installs along with the others.
 ClassMethod HandlesResource(resource As %IPM.Storage.ResourceReference) As %Boolean [ Internal ]
 {
-    if '$isobject(resource.Processor) || 'resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel") {
+    if ('$isobject(resource.Processor)) || ('resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel")) {
         quit 0
     }
-    quit (resource.Processor.ExtraPipFlags = "") && 'resource.IsTestScoped()
+    if (resource.Processor.ExtraPipFlags '= "") || resource.IsTestScoped() {
+        quit 0
+    }
+    // The resource processor reports a missing file.
+    quit ##class(%File).Exists(resource.Processor.GetWheelPath())
 }
 
+/// Installs a requirements file using the network. Throws if pip fails.
 ClassMethod InstallRequirements(
 	module As %IPM.Storage.Module,
 	requirements As %String,
@@ -150,9 +158,9 @@ ClassMethod InstallRequirements(
     set prefix = "[" _ $namespace _ "|" _ module.Name _ "]" _ $char(9) _ "requirements.txt "
     write !, prefix, "START"
     try {
-        set extra = $listfromstring($zstrip($get(params("ExtraPipFlags")), "<>WC"), " ")
+        set extra = ..GetExtraPipFlags(.params)
         set args = $listbuild("install", "-r", requirements, "--python-version", ..GetPythonVersion(), "--only-binary=:all:") _ extra
-        do ..PipInstall(args, module.Root, .params)
+        do ..PipInstall(args, module.Root, .params, 1)
     } catch ex {
         write !, prefix, "FAILURE"
         throw ex
@@ -161,28 +169,31 @@ ClassMethod InstallRequirements(
 }
 
 /// Runs pip install into the instance's shared Python folder. Throws if pip fails.
-/// An optional attempt shows pip's output only when verbose.
+/// pip's output is hidden when Verbose is 0. isQuiet also hides it when Verbose is not set. pip's output for a failure
+/// is always shown, unless isOptional.
 ClassMethod PipInstall(
 	args As %List,
 	cwd As %String = "",
 	ByRef params,
+	isQuiet As %Boolean = 0,
 	isOptional As %Boolean = 0) [ Internal ]
 {
     set target = ##class(%File).NormalizeDirectory("python", $system.Util.ManagerDirectory())
     set verbose = +$get(params("Verbose"))
-    set quiet = $data(params("Verbose")) && 'verbose
-    if isOptional && 'verbose {
-        set quiet = 1
-    }
+    set quiet = ('verbose) && (isQuiet || ($data(params("Verbose")) > 0))
     $$$ThrowOnError(##class(%IPM.Utils.Module).PipInstall(args, target, quiet, verbose, cwd, .params, isOptional))
+}
+
+/// Returns the flags from -extra-pip-flags as a list.
+ClassMethod GetExtraPipFlags(ByRef params) As %List [ Internal ]
+{
+    quit $listfromstring($zstrip($get(params("ExtraPipFlags")), "<>WC"), " ")
 }
 
 /// Returns the full Python version of this instance, such as 3.12.3.
 ClassMethod GetPythonVersion() As %String [ Internal ]
 {
-    if '$system.CLS.IsMthd("%SYS.Python", "Import") {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Embedded Python is not available in this instance."))
-    }
+    do ##class(%IPM.Python.Dependencies).CheckEmbeddedPython()
     set info = ##class(%SYS.Python).Import("sys")."version_info"
     quit info.major _ "." _ info.minor _ "." _ info.micro
 }

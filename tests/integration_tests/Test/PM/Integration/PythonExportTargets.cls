@@ -21,7 +21,7 @@ Method OnBeforeOneTest(testName As %String) As %Status
 
 Method OnAfterOneTest(testName As %String) As %Status
 {
-    do ##class(%IPM.Utils.File).RemoveDirectoryTree(..OutputDirectory)
+    do $$$AssertStatusOK(##class(%IPM.Utils.File).RemoveDirectoryTree(..OutputDirectory), "Removed the test packages")
     quit ##class(%IPM.Main).Shell("uninstall -all")
 }
 
@@ -41,8 +41,10 @@ Method PackageModule(
     set tarball = ..OutputDirectory _ name _ ".tgz"
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ name _ " -only -path " _ ..OutputDirectory _ name _ " " _ flags), "Packaged " _ name)
     set directory = ..OutputDirectory _ "extracted/"
-    do ##class(%IPM.Utils.File).RemoveDirectoryTree(directory)
-    do ##class(%IPM.Utils.File).CreateDirectoryChain(directory)
+    if ##class(%File).DirectoryExists(directory) {
+        $$$ThrowOnError(##class(%IPM.Utils.File).RemoveDirectoryTree(directory))
+    }
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(directory))
     do $$$AssertStatusOK(##class(%IPM.General.Archive).Extract(tarball, directory), "Extracted the package")
     quit directory
 }
@@ -52,8 +54,8 @@ Method AssertWheels(
 	directory As %String,
 	expected As %List)
 {
-    kill found
     set rs = ##class(%File).FileSetFunc(directory _ "python-wheels", "*.whl")
+    $$$ThrowSQLIfError(rs.%SQLCODE, rs.%Message)
     while rs.%Next(.sc) {
         set name = $zconvert(rs.ItemName, "L")
         set platform = $piece($piece($piece(name, ".whl"), "-", 5), "_")
@@ -69,6 +71,7 @@ Method AssertWheels(
     do $$$AssertEquals($listtostring(actual), $listtostring(expected), "The package has the expected wheels")
 }
 
+/// Asserts that the only installed version of a Python package is the given one.
 Method AssertInstalled(
 	name As %String,
 	version As %String)
@@ -86,6 +89,7 @@ Method AssertInstalled(
     do $$$AssertEquals($listtostring(found), version, "The installed version of " _ name)
 }
 
+/// Returns this instance's Python version as a wheel tag, such as cp312.
 Method GetPythonTag() As %String
 {
     set info = ##class(%SYS.Python).Import("sys")."version_info"
@@ -134,6 +138,7 @@ Method TestNamedTargets()
     do ..AssertInstalled("markupsafe", "3.0.2")
 }
 
+/// Returns 1 if the exporter would not find uv on this machine.
 Method UvIsMissing() As %Boolean
 {
     set output = ##class(%Stream.TmpCharacter).%New()
@@ -148,18 +153,19 @@ Method TestPipFallback()
     do ..LoadModule("python-targets-app")
     set modules = ##class(%ListOfObjects).%New()
     set app = ##class(%IPM.Storage.Module).NameOpen("python-targets-app")
-    do modules.Insert(app)
+    $$$ThrowOnError(modules.Insert(app))
     set params("PythonVersions") = "3.10"
     set params("PythonPlatforms") = "windows-x86_64"
     set exporter = ##class(Test.PM.Integration.PythonExporterWithoutUv).%New(modules, ##class(%ListOfObjects).%New(), .params)
     do exporter.Run()
     set directory = ..OutputDirectory _ "app/"
     do exporter.CopyTo(app, directory)
-    kill found
     set rs = ##class(%File).FileSetFunc(directory _ "python-wheels", "*.whl")
-    while rs.%Next() {
+    $$$ThrowSQLIfError(rs.%SQLCODE, rs.%Message)
+    while rs.%Next(.sc) {
         set found($zconvert($piece(rs.ItemName, "-"), "L")) = rs.ItemName
     }
+    $$$ThrowOnError(sc)
     do $$$AssertTrue($get(found("markupsafe")) [ "cp310-win_amd64", "The compiled wheel is for the target")
     do $$$AssertTrue($data(found("colorama")), "The Windows-only package is included")
     do $$$AssertNotTrue(##class(%File).Exists(directory _ "pylock.toml"), "pip generates no lock file")
@@ -187,6 +193,18 @@ Method TestDeclaredWheelHasPriority()
     do ..AssertWheels(packaged, "")
 }
 
+/// A declared wheel that is missing from the package fails the install instead of being skipped.
+Method TestMissingDeclaredWheel()
+{
+    set source = ..GetModuleDir("python-deps-tests", "export-targets", "python-declared-wheel")
+    set directory = ..OutputDirectory _ "missing/"
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(directory))
+    $$$ThrowOnError(##class(%IPM.Utils.File).CopyFile(source _ "module.xml", directory _ "module.xml"))
+    set sc = ##class(%IPM.Main).Shell("load " _ directory)
+    do $$$AssertStatusNotOK(sc, "A missing wheel fails the install")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "lune-1.6.2-py3-none-any.whl", "The error names the wheel")
+}
+
 /// Packaging fails when two modules in the package need different versions, and only warns about one outside it.
 Method TestConflictBetweenModules()
 {
@@ -199,7 +217,7 @@ Method TestConflictBetweenModules()
     }
 
     $$$ThrowOnError(##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie))
-    set sc = ##class(%IPM.Main).Shell("package python-conflict-app -only -export-python-deps")
+    set packageStatus = ##class(%IPM.Main).Shell("package python-conflict-app -only -export-python-deps")
     $$$ThrowOnError(##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .lines))
     set output = ""
     set line = $order(lines(""))
@@ -207,7 +225,7 @@ Method TestConflictBetweenModules()
         set output = output _ lines(line)
         set line = $order(lines(line))
     }
-    do $$$AssertStatusOK(sc, "A dependency outside the package does not fail the export")
+    do $$$AssertStatusOK(packageStatus, "A dependency outside the package does not fail the export")
     do $$$AssertTrue(output [ "python-conflict-dep, which is not in this package, needs six<1.17", "The conflict is a warning")
 }
 

@@ -60,14 +60,14 @@ Method %Package(ByRef params) As %Status
             do ..LoadTestResources(.params)
         }
 
-        set pythonExporter = ..CollectPythonDependencies(..GetSelfAndDependencyModules(), .params)
+        set modules = ..GetSelfAndDependencyModules()
+        set pythonExporter = ..CollectPythonDependencies(modules, .params)
 
         set stagingDir = ##class(%IPM.Utils.File).CreateTempDirectory()
 
         write:verbose !, "Copying the routines database..."
         do ..CopyRoutinesDatabase(ns, stagingDir)
 
-        set modules = ..GetSelfAndDependencyModules()
         for i = 1:1:modules.Count() {
             set module = modules.GetAt(i)
             set moduleDir = $select(i = 1: stagingDir, 1: ..GetDependencyStagingDir(stagingDir, module.Name))

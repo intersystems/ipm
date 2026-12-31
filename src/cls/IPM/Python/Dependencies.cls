@@ -15,7 +15,7 @@ Parameter LOCKEDREQUIREMENTS = "locked-requirements.txt";
 /// <li>check: {"modules", "targets", "workDir"} to {"errors": []}. Also writes constraints.txt for the modules without a lock file.</li>
 /// <li>pins: {"lock", "out"} writes the versions in a lock file as pip constraints.</li>
 /// <li>declared: {"module", "out"} writes a requirement for each declared wheel without ExtraPipFlags.</li>
-/// <li>relocate: {"lock", "module"} replaces local file URLs in a generated lock file with paths inside the package.</li>
+/// <li>relocate: {"lock", "module", "directory"} replaces local file URLs in a generated lock file with paths inside the package. directory is where exported wheels go.</li>
 /// <li>select: {"module", "targets", "workDir", "sources": {wheel name: path}} to {"gaps": [], "files": [], "copies": []}. Each entry of files lists wheels to download for one target.</li>
 /// <li>locked: {"module", "targets", "out"} writes <parameter>LOCKEDREQUIREMENTS</parameter>.</li>
 /// <li>requirements: {"modules", "target", "extra", "out"} writes the modules' requirements with markers resolved for one target.</li>
@@ -28,9 +28,7 @@ ClassMethod Execute(
 	operation As %String,
 	input As %DynamicAbstractObject) As %DynamicAbstractObject [ Internal ]
 {
-    if '$system.CLS.IsMthd("%SYS.Python", "Import") {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Embedded Python is not available in this instance."))
-    }
+    do ..CheckEmbeddedPython()
     set output = ##class(%DynamicObject).%FromJSON(..ExecutePython(operation, input.%ToJSON()))
     if output.%IsDefined("error") {
         $$$ThrowStatus($$$ERROR($$$GeneralError, output.error))
@@ -38,7 +36,16 @@ ClassMethod Execute(
     quit output.result
 }
 
+/// Throws if this instance does not have Embedded Python.
+ClassMethod CheckEmbeddedPython() [ Internal ]
+{
+    if '$system.CLS.IsMthd("%SYS.Python", "Import") {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Embedded Python is not available in this instance."))
+    }
+}
+
 /// Describes a module's Python inputs in the form <method>Execute</method> takes.
+/// A declared wheel whose file does not exist is left out.
 ClassMethod Describe(module As %IPM.Storage.Module) As %DynamicObject [ Internal ]
 {
     set root = ##class(%File).NormalizeDirectory(module.Root)
@@ -60,7 +67,7 @@ ClassMethod Describe(module As %IPM.Storage.Module) As %DynamicObject [ Internal
         #dim resource As %IPM.Storage.ResourceReference
         set resource = orderedResourceList.GetNext(.key)
         quit:key=""
-        if '$isobject(resource.Processor) || 'resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel") || resource.IsTestScoped() {
+        if ('$isobject(resource.Processor)) || ('resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel")) || resource.IsTestScoped() {
             continue
         }
         set path = resource.Processor.GetWheelPath()
@@ -91,6 +98,7 @@ ClassMethod GetFindLinks(description As %DynamicObject) As %List [ Internal ]
     quit args
 }
 
+/// Implements <method>Execute</method>. Takes and returns JSON: {"result"} or, for bad input or an unreadable file, {"error"}.
 ClassMethod ExecutePython(
 	operation As %String,
 	input As %String) As %String [ Internal, Language = python, Private ]
@@ -315,11 +323,11 @@ ClassMethod ExecutePython(
         write_lines(os.path.join(workDir, "constraints.txt"), dict.fromkeys(constraints))
         return {"errors": list(dict.fromkeys(errors))}
 
-    def relocate(lock, module):
+    def relocate(lock, module, directory):
         own = {os.path.basename(w["path"]): w["relative"] for w in module["wheels"]}
         def replace(match):
             name = os.path.basename(url2pathname(urlparse(match[1]).path))
-            return "path = " + json.dumps(own.get(name, "python-wheels/" + name))
+            return "path = " + json.dumps(own.get(name, directory + "/" + name))
         with open(lock, encoding="utf-8") as f:
             text = f.read()
         write_lines(lock, re.sub(r'\burl = "(file:[^"]+)"', replace, text).splitlines())

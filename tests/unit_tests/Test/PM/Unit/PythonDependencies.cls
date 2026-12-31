@@ -12,10 +12,10 @@ Method OnBeforeOneTest(testName As %String) As %Status
 
 Method OnAfterOneTest(testName As %String) As %Status
 {
-    do ##class(%IPM.Utils.File).RemoveDirectoryTree(..Directory)
-    quit $$$OK
+    quit ##class(%IPM.Utils.File).RemoveDirectoryTree(..Directory)
 }
 
+/// Writes lines to a file in the test's folder and returns its path.
 Method WriteFile(
 	name As %String,
 	lines... As %String) As %String
@@ -90,6 +90,7 @@ Method TestInvalidTargets()
     do ..AssertThrows("targets", {"versions": ["312"], "platforms": []}, "Invalid Python version '312'")
 }
 
+/// Asserts that an operation throws an error containing expected.
 Method AssertThrows(
 	operation As %String,
 	input As %DynamicObject,
@@ -123,7 +124,9 @@ ClassMethod ReadFile(path As %String) As %String
 {
     set stream = ##class(%Stream.FileCharacter).%New()
     $$$ThrowOnError(stream.LinkToFile(path))
-    quit stream.Read()
+    set text = stream.Read(, .sc)
+    $$$ThrowOnError(sc)
+    quit text
 }
 
 Method TestLockCoverage()

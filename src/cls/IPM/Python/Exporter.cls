@@ -23,6 +23,7 @@ Property Packaged As %DynamicArray [ Private ];
 /// Descriptions of the dependencies that are left out of the package
 Property Unpackaged As %DynamicArray [ Private ];
 
+/// Export targets, as returned by the targets operation of <class>%IPM.Python.Dependencies</class>
 Property Targets As %DynamicArray [ Private ];
 
 /// Whether the caller named the targets, which is also what asks for a lock file
@@ -31,15 +32,20 @@ Property HasNamedTargets As %Boolean [ Private ];
 /// Holds one folder per module with what <method>CopyTo</method> adds. Deleted when this object closes.
 Property WorkDirectory As %String(MAXLEN = "") [ Private ];
 
+/// The parameters of the package or publish command
 Property Params [ MultiDimensional, Private ];
 
+/// The command that runs pip. Finding it runs a program, so it is only looked up once.
+Property PipCaller As %List [ Private ];
+
+/// Whether to show commands and their output
 Property Verbose As %Boolean [ Private ];
 
 /// Sets params("ExportPythonDependencies") from the flags of a package or publish command.
 /// Naming targets turns the export on. Throws if it was turned off explicitly.
 ClassMethod ResolveParameters(
 	ByRef params,
-	default As %Boolean)
+	default As %Boolean) [ Internal ]
 {
     set hasTargets = ($get(params("PythonVersions")) '= "") || ($get(params("PythonPlatforms")) '= "")
     if hasTargets && ($get(params("ExportPythonDependencies"), 1) = 0) {
@@ -77,11 +83,16 @@ Method %OnNew(
 Method %OnClose() As %Status [ Private, ServerOnly = 1 ]
 {
     if (..WorkDirectory '= "") && ##class(%File).DirectoryExists(..WorkDirectory) {
-        do ##class(%IPM.Utils.File).RemoveDirectoryTree(..WorkDirectory)
+        // The package is complete by now, so a leftover temporary folder is not worth failing for.
+        set sc = ##class(%IPM.Utils.File).RemoveDirectoryTree(..WorkDirectory)
+        if $$$ISERR(sc) {
+            do ##class(%IPM.General.LogManager).Warning("Could not remove the temporary folder " _ ..WorkDirectory _ ": " _ $system.Status.GetErrorText(sc))
+        }
     }
     quit $$$OK
 }
 
+/// Returns the distinct, trimmed items of a comma-separated flag value.
 ClassMethod ToArray(commaList As %String) As %DynamicArray [ Private ]
 {
     set array = []
@@ -116,7 +127,7 @@ ClassMethod Describe(modules As %ListOfObjects) As %DynamicArray [ Private ]
 }
 
 /// Collects the wheels for every module. Throws, naming every problem found, if any target cannot be satisfied.
-Method Run()
+Method Run() [ Internal ]
 {
     if ..Packaged.%Size() = 0 {
         quit
@@ -160,19 +171,20 @@ Method Run()
 /// Copies the module's requirements.txt and pylock.toml, and what <method>Run</method> collected for it, into directory.
 Method CopyTo(
 	module As %IPM.Storage.Module,
-	directory As %String)
+	directory As %String) [ Internal ]
 {
     do ..CopySourceFiles(module, directory)
     set collected = ..GetModuleDirectory(module.Name)
     if ##class(%File).DirectoryExists(collected) {
-        $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(collected, directory))
+        // directory already holds other parts of the package.
+        $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(collected, directory, 0))
     }
 }
 
 /// Copies the module's requirements.txt and pylock.toml into directory.
 ClassMethod CopySourceFiles(
 	module As %IPM.Storage.Module,
-	directory As %String)
+	directory As %String) [ Internal ]
 {
     if module.Root = "" {
         quit
@@ -185,16 +197,19 @@ ClassMethod CopySourceFiles(
     }
 }
 
+/// Returns the folder that holds what <method>CopyTo</method> adds for a module.
 Method GetModuleDirectory(name As %String) As %String [ Private ]
 {
     quit ##class(%File).NormalizeDirectory(##class(%File).Construct(..WorkDirectory, "modules", name))
 }
 
+/// Returns the folder that collects a module's exported wheels.
 Method GetWheelsDirectory(name As %String) As %String [ Private ]
 {
     quit ##class(%File).NormalizeDirectory(##class(%File).Construct(..GetModuleDirectory(name), ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY))
 }
 
+/// Throws one error that lists every problem below summary. Does nothing if there are none.
 ClassMethod ThrowProblems(
 	summary As %String,
 	problems As %DynamicArray) [ Private ]
@@ -251,10 +266,7 @@ Method GenerateLocks(
     set options = $listbuild("--universal", "--python-version", lowest, "--only-binary", ":all:", "--format", "pylock.toml", "--no-header", "--quiet")
     set iterator = ..Packaged.%GetIterator()
     while iterator.%GetNext(, .module) {
-        set wheels = module.wheels.%GetIterator()
-        while wheels.%GetNext(, .wheel) {
-            set options = options _ $listbuild("--find-links", ##class(%File).GetDirectory(wheel.path))
-        }
+        set options = options _ ##class(%IPM.Python.Dependencies).GetFindLinks(module)
     }
 
     set jointLock = ##class(%File).Construct(..WorkDirectory, "pylock.toml")
@@ -276,7 +288,8 @@ Method GenerateLocks(
         } else {
             do ..RunUv(uv, ..GetUvInputs(module), pins, lock, options)
         }
-        do ##class(%IPM.Python.Dependencies).Execute("relocate", {"lock": (lock), "module": (module)})
+        set directory = ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY
+        do ##class(%IPM.Python.Dependencies).Execute("relocate", {"lock": (lock), "module": (module), "directory": (directory)})
         set module.lock = lock
     }
 }
@@ -290,6 +303,7 @@ Method GetUvInputs(module As %DynamicObject) As %List [ Private ]
     quit inputs _ $listbuild(file)
 }
 
+/// Resolves the requirements files in inputs into a lock file. Throws with uv's explanation if it cannot.
 Method RunUv(
 	uv As %List,
 	inputs As %List,
@@ -385,10 +399,14 @@ Method CollectWithPip(modules As %DynamicArray) [ Private ]
     do ..ThrowProblems("pip could not collect the Python dependencies:", problems)
 }
 
+/// Returns the command that runs pip. Throws if there is none.
 Method GetPipCaller() As %List [ Private ]
 {
-    merge params = ..Params
-    quit ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.params)
+    if ..PipCaller = "" {
+        merge params = ..Params
+        set ..PipCaller = ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.params)
+    }
+    quit ..PipCaller
 }
 
 /// Runs pip download for one target.
@@ -405,10 +423,8 @@ Method Download(
             set command = command _ $listbuild("--platform", platform)
         }
     }
-    set extra = $zstrip($get(..Params("ExtraPipFlags")), "<>WC")
-    if extra '= "" {
-        set command = command _ $listfromstring(extra, " ")
-    }
+    merge params = ..Params
+    set command = command _ ##class(%IPM.Python.Installer).GetExtraPipFlags(.params)
     do ..RunTool(command _ args, "pip could not download the wheels for " _ target.label, cwd)
 }
 
@@ -422,19 +438,22 @@ Method RunTool(
         write !, "Running ", $listtostring(command, " ")
     }
     set output = ##class(%Stream.TmpCharacter).%New()
-    set sc = ##class(%IPM.Utils.Module).RunCommand($select(cwd = "": ..WorkDirectory, 1: cwd), command, .output, .output)
-    do output.Rewind()
+    // Not named sc, which $$$ThrowOnError assigns to
+    set runStatus = ##class(%IPM.Utils.Module).RunCommand($select(cwd = "": ..WorkDirectory, 1: cwd), command, .output, .output)
+    $$$ThrowOnError(output.Rewind())
     set text = ""
     while 'output.AtEnd {
-        set line = output.ReadLine()
+        set line = output.ReadLine(, .readStatus)
+        $$$ThrowOnError(readStatus)
         // Leaves room in the error status, which has a limited length
         set text = $extract(text _ $char(13, 10) _ "  " _ line, *-3000, *)
         if ..Verbose {
             write !, line
         }
     }
-    if $$$ISERR(sc) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, failure _ ":" _ text))
+    if $$$ISERR(runStatus) {
+        set failureStatus = $$$ERROR($$$GeneralError, failure _ ":" _ text)
+        $$$ThrowStatus($$$EMBEDSC(failureStatus, runStatus))
     }
 }
 
