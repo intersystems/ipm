@@ -1,76 +1,71 @@
 Class Test.PM.Unit.ResourceProcessor.ArtifactoryTarball Extends %UnitTest.TestCase
 {
 
-Method TestParseAnonymousFilter()
+/// A scratch directory, emptied around each test.
+Property Root As %String(MAXLEN = "");
+
+Method OnBeforeOneTest(testname As %String) As %Status
 {
-    set filter = {"repo": "generic-local", "name": {"$match": "my-ui-1.2.*"}, "path": "my-ui/-", "type": "file", "@commit.branch": {"$eq": "main"}}
-    set criteria = ##class(%IPM.ResourceProcessor.ArtifactoryTarball).ParseAnonymousFilter(filter.%ToJSON())
-    do $$$AssertEquals(criteria.repo, "generic-local")
-    do $$$AssertEquals(criteria.name.value, "my-ui-1.2.*")
-    do $$$AssertEquals(criteria.name.isPattern, 1)
-    do $$$AssertEquals(criteria.path.value, "my-ui/-")
-    do $$$AssertEquals(criteria.path.isPattern, 0)
-    do $$$AssertEquals(criteria.properties.%Get("commit.branch"), "main")
+    set ..Root = ##class(%File).NormalizeDirectory(##class(%File).GetDirectory(##class(%File).TempFilename())_"artifactory-tarball-"_$job)
+    do ##class(%File).RemoveDirectoryTree(..Root)
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..Root_"module/.testdata/folder/"))
+    do ..WriteFile(..Root_"module/.testdata/folder/data.txt", "bundled")
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..Root_"installed/"))
+    do ..WriteFile(..Root_"installed/other.txt", "other")
+    return $$$OK
 }
 
-Method TestParseAnonymousFilterUnsupported()
+Method OnAfterOneTest(testname As %String) As %Status
 {
-    for filter = "{""$or"": [{""name"": ""a""}, {""name"": ""b""}]}",
-                 "{""name"": {""$gt"": ""a""}}",
-                 "{""name"": {""$eq"": ""a"", ""$ne"": ""b""}}",
-                 "{""repo"": {""$match"": ""generic-*""}, ""name"": ""a""}",
-                 "{""@commit.branch"": {""$match"": ""feature/*""}}",
-                 "{""type"": ""folder"", ""name"": ""a""}",
-                 "{""size"": 10, ""name"": ""a""}",
-                 "{""repo"": ""generic-local""}",
-                 "" {
-        try {
-            do ##class(%IPM.ResourceProcessor.ArtifactoryTarball).ParseAnonymousFilter(filter)
-            do $$$AssertFailure("No error for filter: "_filter)
-        } catch ex {
-            do $$$AssertTrue(ex.DisplayString() [ "ERROR #5001", "Error for filter: "_filter)
-        }
+    do ##class(%File).RemoveDirectoryTree(..Root)
+    return $$$OK
+}
+
+/// By default the bundled artifact replaces the install directory, deleting the other files there.
+Method TestReplacesInstallDirectory()
+{
+    set processor = ..NewProcessor()
+    do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
+    do $$$AssertTrue(##class(%File).Exists(..Root_"installed/data.txt"), "Placed the bundled file")
+    do $$$AssertNotTrue(##class(%File).Exists(..Root_"installed/other.txt"), "Deleted the other file")
+    do $$$AssertEquals(processor.Client.Requests.%Size(), 0)
+}
+
+/// With Overlay the bundled artifact is added to the install directory.
+Method TestOverlay()
+{
+    set processor = ..NewProcessor(1)
+    do $$$AssertStatusOK(processor.OnAfterPhase("Activate", .params))
+    do $$$AssertTrue(##class(%File).Exists(..Root_"installed/data.txt"), "Placed the bundled file")
+    do $$$AssertTrue(##class(%File).Exists(..Root_"installed/other.txt"), "Kept the other file")
+}
+
+Method NewProcessor(overlay As %Boolean = "") As %IPM.ResourceProcessor.ArtifactoryTarball
+{
+    set module = ##class(%IPM.Storage.Module).%New()
+    set module.Name = "artifactory-tarball-test"
+    set module.Root = ..Root_"module/"
+    set resource = ##class(%IPM.Storage.ResourceReference).%New()
+    set resource.Name = "/.testdata/folder"
+    set resource.Module = module
+    do resource.Attributes.SetAt(..Root_"installed/", "InstallDirectory")
+    do resource.Attributes.SetAt("{""repo"": ""generic-local"", ""name"": ""folder.tgz""}", "Filter")
+    if (overlay '= "") {
+        do resource.Attributes.SetAt(overlay, "Overlay")
     }
+    set processor = ##class(%IPM.ResourceProcessor.ArtifactoryTarball).%New(resource)
+    set processor.Client = ##class(Test.PM.Unit.MockArtifactory).%New()
+    return processor
 }
 
-Method TestWildcardMatch()
+ClassMethod WriteFile(
+	path As %String,
+	content As %String)
 {
-    set class = "%IPM.ResourceProcessor.ArtifactoryTarball"
-    do $$$AssertTrue($classmethod(class, "WildcardMatch", "my-ui-1.2.3-456.tgz", "my-ui-1.2.3-*.tgz"))
-    do $$$AssertTrue($classmethod(class, "WildcardMatch", "my-ui-1.2.3.tgz", "my-ui-1.2.?.tgz"))
-    do $$$AssertNotTrue($classmethod(class, "WildcardMatch", "my-ui-1.2.3.tgz", "my-ui-1.2.?"))
-    do $$$AssertNotTrue($classmethod(class, "WildcardMatch", "my-ui-1x2x3.tgz", "my-ui-1.2.3.tgz"))
-    do $$$AssertNotTrue($classmethod(class, "WildcardMatch", "other-my-ui-1.tgz", "my-ui-*"))
-}
-
-Method TestSelectNewestArtifact()
-{
-    set results = [
-        {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.2.3-100.tgz", "lastUpdated": "2026-01-01T10:00:00.000Z", "properties": {"commit.branch": ["main"]}},
-        {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.2.3-102.tgz", "lastUpdated": "2026-01-03T10:00:00.000Z", "properties": {"commit.branch": ["main"]}},
-        {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.2.3-101.tgz", "lastUpdated": "2026-01-02T10:00:00.000Z", "properties": {"commit.branch": ["main"]}},
-        {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.2.3-103.tgz", "lastUpdated": "2026-01-04T10:00:00.000Z", "properties": {"commit.branch": ["feature"]}},
-        {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.2.3-104.tgz", "lastUpdated": "2026-01-05T10:00:00.000Z"},
-        {"repo": "other-local", "path": "/my-ui/-/my-ui-1.2.3-105.tgz", "lastUpdated": "2026-01-06T10:00:00.000Z", "properties": {"commit.branch": ["main"]}},
-        {"repo": "generic-local", "path": "/my-ui/-/my-ui-1.3.0-106.tgz", "lastUpdated": "2026-01-07T10:00:00.000Z", "properties": {"commit.branch": ["main"]}}
-    ]
-    set class = "%IPM.ResourceProcessor.ArtifactoryTarball"
-    set filter = {"repo": "generic-local", "name": {"$match": "my-ui-1.2.3-*"}, "@commit.branch": "main"}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", results, criteria), "artifactory/generic-local/my-ui/-/my-ui-1.2.3-102.tgz")
-
-    set filter = {"name": "my-ui-1.2.3-100.tgz", "path": "my-ui/-"}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", results, criteria), "artifactory/generic-local/my-ui/-/my-ui-1.2.3-100.tgz")
-
-    set filter = {"name": {"$match": "my-ui-*"}, "@commit.branch": "release"}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", results, criteria), "")
-
-    set rootResults = [{"repo": "generic-local", "path": "/my-ui.tgz", "lastUpdated": "2026-01-01T10:00:00.000Z"}]
-    set filter = {"name": "my-ui.tgz", "path": "."}
-    set criteria = $classmethod(class, "ParseAnonymousFilter", filter.%ToJSON())
-    do $$$AssertEquals($classmethod(class, "SelectNewestArtifact", rootResults, criteria), "artifactory/generic-local/my-ui.tgz")
+    set stream = ##class(%Stream.FileBinary).%New()
+    $$$ThrowOnError(stream.LinkToFile(path))
+    do stream.Write(content)
+    $$$ThrowOnError(stream.%Save())
 }
 
 }

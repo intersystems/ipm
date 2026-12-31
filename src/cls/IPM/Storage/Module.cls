@@ -1417,6 +1417,8 @@ Method GetResolvedReferences(
                 // because ExportSingleModule needs the path entry to trigger its directory-copy branch.
                 if $extract(tResource.Name) = "/" {
                     set pReferenceArray(..Name, tResource.Name) = ..Name
+                    // Keep the processor, so one that supplies its own content (ArtifactoryTarball, ArtifactoryFile) exports it.
+                    set pReferenceArray(..Name, tResource.Name, "Processor") = tResource.Processor
                 }
             }
             if $$$ISERR(tSC) {
