@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="python-locked.ZPM">
+    <Module>
+      <Name>python-locked</Name>
+      <Version>1.0.0</Version>
+      <Description>Has an up-to-date lock file</Description>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+    </Module>
+  </Document>
+</Export>

@@ -36,6 +36,7 @@ Method %Package(ByRef params) As %Status
 
     try {
         set verbose = $get(params("Verbose"))
+        do ##class(%IPM.Python.Exporter).ResolveParameters(.params, 1)
         set params("IncludeTests") = $get(params("IncludeTests"), ..Module.IncludeTests)
         set includeTests = params("IncludeTests")
 
@@ -59,17 +60,20 @@ Method %Package(ByRef params) As %Status
             do ..LoadTestResources(.params)
         }
 
-        if $get(params("ExportPythonDependencies"), 1) {
-            set modules = ..GetSelfAndDependencyModules()
-            for i = 1:1:modules.Count() {
-                do ..ExportPythonDependencies(modules.GetAt(i), .params)
-            }
-        }
+        set pythonExporter = ..CollectPythonDependencies(..GetSelfAndDependencyModules(), .params)
 
         set stagingDir = ##class(%IPM.Utils.File).CreateTempDirectory()
 
         write:verbose !, "Copying the routines database..."
         do ..CopyRoutinesDatabase(ns, stagingDir)
+
+        set modules = ..GetSelfAndDependencyModules()
+        for i = 1:1:modules.Count() {
+            set module = modules.GetAt(i)
+            set moduleDir = $select(i = 1: stagingDir, 1: ..GetDependencyStagingDir(stagingDir, module.Name))
+            $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(moduleDir))
+            do ..AddPythonFiles(pythonExporter, module, moduleDir)
+        }
 
         set packageFile = ..AssemblePackage(stagingDir, .params)
         set params("PackageFile") = packageFile
@@ -1339,12 +1343,16 @@ Method ApplyDependencyResources(
 
         write:verbose !, "Applying resources for dependency ", depName
 
-        // Only Verbose and Update carry over: the root's remaining install params (install context,
-        // root directory, swap flag, previous dependency set) describe the incoming package. Update
-        // decides whether Activate seeds update steps or ApplyUpdateSteps runs them.
+        // Only Verbose, Update and the parameters for installing Python requirements carry over: the root's
+        // remaining install params (install context, root directory, swap flag, previous dependency set)
+        // describe the incoming package. Update decides whether Activate seeds update steps or
+        // ApplyUpdateSteps runs them.
         kill depParams
         set depParams("Verbose") = verbose
         set depParams("Update") = isUpdate
+        for name = "cmd", "BypassPyDeps", "ExtraPipFlags" {
+            merge depParams(name) = params(name)
+        }
         set depParams("RootDirectory") = ..GetDependencyStagingDir(packageDir, depName)
 
         set phasePtr = 0
@@ -1373,6 +1381,7 @@ Method ReassertRootInitializeResources(
         quit
     }
 
+    set hasGroupedWheels = 0
     set orderedResourceList = ..Module.GetOrderedResourceList()
     set key = ""
     for {
@@ -1395,10 +1404,18 @@ Method ReassertRootInitializeResources(
             }
 
         } elseif resource.Processor.%IsA("%IPM.ResourceProcessor.PythonWheel") && $data(depInitClasses("%IPM.ResourceProcessor.PythonWheel")) {
+            if ##class(%IPM.Python.Installer).HandlesResource(resource) {
+                set hasGroupedWheels = 1
+                continue
+            }
             write !, "Re-installing Python wheel '", resource.Name, "', as a dependency installed a wheel after this module's Initialize phase."
             set handled = 0
             $$$ThrowOnError(resource.Processor.OnPhase("Initialize", .params, .handled))
         }
+    }
+    if hasGroupedWheels {
+        write !, "Re-installing Python wheels, as a dependency installed a wheel after this module's Initialize phase."
+        do ##class(%IPM.Python.Installer).Install(..Module, .params)
     }
 }
 

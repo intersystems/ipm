@@ -138,10 +138,18 @@ This command is an alias for `module-action module-name test`
 This command is an alias for `module-action module-name package`.
 Packages the module according to its Packaging property, which defaults to source packaging (a .tgz of the module's source files). Equivalent to `package-source` unless the module specifies a different Packaging type.
 </description>
+
+<!-- Examples -->
+<example description="Packages a module with the Python wheels for two Python versions on Linux and Windows.">
+	package my-module -python-versions 3.10,3.12 -python-platforms linux-x86_64,windows-x86_64
+</example>
+
 <parameter name="module" required="true" description="Name of module on which to perform package actions" />
 <modifier name="path" aliases="p" dataAlias="Path" value="true" description="the specified path to export package." />
 <modifier name="export-deps" value="true" valueList="0,1" dataAlias="ExportDependencies" description="If specified, controls whether dependencies are exported. If omitted, defaults to the value of the #EXPORTDEPENDENCIES in lifecycle class. This modifier is only used in &quot;Package&quot; and &quot;Publish&quot; lifecycles." />
 <modifier name="export-python-deps" dataAlias="ExportPythonDependencies" dataValue="1" description="If specified, exports Python dependencies. If omitted, defaults to false." />
+<modifier name="python-versions" dataAlias="PythonVersions" value="true" description="Comma-separated Python versions to export dependencies for, e.g. 3.10,3.12. Implies -export-python-deps. If omitted, uses this instance's Python version." />
+<modifier name="python-platforms" dataAlias="PythonPlatforms" value="true" description="Comma-separated platforms to export Python dependencies for: linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, or a wheel platform tag such as manylinux_2_34_x86_64. Implies -export-python-deps. If omitted, uses this instance's platform." />
 <modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="If specified, includes test-scoped resources in the package." />
 </command>
 
@@ -153,6 +161,8 @@ Creates a .tgz archive of module source files. Equivalent to the existing `packa
 <modifier name="path" aliases="p" dataAlias="Path" value="true" description="Output directory for the .tgz file." />
 <modifier name="export-deps" value="true" valueList="0,1" dataAlias="ExportDependencies" description="Controls whether ObjectScript dependencies are exported." />
 <modifier name="export-python-deps" dataAlias="ExportPythonDependencies" dataValue="1" description="Exports Python dependencies." />
+<modifier name="python-versions" dataAlias="PythonVersions" value="true" description="Comma-separated Python versions to export dependencies for, e.g. 3.10,3.12. Implies -export-python-deps. If omitted, uses this instance's Python version." />
+<modifier name="python-platforms" dataAlias="PythonPlatforms" value="true" description="Comma-separated platforms to export Python dependencies for: linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, or a wheel platform tag such as manylinux_2_34_x86_64. Implies -export-python-deps. If omitted, uses this instance's platform." />
 </command>
 
 <command name="package-database" dataPrefix="D">
@@ -166,6 +176,8 @@ The database is dismounted for the duration of the copy, so the namespace cannot
 <modifier name="path" aliases="p" dataAlias="Path" value="true" description="Output directory for the .tgz file." />
 <modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="Loads and compiles this module's test resources (Scope=test or Scope=verify, and &lt;UnitTest&gt; directories) into the namespace before the database is copied, so they ship in the package. Requires the module's source." />
 <modifier name="export-python-deps" value="true" valueList="0,1" dataAlias="ExportPythonDependencies" description="Controls whether Python wheels are included in the database package. Defaults to 1 (included). Pass 0 to exclude." />
+<modifier name="python-versions" dataAlias="PythonVersions" value="true" description="Comma-separated Python versions to export dependencies for, e.g. 3.10,3.12. Implies -export-python-deps. If omitted, uses this instance's Python version." />
+<modifier name="python-platforms" dataAlias="PythonPlatforms" value="true" description="Comma-separated platforms to export Python dependencies for: linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, or a wheel platform tag such as manylinux_2_34_x86_64. Implies -export-python-deps. If omitted, uses this instance's platform." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 </command>
 
@@ -193,6 +205,8 @@ This command is an alias for `module-action module-name publish`
 <modifier name="repo" aliases="r" dataAlias="PublishTo" description="Namespace-unique name of repository for the module to publish to (if deployment is enabled)" />
 <modifier name="use-external-name" aliases="use-ext" dataAlias="UseExternalName" dataValue="1" description="Publish the package under the &lt;ExternalName&gt; of the package. If ExternalName is unspecified or illegal, an error will be thrown."/>
 <modifier name="export-python-deps" dataAlias="ExportPythonDependencies" dataValue="1" description="If specified, exports Python dependencies. If omitted, defaults to false." />
+<modifier name="python-versions" dataAlias="PythonVersions" value="true" description="Comma-separated Python versions to export dependencies for, e.g. 3.10,3.12. Implies -export-python-deps. If omitted, uses this instance's Python version." />
+<modifier name="python-platforms" dataAlias="PythonPlatforms" value="true" description="Comma-separated platforms to export Python dependencies for: linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, or a wheel platform tag such as manylinux_2_34_x86_64. Implies -export-python-deps. If omitted, uses this instance's platform." />
 <modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="If specified, includes test-scoped resources in the package." />
 </command>
 
@@ -207,6 +221,8 @@ Equivalent to running `package-database` followed by `publish`, but without need
 <modifier name="use-external-name" aliases="use-ext" dataAlias="UseExternalName" dataValue="1" description="Publish the package under the &lt;ExternalName&gt; of the package. If ExternalName is unspecified or illegal, an error will be thrown."/>
 <modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="Loads and compiles this module's test resources (Scope=test or Scope=verify, and &lt;UnitTest&gt; directories) into the namespace before the database is copied, so they ship in the package. Requires the module's source." />
 <modifier name="export-python-deps" value="true" valueList="0,1" dataAlias="ExportPythonDependencies" description="Controls whether Python wheels are included in the database package. Defaults to 1 (included). Pass 0 to exclude." />
+<modifier name="python-versions" dataAlias="PythonVersions" value="true" description="Comma-separated Python versions to export dependencies for, e.g. 3.10,3.12. Implies -export-python-deps. If omitted, uses this instance's Python version." />
+<modifier name="python-platforms" dataAlias="PythonPlatforms" value="true" description="Comma-separated platforms to export Python dependencies for: linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, or a wheel platform tag such as manylinux_2_34_x86_64. Implies -export-python-deps. If omitted, uses this instance's platform." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 </command>
 
@@ -357,7 +373,7 @@ load C:\module\root\path -env C:\path\to\env1.json;C:\path\to\env2.json
 <modifier name="nodev" dataAlias="DeveloperMode" dataValue="0" description="Disables the DeveloperMode flag for the module's lifecycle." />
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
-<modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
+<modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing Python dependencies from the network. Wheels in the package are still installed." />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;." />
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
 <modifier name="force" aliases="f" value="false" description="Allows the user to load a newer version of an existing module without running update steps." />
@@ -486,7 +502,7 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="keywords" aliases="k" value="true" description="Searches for modules matching some set of keywords." />
-<modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
+<modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing Python dependencies from the network. Wheels in the package are still installed." />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
 <modifier name="force" aliases="f" value="false" description="Allows the user to install a newer version of an existing module without running update steps." />
@@ -526,7 +542,7 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="quiet" aliases="q" dataAlias="Verbose" dataValue="0" description="Produces minimal output from the command." />
 <modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 <modifier name="shallow" aliases="s" dataAlias="UpdateSnapshots" dataValue="0" description="Suppresses updating of dependencies with '+snapshot' versions." />
-<modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
+<modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing Python dependencies from the network. Wheels in the package are still installed." />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
 <modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 

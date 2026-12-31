@@ -47,10 +47,6 @@ Property SharedNS1 As %String;
 
 /// Shared NS for Python/resource-heavy tests — generally along non-compiled-resource lines.
 /// Lazily created by GetOrCreateSharedNS2; cleaned up in OnAfterAllTests.
-/// Note: Each module loaded here must use a distinct PythonWheel filename — IPM disallows
-/// two modules in the same namespace from claiming the same wheel. If adding a module with a
-/// PythonWheel or requirements.txt, ensure it uses a wheel not already claimed by another
-/// module in this namespace (e.g. lune, pycparser, six are already taken).
 Property SharedNS2 As %String;
 
 /// Globals databases for shared namespaces — tracked separately since they outlive individual tests.
@@ -746,18 +742,24 @@ Method TestPythonDependencyPackaging()
     set $namespace = packagingNS
 
     set defaultPkg = ..PackageDatabase("module-with-mixed-python")
-    set wheelsDir = ##class(%Library.File).NormalizeDirectory("wheels", ..ExtractPackage(defaultPkg, "extract-mixpy"))
+    set extractDir = ..ExtractPackage(defaultPkg, "extract-mixpy")
+    set wheelsDir = ##class(%Library.File).NormalizeDirectory(##class(%Library.File).Construct(extractDir, "wheels"))
+    set exportedDir = ##class(%Library.File).NormalizeDirectory(##class(%Library.File).Construct(extractDir, "python-wheels"))
     do $$$AssertTrue(..CountFiles(wheelsDir, "lune*.whl") > 0, "Explicit PythonWheel (lune) included by default")
-    do $$$AssertTrue(..CountFiles(wheelsDir, "pycparser*.whl") > 0, "requirements.txt wheel (pycparser) included by default")
+    do $$$AssertTrue(..CountFiles(exportedDir, "pycparser*.whl") > 0, "requirements.txt wheel (pycparser) included by default")
 
     set noExportDir = ##class(%Library.File).NormalizeDirectory(..PackageOutputDir _ "noexport")
     set noExportPkg = ..PackageDatabase("module-with-mixed-python", , "-export-python-deps 0", noExportDir)
-    set noExportWheels = ##class(%Library.File).NormalizeDirectory("wheels", ..ExtractPackage(noExportPkg, "extract-nowheel"))
-    do $$$AssertEquals(..CountFiles(noExportWheels, "*.whl"), 0, "No wheels shipped with -export-python-deps 0")
+    set noExportDir = ..ExtractPackage(noExportPkg, "extract-nowheel")
+    for name = "wheels", "python-wheels" {
+        do $$$AssertNotTrue(##class(%Library.File).DirectoryExists(##class(%Library.File).Construct(noExportDir, name)), "No " _ name _ " folder with -export-python-deps 0")
+    }
 
     // Runtime install: PythonWheel.OnPhase("Initialize") fires (no Database.cls override)
     do ..PurgePythonPackage("lune")
+    do ..PurgePythonPackage("pycparser")
     do ..InstallDatabasePackage("TESTDBPYWHLINS", defaultPkg)
+    do $$$AssertEquals(..GetPythonVersion("pycparser"), "2.22", "The exported wheel is installed")
     try {
         do ##class(%SYS.Python).Import("lune")
         do $$$AssertSuccess("lune importable after database install")
@@ -765,9 +767,6 @@ Method TestPythonDependencyPackaging()
     } catch ex {
         do $$$AssertFailure("Failed to import lune after database install: " _ ex.DisplayString())
     }
-
-    // Cleanup: wheels downloaded by ExportPythonDependencies during packaging
-    do ..DeletePattern(mixedModuleDir _ "wheels/", "pycparser*.whl")
 }
 
 /// Compile.After and Activate.After invokes run during a database install: the swap happens inside
@@ -1190,22 +1189,18 @@ ClassMethod PurgePythonPackage(name As %String)
 /// re-asserts its own merge afterwards and its value must be the one that survives.
 Method TestDependencyResourcesAppliedDuringInstall()
 {
-    set depResDir = ..GetModuleDir("db-packaging", "dep-with-resources")
     set packagingNS = ..GetOrCreateSharedNS2()
-    // Packaging downloads the dependency's requirements.txt wheels into its source directory.
-    do ..AddPathForDeletion(##class(%Library.File).NormalizeDirectory("wheels", depResDir))
 
     new $namespace
     set $namespace = packagingNS
     set packageFile = ..PackageDatabase("main-with-resource-deps")
 
-    // A dependency's requirements.txt wheel is staged and added to its manifest as a
-    // <PythonWheel>, the only route by which the install gets it.
+    // A dependency's exported wheels are staged beside its other files, where its Initialize phase installs them.
     set extractDir = ..ExtractPackage(packageFile, "dep-staging-check")
     set depStageDir = ##class(%IPM.Lifecycle.Database).GetDependencyStagingDir(extractDir, "dep-with-resources")
-    do $$$AssertTrue(..CountFiles(##class(%Library.File).NormalizeDirectory("wheels", depStageDir), "six*.whl") > 0, "Dependency requirements.txt wheel (six) staged under deps-files/")
-    set depManifest = ##class(%Library.File).NormalizeFilename("dep-with-resources.xml", ##class(%IPM.Lifecycle.Database).GetDepsDir(extractDir))
-    do $$$AssertTrue(..ReadFile(depManifest) [ "PythonWheel", "Dependency manifest declares the added <PythonWheel>")
+    set depWheelsDir = ##class(%Library.File).NormalizeDirectory(##class(%Library.File).Construct(depStageDir, "python-wheels"))
+    do $$$AssertTrue(..CountFiles(depWheelsDir, "six*.whl") > 0, "Dependency requirements.txt wheel (six) staged under deps-files/")
+    do ..PurgePythonPackage("six")
 
     // The source load in the packaging namespace already created the dependency's FileCopy target.
     set depCopyTarget = ..ManagerParentFile("dep-res-data.txt")
@@ -1218,6 +1213,7 @@ Method TestDependencyResourcesAppliedDuringInstall()
     do ..InstallDatabasePackage("TESTDBDEPRESINS", packageFile)
     do $$$AssertEquals(##class(DepRes.Generated).GetGeneratedValue(), "Dependency generated value", "Dependency Generated resource shipped in the IRIS.DAT")
     do $$$AssertTrue(##class(%Library.File).Exists(depCopyTarget), "Dependency FileCopy applied during install")
+    do $$$AssertEquals(..GetPythonVersion("six"), "1.17.0", "Dependency exported wheel installed")
     do $$$AssertEquals($get(^DBPkgDepInvoked, 0), 1, "Dependency <Invoke> ran exactly once during install")
 
     // Root CPF value wins: the dependency merged after the root's Initialize, so the root

@@ -1,0 +1,231 @@
+/// Tests exporting Python dependencies for named targets and installing them without the network.
+/// Every test uses packages with small wheels: six, lune, colorama, jinja2 and markupsafe.
+Class Test.PM.Integration.PythonExportTargets Extends Test.PM.Integration.Base
+{
+
+Parameter NEEDSREGISTRY As BOOLEAN = 0;
+
+/// Makes pip fail rather than use the network
+Parameter OFFLINE = "-extra-pip-flags ""--no-index""";
+
+Property OutputDirectory As %String(MAXLEN = "");
+
+Method OnBeforeOneTest(testName As %String) As %Status
+{
+    set ..OutputDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
+    for name = "six", "six.py", "lune", "colorama", "jinja2", "markupsafe", "MarkupSafe" {
+        do ##class(Test.PM.Integration.ProcessPythonWheel).PurgePythonPackage(name)
+    }
+    quit $$$OK
+}
+
+Method OnAfterOneTest(testName As %String) As %Status
+{
+    do ##class(%IPM.Utils.File).RemoveDirectoryTree(..OutputDirectory)
+    quit ##class(%IPM.Main).Shell("uninstall -all")
+}
+
+/// Loads a fixture without installing its Python dependencies.
+Method LoadModule(name As %String)
+{
+    set directory = ..GetModuleDir("python-deps-tests", "export-targets", name)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -bypass-py-deps " _ directory), "Loaded " _ name)
+}
+
+/// Packages a loaded module and returns the folder the package was extracted into.
+Method PackageModule(
+	name As %String,
+	flags As %String,
+	Output tarball As %String) As %String
+{
+    set tarball = ..OutputDirectory _ name _ ".tgz"
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("package " _ name _ " -only -path " _ ..OutputDirectory _ name _ " " _ flags), "Packaged " _ name)
+    set directory = ..OutputDirectory _ "extracted/"
+    do ##class(%IPM.Utils.File).RemoveDirectoryTree(directory)
+    do ##class(%IPM.Utils.File).CreateDirectoryChain(directory)
+    do $$$AssertStatusOK(##class(%IPM.General.Archive).Extract(tarball, directory), "Extracted the package")
+    quit directory
+}
+
+/// Asserts the wheels in the python-wheels folder of directory, given as sorted <name>-<version>-<python tag>-<platform start>.
+Method AssertWheels(
+	directory As %String,
+	expected As %List)
+{
+    kill found
+    set rs = ##class(%File).FileSetFunc(directory _ "python-wheels", "*.whl")
+    while rs.%Next(.sc) {
+        set name = $zconvert(rs.ItemName, "L")
+        set platform = $piece($piece($piece(name, ".whl"), "-", 5), "_")
+        set found($piece(name, "-", 1, 3) _ "-" _ platform) = ""
+    }
+    $$$ThrowOnError(sc)
+    set actual = ""
+    set key = $order(found(""))
+    while key '= "" {
+        set actual = actual _ $listbuild(key)
+        set key = $order(found(key))
+    }
+    do $$$AssertEquals($listtostring(actual), $listtostring(expected), "The package has the expected wheels")
+}
+
+Method AssertInstalled(
+	name As %String,
+	version As %String)
+{
+    set found = ""
+    set target = ##class(%File).NormalizeDirectory("python", $system.Util.ManagerDirectory())
+    set path = $zsearch(target _ "*.dist-info")
+    while path '= "" {
+        set folder = $piece(path, target, 2)
+        if $zconvert($piece(folder, "-"), "L") = name {
+            set found = found _ $listbuild($piece($piece(folder, "-", 2), ".dist"))
+        }
+        set path = $zsearch("")
+    }
+    do $$$AssertEquals($listtostring(found), version, "The installed version of " _ name)
+}
+
+Method GetPythonTag() As %String
+{
+    set info = ##class(%SYS.Python).Import("sys")."version_info"
+    quit "cp3" _ info.minor
+}
+
+/// A package for one target installs a compiled wheel, and the wheels it depends on, without the network.
+Method TestOfflineInstall()
+{
+    do ..LoadModule("python-targets-dep")
+    do ..LoadModule("python-targets-app")
+    set directory = ..PackageModule("python-targets-app", "-export-python-deps -export-deps 1", .tarball)
+    set markupsafe = "markupsafe-3.0.2-" _ ..GetPythonTag() _ "-manylinux"
+    do ..AssertWheels(directory, $listbuild("jinja2-3.1.6-py3-any", markupsafe))
+    do ..AssertWheels(directory _ ".modules/m1/", $listbuild(markupsafe))
+    do $$$AssertNotTrue(##class(%File).Exists(directory _ "pylock.toml"), "No lock file without named targets")
+    do $$$AssertNotTrue(##class(%File).DirectoryExists(..GetModuleDir("python-deps-tests", "export-targets", "python-targets-app") _ "wheels"), "The source folder is unchanged")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+    do ..AssertInstalled("jinja2", "3.1.6")
+    do ..AssertInstalled("markupsafe", "3.0.2")
+}
+
+/// Every target's wheels are in the package, including what only Windows needs, and this instance installs its own.
+Method TestNamedTargets()
+{
+    if ..UvIsMissing() {
+        do $$$AssertSkipped("uv is not installed")
+        quit
+    }
+    do ..LoadModule("python-targets-dep")
+    do ..LoadModule("python-targets-app")
+    set python = "3." _ $piece(..GetPythonTag(), "cp3", 2)
+    set platform = $select($system.Version.GetPlatform() [ "ARM": "linux-arm64", 1: "linux-x86_64")
+    set directory = ..PackageModule("python-targets-app", "-export-deps 1 -python-versions " _ python _ " -python-platforms windows-x86_64," _ platform, .tarball)
+    set markupsafe = "markupsafe-3.0.2-" _ ..GetPythonTag()
+    do ..AssertWheels(directory, $listbuild("colorama-0.4.6-py2.py3-any", "jinja2-3.1.6-py3-any", markupsafe _ "-manylinux", markupsafe _ "-win"))
+    do $$$AssertTrue(##class(%File).Exists(directory _ "pylock.toml"), "The package has a lock file")
+    do $$$AssertTrue(##class(%File).Exists(directory _ ".modules/m1/pylock.toml"), "The dependency has its own lock file")
+    do $$$AssertNotTrue(##class(%File).Exists(..GetModuleDir("python-deps-tests", "export-targets", "python-targets-app") _ "pylock.toml"), "The source folder is unchanged")
+
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+    do ..AssertInstalled("jinja2", "3.1.6")
+    do ..AssertInstalled("markupsafe", "3.0.2")
+}
+
+Method UvIsMissing() As %Boolean
+{
+    set output = ##class(%Stream.TmpCharacter).%New()
+    set cwd = ..OutputDirectory
+    quit $$$ISERR(##class(%IPM.Utils.Module).RunCommand(cwd, $listbuild("uv", "--version"), .output, .output)) && $$$ISERR(##class(%IPM.Utils.Module).RunCommand(cwd, $listbuild("python3", "-m", "uv", "--version"), .output, .output))
+}
+
+/// Without uv, pip leaves out what only another target needs. The exporter finds it from the wheels' metadata.
+Method TestPipFallback()
+{
+    do ..LoadModule("python-targets-dep")
+    do ..LoadModule("python-targets-app")
+    set modules = ##class(%ListOfObjects).%New()
+    set app = ##class(%IPM.Storage.Module).NameOpen("python-targets-app")
+    do modules.Insert(app)
+    set params("PythonVersions") = "3.10"
+    set params("PythonPlatforms") = "windows-x86_64"
+    set exporter = ##class(Test.PM.Integration.PythonExporterWithoutUv).%New(modules, ##class(%ListOfObjects).%New(), .params)
+    do exporter.Run()
+    set directory = ..OutputDirectory _ "app/"
+    do exporter.CopyTo(app, directory)
+    kill found
+    set rs = ##class(%File).FileSetFunc(directory _ "python-wheels", "*.whl")
+    while rs.%Next() {
+        set found($zconvert($piece(rs.ItemName, "-"), "L")) = rs.ItemName
+    }
+    do $$$AssertTrue($get(found("markupsafe")) [ "cp310-win_amd64", "The compiled wheel is for the target")
+    do $$$AssertTrue($data(found("colorama")), "The Windows-only package is included")
+    do $$$AssertNotTrue(##class(%File).Exists(directory _ "pylock.toml"), "pip generates no lock file")
+}
+
+/// The wheels in a package for another platform do not fit this one, so installing uses the network.
+Method TestFallBackToNetwork()
+{
+    do ..LoadModule("python-targets-dep")
+    do ..PackageModule("python-targets-dep", "-python-platforms windows-x86_64", .tarball)
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusNotOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Fails without the network")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball), "Installs with the network")
+    do ..AssertInstalled("markupsafe", "3.0.2")
+}
+
+/// A declared wheel is used even though the network has a newer version of it.
+Method TestDeclaredWheelHasPriority()
+{
+    set directory = ..GetModuleDir("python-deps-tests", "export-targets", "python-declared-wheel")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ directory), "Loaded with the network available")
+    do ..AssertInstalled("lune", "1.6.2")
+    set packaged = ..PackageModule("python-declared-wheel", "-python-platforms linux-x86_64,windows-x86_64")
+    do $$$AssertTrue(##class(%File).Exists(packaged _ "wheels/lune-1.6.2-py3-none-any.whl"), "The declared wheel is in the package")
+    do ..AssertWheels(packaged, "")
+}
+
+/// Packaging fails when two modules in the package need different versions, and only warns about one outside it.
+Method TestConflictBetweenModules()
+{
+    do ..LoadModule("python-conflict-dep")
+    do ..LoadModule("python-conflict-app")
+    for flags = "-export-python-deps", "-python-platforms linux-x86_64" {
+        set sc = ##class(%IPM.Main).Shell("package python-conflict-app -only -export-deps 1 " _ flags)
+        do $$$AssertStatusNotOK(sc, "Conflicting requirements fail the export with " _ flags)
+        do $$$AssertTrue($system.Status.GetErrorText(sc) [ "six", "The error names the Python package")
+    }
+
+    $$$ThrowOnError(##class(%IPM.Utils.Module).BeginCaptureOutput(.cookie))
+    set sc = ##class(%IPM.Main).Shell("package python-conflict-app -only -export-python-deps")
+    $$$ThrowOnError(##class(%IPM.Utils.Module).EndCaptureOutput(cookie, .lines))
+    set output = ""
+    set line = $order(lines(""))
+    while line '= "" {
+        set output = output _ lines(line)
+        set line = $order(lines(line))
+    }
+    do $$$AssertStatusOK(sc, "A dependency outside the package does not fail the export")
+    do $$$AssertTrue(output [ "python-conflict-dep, which is not in this package, needs six<1.17", "The conflict is a warning")
+}
+
+/// An existing lock file decides the versions, and one that requirements.txt has moved on from fails the export.
+Method TestExistingLockFile()
+{
+    do ..LoadModule("python-locked")
+    set directory = ..PackageModule("python-locked", "-export-python-deps", .tarball)
+    do ..AssertWheels(directory, $listbuild("six-1.17.0-py2.py3-any"))
+    do $$$AssertTrue(##class(%File).Exists(directory _ "pylock.toml"), "The lock file is in the package")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+    do ..AssertInstalled("six", "1.17.0")
+
+    do ..LoadModule("python-outdated-lock")
+    set sc = ##class(%IPM.Main).Shell("package python-outdated-lock -only -export-python-deps")
+    do $$$AssertStatusNotOK(sc, "An outdated lock file fails the export")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "requirements.txt asks for six<1.17, but it locks 1.17.0", "The error says what is outdated")
+}
+
+}

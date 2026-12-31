@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - #986: Database packaging: new `package-database` and `publish-database` commands create a package from a copy of the namespace's routines database, which installs via swapping of the routines database rather than compilation of source files. The module and its dependencies must be loaded into the namespace before packaging. Pass `-include-tests` to include test resources (`Scope="test"` or `Scope="verify"`), which are excluded by default.
+- #1369: `-python-versions` and `-python-platforms` flags on `package`, `package-source`, `publish`, `package-database`, and `publish-database` export the Python wheels for several Python versions and platforms into one package, for example `package my-module -python-versions 3.10,3.12 -python-platforms linux-x86_64,windows-x86_64`. The package includes a `pylock.toml` when `uv` is available. A `pylock.toml` beside `module.xml` is used instead of resolving again and is always packaged.
+
+### Changed
+- #1369: Exported Python wheels are packaged in `python-wheels/` instead of being added to `module.xml`, and are no longer written to the module's source folder. IPM versions before 0.11.0 install these packages' Python dependencies from the network, and not at all with `-bypass-py-deps`.
+- #1369: `install`, `load`, and `update` install Python dependencies from the wheels in the package, including `<PythonWheel>` resources, before trying the network. `-bypass-py-deps` skips only the network.
+- #1369: `-export-python-deps` fails when modules in the package need conflicting versions of a Python package
+- #1369: Dependencies in a package include their `requirements.txt`
+- #1369: Several modules can declare the same `<PythonWheel>`
+
+### Fixed
+- #1369: A package whose Python wheels depend on each other installs without network access
+
 
 ## [0.10.11] - 2026-12-02
 

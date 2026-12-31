@@ -1,0 +1,475 @@
+Include %IPM.Formatting
+
+/// Collects the wheels that let a package install its Python dependencies without the network, on every export target.
+/// The modules in a package share one Python folder once installed, so their requirements are resolved together.
+/// <example>
+/// set exporter = ##class(%IPM.Python.Exporter).%New(packaged, unpackaged, .params)
+/// do exporter.Run()
+/// do exporter.CopyTo(module, targetDirectory)
+/// </example>
+/// Layout of what <method>CopyTo</method> adds beside a module's module.xml:
+/// <pre>
+/// requirements.txt                          from the module's source
+/// pylock.toml                               from the source, or generated when targets are named and uv is available
+/// python-wheels/*.whl                       exported wheels for every target
+/// python-wheels/locked-requirements.txt     only with a pylock.toml
+/// </pre>
+Class %IPM.Python.Exporter Extends %RegisteredObject
+{
+
+/// Descriptions of the modules in the package that have Python dependencies
+Property Packaged As %DynamicArray [ Private ];
+
+/// Descriptions of the dependencies that are left out of the package
+Property Unpackaged As %DynamicArray [ Private ];
+
+Property Targets As %DynamicArray [ Private ];
+
+/// Whether the caller named the targets, which is also what asks for a lock file
+Property HasNamedTargets As %Boolean [ Private ];
+
+/// Holds one folder per module with what <method>CopyTo</method> adds. Deleted when this object closes.
+Property WorkDirectory As %String(MAXLEN = "") [ Private ];
+
+Property Params [ MultiDimensional, Private ];
+
+Property Verbose As %Boolean [ Private ];
+
+/// Sets params("ExportPythonDependencies") from the flags of a package or publish command.
+/// Naming targets turns the export on. Throws if it was turned off explicitly.
+ClassMethod ResolveParameters(
+	ByRef params,
+	default As %Boolean)
+{
+    set hasTargets = ($get(params("PythonVersions")) '= "") || ($get(params("PythonPlatforms")) '= "")
+    if hasTargets && ($get(params("ExportPythonDependencies"), 1) = 0) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "-python-versions and -python-platforms cannot be used with -export-python-deps 0."))
+    }
+    set params("ExportPythonDependencies") = $select(hasTargets: 1, 1: $get(params("ExportPythonDependencies"), default))
+}
+
+/// packaged and unpackaged are lists of %IPM.Storage.Module. unpackaged are dependencies the package leaves out.
+Method %OnNew(
+	packaged As %ListOfObjects,
+	unpackaged As %ListOfObjects,
+	ByRef params) As %Status [ Private, ServerOnly = 1 ]
+{
+    set sc = $$$OK
+    try {
+        merge ..Params = params
+        set ..Verbose = +$get(params("Verbose"))
+        set versions = ..ToArray($get(params("PythonVersions")))
+        set platforms = ..ToArray($get(params("PythonPlatforms")))
+        set ..HasNamedTargets = (versions.%Size() + platforms.%Size()) > 0
+        set ..Packaged = ..Describe(packaged)
+        set ..Unpackaged = ..Describe(unpackaged)
+        set ..Targets = []
+        if ..HasNamedTargets || (..Packaged.%Size() > 0) {
+            set ..Targets = ##class(%IPM.Python.Dependencies).Execute("targets", {"versions": (versions), "platforms": (platforms)})
+        }
+        set ..WorkDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
+Method %OnClose() As %Status [ Private, ServerOnly = 1 ]
+{
+    if (..WorkDirectory '= "") && ##class(%File).DirectoryExists(..WorkDirectory) {
+        do ##class(%IPM.Utils.File).RemoveDirectoryTree(..WorkDirectory)
+    }
+    quit $$$OK
+}
+
+ClassMethod ToArray(commaList As %String) As %DynamicArray [ Private ]
+{
+    set array = []
+    set list = $listfromstring(commaList)
+    set pointer = 0
+    while $listnext(list, pointer, item) {
+        set item = $zstrip(item, "<>W")
+        if (item '= "") && '$data(seen(item)) {
+            set seen(item) = ""
+            do array.%Push(item)
+        }
+    }
+    quit array
+}
+
+/// Returns descriptions of the modules that have requirements, a lock file or wheels whose dependencies pip should install.
+ClassMethod Describe(modules As %ListOfObjects) As %DynamicArray [ Private ]
+{
+    set descriptions = []
+    for i = 1:1:modules.Count() {
+        set description = ##class(%IPM.Python.Dependencies).Describe(modules.GetAt(i))
+        set isNeeded = (description.requirements '= "") || (description.lock '= "")
+        set iterator = description.wheels.%GetIterator()
+        while iterator.%GetNext(, .wheel) {
+            set isNeeded = isNeeded || (wheel.flags = "")
+        }
+        if isNeeded {
+            do descriptions.%Push(description)
+        }
+    }
+    quit descriptions
+}
+
+/// Collects the wheels for every module. Throws, naming every problem found, if any target cannot be satisfied.
+Method Run()
+{
+    if ..Packaged.%Size() = 0 {
+        quit
+    }
+    set input = {"modules": (..Packaged), "targets": (..Targets), "workDir": (..WorkDirectory)}
+    do ..ThrowProblems("Cannot export the Python dependencies:", ##class(%IPM.Python.Dependencies).Execute("check", input).errors)
+
+    set locked = []
+    set unlocked = []
+    set iterator = ..Packaged.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..GetWheelsDirectory(module.name)))
+        if module.lock '= "" {
+            do locked.%Push(module)
+        } else {
+            do unlocked.%Push(module)
+        }
+    }
+    if unlocked.%Size() > 0 {
+        set uv = $select(..HasNamedTargets: ..FindUv(), 1: "")
+        if uv '= "" {
+            do ..GenerateLocks(uv, unlocked)
+            set iterator = unlocked.%GetIterator()
+            while iterator.%GetNext(, .module) {
+                do locked.%Push(module)
+            }
+        } else {
+            if ..HasNamedTargets {
+                set message = "uv was not found, so pip resolves the Python dependencies and the package has no generated pylock.toml. "
+                set message = message _ "pip cannot resolve every module for another platform. Install uv for a complete export: https://docs.astral.sh/uv/"
+                write !, $$$FormattedLine($$$Yellow, "WARNING: " _ message)
+            }
+            do ..CollectWithPip(unlocked)
+        }
+    }
+    do ..CollectLocked(locked)
+    do ..RemoveDeclaredWheels()
+    do ..WarnUnpackagedConflicts()
+}
+
+/// Copies the module's requirements.txt and pylock.toml, and what <method>Run</method> collected for it, into directory.
+Method CopyTo(
+	module As %IPM.Storage.Module,
+	directory As %String)
+{
+    do ..CopySourceFiles(module, directory)
+    set collected = ..GetModuleDirectory(module.Name)
+    if ##class(%File).DirectoryExists(collected) {
+        $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(collected, directory))
+    }
+}
+
+/// Copies the module's requirements.txt and pylock.toml into directory.
+ClassMethod CopySourceFiles(
+	module As %IPM.Storage.Module,
+	directory As %String)
+{
+    if module.Root = "" {
+        quit
+    }
+    for name = "requirements.txt", "pylock.toml" {
+        set source = ##class(%File).Construct(module.Root, name)
+        if ##class(%File).Exists(source) {
+            do ##class(%IPM.Utils.File).StageResourceFile(name, source, ##class(%File).Construct(directory, name))
+        }
+    }
+}
+
+Method GetModuleDirectory(name As %String) As %String [ Private ]
+{
+    quit ##class(%File).NormalizeDirectory(##class(%File).Construct(..WorkDirectory, "modules", name))
+}
+
+Method GetWheelsDirectory(name As %String) As %String [ Private ]
+{
+    quit ##class(%File).NormalizeDirectory(##class(%File).Construct(..GetModuleDirectory(name), ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY))
+}
+
+ClassMethod ThrowProblems(
+	summary As %String,
+	problems As %DynamicArray) [ Private ]
+{
+    if problems.%Size() = 0 {
+        quit
+    }
+    set message = summary
+    set iterator = problems.%GetIterator()
+    while iterator.%GetNext(, .problem) {
+        set message = message _ $char(13, 10) _ "  " _ problem
+    }
+    $$$ThrowStatus($$$ERROR($$$GeneralError, message))
+}
+
+/// Returns the command that runs uv, or "" if this machine does not have it.
+Method FindUv() As %List [ Private ]
+{
+    set candidates = $listbuild($listbuild("uv"))
+    try {
+        set pip = ..GetPipCaller()
+        if ($listlength(pip) = 3) && ($list(pip, *) = "pip") {
+            set candidates = candidates _ $listbuild($listbuild($list(pip, 1), "-m", "uv"))
+        }
+    } catch ex {
+        // uv does not need pip to be configured, and the download step reports a missing pip.
+        do ex.Log()
+    }
+    set uv = ""
+    set pointer = 0
+    while (uv = "") && $listnext(candidates, pointer, candidate) {
+        kill output
+        set output = ##class(%Stream.TmpCharacter).%New()
+        if $$$ISOK(##class(%IPM.Utils.Module).RunCommand(..WorkDirectory, candidate _ $listbuild("--version"), .output, .output)) {
+            set uv = candidate
+        }
+    }
+    quit uv
+}
+
+/// Writes a pylock.toml for each module and points its description at it.
+/// Everything is resolved together first. Each module's own lock file is then held to those versions.
+Method GenerateLocks(
+	uv As %List,
+	modules As %DynamicArray) [ Private ]
+{
+    set lowest = ""
+    set iterator = ..Targets.%GetIterator()
+    while iterator.%GetNext(, .target) {
+        if (lowest = "") || ($piece(target.version, ".", 2) < $piece(lowest, ".", 2)) {
+            set lowest = $piece(target.version, ".", 1, 2)
+        }
+    }
+    set options = $listbuild("--universal", "--python-version", lowest, "--only-binary", ":all:", "--format", "pylock.toml", "--no-header", "--quiet")
+    set iterator = ..Packaged.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        set wheels = module.wheels.%GetIterator()
+        while wheels.%GetNext(, .wheel) {
+            set options = options _ $listbuild("--find-links", ##class(%File).GetDirectory(wheel.path))
+        }
+    }
+
+    set jointLock = ##class(%File).Construct(..WorkDirectory, "pylock.toml")
+    set constraints = ##class(%File).Construct(..WorkDirectory, "constraints.txt")
+    set inputs = ""
+    set iterator = modules.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        set inputs = inputs _ ..GetUvInputs(module)
+    }
+    do ..RunUv(uv, inputs, constraints, jointLock, options)
+    set pins = ##class(%File).Construct(..WorkDirectory, "joint-constraints.txt")
+    do ##class(%IPM.Python.Dependencies).Execute("pins", {"lock": (jointLock), "out": (pins)})
+
+    set iterator = modules.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        set lock = ##class(%File).Construct(..GetModuleDirectory(module.name), "pylock.toml")
+        if modules.%Size() = 1 {
+            $$$ThrowOnError(##class(%IPM.Utils.File).CopyFile(jointLock, lock, 1))
+        } else {
+            do ..RunUv(uv, ..GetUvInputs(module), pins, lock, options)
+        }
+        do ##class(%IPM.Python.Dependencies).Execute("relocate", {"lock": (lock), "module": (module)})
+        set module.lock = lock
+    }
+}
+
+/// Returns the requirements files that describe a module to uv, writing one for its declared wheels.
+Method GetUvInputs(module As %DynamicObject) As %List [ Private ]
+{
+    set inputs = $select(module.requirements = "": "", 1: $listbuild(module.requirements))
+    set file = ##class(%File).Construct(..WorkDirectory, "declared-" _ module.name _ ".txt")
+    do ##class(%IPM.Python.Dependencies).Execute("declared", {"module": (module), "out": (file)})
+    quit inputs _ $listbuild(file)
+}
+
+Method RunUv(
+	uv As %List,
+	inputs As %List,
+	constraints As %String,
+	lock As %String,
+	options As %List) [ Private ]
+{
+    do ..RunTool(uv _ $listbuild("pip", "compile") _ inputs _ $listbuild("-c", constraints, "-o", lock) _ options, "uv could not resolve the Python dependencies")
+}
+
+/// Downloads the wheels that each module's lock file gives for every target.
+Method CollectLocked(modules As %DynamicArray) [ Private ]
+{
+    set sources = {}
+    set iterator = ..Packaged.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        set wheels = module.wheels.%GetIterator()
+        while wheels.%GetNext(, .wheel) {
+            do sources.%Set(##class(%File).GetFilename(wheel.path), wheel.path)
+        }
+    }
+
+    // Check every module before downloading anything
+    set gaps = []
+    set iterator = modules.%GetIterator()
+    while iterator.%GetNext(.i, .module) {
+        set input = {"module": (module), "targets": (..Targets), "workDir": (..WorkDirectory), "sources": (sources)}
+        set selected(i) = ##class(%IPM.Python.Dependencies).Execute("select", input)
+        set gapIterator = selected(i).gaps.%GetIterator()
+        while gapIterator.%GetNext(, .gap) {
+            do gaps.%Push(gap)
+        }
+    }
+    do ..ThrowProblems("Some Python dependencies have no wheel for a requested target:", gaps)
+
+    set iterator = modules.%GetIterator()
+    while iterator.%GetNext(.i, .module) {
+        set directory = ..GetWheelsDirectory(module.name)
+        set files = selected(i).files.%GetIterator()
+        while files.%GetNext(, .file) {
+            do ..Download(..Targets.%Get(file.target), $listbuild("--no-deps", "--require-hashes", "-r", file.path), directory, module.root)
+        }
+        set copies = selected(i).copies.%GetIterator()
+        while copies.%GetNext(, .path) {
+            $$$ThrowOnError(##class(%IPM.Utils.File).CopyFile(path, directory _ ##class(%File).GetFilename(path), 1))
+        }
+        set out = ##class(%File).Construct(directory, ##class(%IPM.Python.Dependencies).#LOCKEDREQUIREMENTS)
+        do ##class(%IPM.Python.Dependencies).Execute("locked", {"module": (module), "targets": (..Targets), "out": (out)})
+    }
+}
+
+/// Resolves and downloads the modules' wheels with pip, one target at a time.
+/// pip tests markers against this machine, so for another target it omits what only that target needs. Repeat with
+/// whatever the downloaded wheels say is missing until nothing is.
+Method CollectWithPip(modules As %DynamicArray) [ Private ]
+{
+    set constraints = ##class(%File).Construct(..WorkDirectory, "constraints.txt")
+    set cwd = $select(modules.%Size() = 1: modules.%Get(0).root, 1: ..WorkDirectory)
+    set problems = []
+    set iterator = ..Targets.%GetIterator()
+    while iterator.%GetNext(.number, .target) {
+        set directory = ##class(%File).NormalizeDirectory(##class(%File).Construct(..WorkDirectory, "target" _ number))
+        $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(directory))
+        set extra = []
+        try {
+            do {
+                set requirements = ##class(%File).Construct(..WorkDirectory, "requirements" _ number _ ".txt")
+                do ##class(%IPM.Python.Dependencies).Execute("requirements", {"modules": (modules), "target": (target), "extra": (extra), "out": (requirements)})
+                do ..Download(target, $listbuild("-r", requirements, "-c", constraints), directory, cwd)
+                set result = ##class(%IPM.Python.Dependencies).Execute("complete", {"modules": (modules), "target": (target), "dir": (directory)})
+                set isIncomplete = result.missing.%Size() > 0
+                set missing = result.missing.%GetIterator()
+                while missing.%GetNext(, .requirement) {
+                    if $data(added(number, requirement)) {
+                        $$$ThrowStatus($$$ERROR($$$GeneralError, "pip did not download " _ requirement))
+                    }
+                    set added(number, requirement) = ""
+                    do extra.%Push(requirement)
+                }
+            } while isIncomplete
+
+            set moduleWheels = result.wheels.%GetIterator()
+            while moduleWheels.%GetNext(.name, .files) {
+                set fileIterator = files.%GetIterator()
+                while fileIterator.%GetNext(, .file) {
+                    $$$ThrowOnError(##class(%IPM.Utils.File).CopyFile(directory _ file, ..GetWheelsDirectory(name) _ file, 1))
+                }
+            }
+        } catch ex {
+            do problems.%Push(target.label _ ": " _ $system.Status.GetErrorText(ex.AsStatus()))
+        }
+    }
+    do ..ThrowProblems("pip could not collect the Python dependencies:", problems)
+}
+
+Method GetPipCaller() As %List [ Private ]
+{
+    merge params = ..Params
+    quit ##class(%IPM.Lifecycle.Base).ResolvePipCaller(.params)
+}
+
+/// Runs pip download for one target.
+Method Download(
+	target As %DynamicObject,
+	args As %List,
+	directory As %String,
+	cwd As %String) [ Private ]
+{
+    set command = ..GetPipCaller() _ $listbuild("download", "-d", directory, "--only-binary=:all:", "--python-version", target.version)
+    if 'target.native {
+        set iterator = target.platforms.%GetIterator()
+        while iterator.%GetNext(, .platform) {
+            set command = command _ $listbuild("--platform", platform)
+        }
+    }
+    set extra = $zstrip($get(..Params("ExtraPipFlags")), "<>WC")
+    if extra '= "" {
+        set command = command _ $listfromstring(extra, " ")
+    }
+    do ..RunTool(command _ args, "pip could not download the wheels for " _ target.label, cwd)
+}
+
+/// Runs a command, showing its output when verbose. Throws with the output if it fails.
+Method RunTool(
+	command As %List,
+	failure As %String,
+	cwd As %String = "") [ Private ]
+{
+    if ..Verbose {
+        write !, "Running ", $listtostring(command, " ")
+    }
+    set output = ##class(%Stream.TmpCharacter).%New()
+    set sc = ##class(%IPM.Utils.Module).RunCommand($select(cwd = "": ..WorkDirectory, 1: cwd), command, .output, .output)
+    do output.Rewind()
+    set text = ""
+    while 'output.AtEnd {
+        set line = output.ReadLine()
+        // Leaves room in the error status, which has a limited length
+        set text = $extract(text _ $char(13, 10) _ "  " _ line, *-3000, *)
+        if ..Verbose {
+            write !, line
+        }
+    }
+    if $$$ISERR(sc) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, failure _ ":" _ text))
+    }
+}
+
+/// Removes exported wheels that the package already has as declared wheels.
+Method RemoveDeclaredWheels() [ Private ]
+{
+    set iterator = ..Packaged.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        set wheels = module.wheels.%GetIterator()
+        while wheels.%GetNext(, .wheel) {
+            set duplicate = ..GetWheelsDirectory(module.name) _ ##class(%File).GetFilename(wheel.path)
+            if ##class(%File).Exists(duplicate) && '##class(%File).Delete(duplicate, .code) {
+                $$$ThrowStatus($$$ERROR($$$GeneralError, "Failed to delete " _ duplicate _ ". OS error code: " _ -code))
+            }
+        }
+    }
+}
+
+/// Warns about Python packages that the dependencies left out of this package need in another version.
+/// Only a warning, because the version of the dependency that gets installed later may differ.
+Method WarnUnpackagedConflicts() [ Private ]
+{
+    if ..Unpackaged.%Size() = 0 {
+        quit
+    }
+    set directories = []
+    set iterator = ..Packaged.%GetIterator()
+    while iterator.%GetNext(, .module) {
+        do directories.%Push(..GetWheelsDirectory(module.name))
+    }
+    set input = {"packaged": (..Packaged), "unpackaged": (..Unpackaged), "targets": (..Targets), "dirs": (directories)}
+    set iterator = ##class(%IPM.Python.Dependencies).Execute("conflicts", input).warnings.%GetIterator()
+    while iterator.%GetNext(, .warning) {
+        write !, $$$FormattedLine($$$Yellow, "WARNING: " _ warning)
+    }
+}
+
+}

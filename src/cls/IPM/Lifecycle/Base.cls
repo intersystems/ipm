@@ -585,12 +585,14 @@ Method %Initialize(ByRef pParams) As %Status
 {
     set status = $$$OK
     try {
+        do ##class(%IPM.Python.Installer).Install(..Module, .pParams)
+
         set orderedResourceList = ..Module.GetOrderedResourceList()
         set key = ""
         for {
             set resource = orderedResourceList.GetNext(.key)
             quit:key=""
-            if $isobject(resource.Processor) {
+            if $isobject(resource.Processor) && '##class(%IPM.Python.Installer).HandlesResource(resource) {
                 set status = $$$ADDSC(status,resource.Processor.OnPhase("Initialize",.pParams))
             }
         }
@@ -688,8 +690,6 @@ Method %Reload(ByRef pParams) As %Status
 
         do ..ApplyModuleMappings(..Module, tVerbose)
 
-        $$$ThrowOnError(..InstallOrDownloadPythonRequirements(tRoot, .pParams))
-
         // Reload the module definition
         set tSC = ..Module.%Reload()
         if $$$ISERR(tSC) {
@@ -748,69 +748,6 @@ Method %Reload(ByRef pParams) As %Status
         set tSC = ##class(%IPM.ExtensionBase.SourceControl.Interface).%OnModifyResources(..Module)
     } catch e {
         set tSC = e.AsStatus()
-    }
-    quit tSC
-}
-
-Method InstallOrDownloadPythonRequirements(
-	pRoot As %String = "",
-	ByRef pParams,
-	download As %Boolean = 0)
-{
-    set cmd = $get(pParams("cmd"))
-    if ('download && '$listfind($listbuild("install", "load", "update"), cmd)) {
-        quit $$$OK
-    }
-    set tVerbose = $get(pParams("Verbose"))
-    if $get(pParams("BypassPyDeps"), 0) {
-        if tVerbose {
-        write !, "Skipping installation of Python dependencies because -bypass-py-deps is set."
-        }
-        quit $$$OK
-    }
-    set tExtraPipFlags = $zstrip($get(pParams("ExtraPipFlags"), ""), "<>WC")
-    set pythonRequirements = ##class(%File).NormalizeFilename("requirements.txt", pRoot)
-    if '##class(%File).Exists(pythonRequirements) {
-        quit $$$OK
-    }
-    set tSC = $$$OK
-    try {
-        set target = ##class(%File).NormalizeDirectory("python", $system.Util.ManagerDirectory())
-        if '$system.CLS.IsMthd("%SYS.Python", "Import") {
-            throw ##class(%Exception.General).%New("Embedded Python is not available in this instance.")
-        }
-        set processType = ""
-        set tSysModule = ##class(%SYS.Python).Import("sys")
-        set tPyMajor = tSysModule."version_info".major
-        set tPyMinor = tSysModule."version_info".minor
-        set tPyMicro = tSysModule."version_info".micro
-        set tPyVersion = tPyMajor_"."_tPyMinor_"."_tPyMicro
-        if download {
-            set processType = "Download Python wheels"
-            do ..Log(processType _ " START")
-            write:tVerbose !
-            set wheelsPath = ##class(%File).NormalizeFilename("wheels", pRoot)
-            set command = ..ResolvePipCaller(.pParams) _ $listbuild("download", "-r", "requirements.txt", "-d", wheelsPath, "--python-version", tPyVersion, "--only-binary=:all:") _ $listfromstring(tExtraPipFlags, " ")
-            if tVerbose {
-                write !, "Running "
-                zwrite command
-            } else {
-                set stdout = ""
-            }
-            set sc = ##class(%IPM.Utils.Module).RunCommand(pRoot, command, .stdout)
-            $$$ThrowOnError(sc)
-        } else {
-            set processType = "requirements.txt"
-            do ..Log(processType _ " START")
-            write:tVerbose !
-            set pipArgs = $listbuild("install", "-r", "requirements.txt", "--python-version", tPyVersion, "--only-binary=:all:") _ $listfromstring(tExtraPipFlags, " ")
-            set tSC = ##class(%IPM.Utils.Module).PipInstall(pipArgs, target, 'tVerbose, tVerbose, pRoot, .pParams)
-            $$$ThrowOnError(tSC)
-        }
-        do ..Log(processType _ " SUCCESS")
-    } catch ex {
-        set tSC = ex.AsStatus()
-        do ..Log(processType _ " FAILURE")
     }
     quit tSC
 }
@@ -1290,6 +1227,7 @@ Method %Export(
     set tSC = $$$OK
     try {
         set tVerbose = $get(pParams("Verbose"))
+        do ##class(%IPM.Python.Exporter).ResolveParameters(.pParams, 0)
         merge tParams = pParams
 
         kill pDependencyGraph
@@ -1342,18 +1280,27 @@ Method %Export(
             }
         }
 
+        set packagedModules = ##class(%ListOfObjects).%New()
         set tModuleName = ""
-        set exportPythonDependencies = $get(pParams("ExportPythonDependencies"), 0)
+        for {
+            set tModuleName = $order(tResourceArray(tModuleName))
+            quit:tModuleName=""
+            set packagedModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName, , .tSC)
+            $$$ThrowOnError(tSC)
+            $$$ThrowOnError(packagedModules.Insert(packagedModule))
+        }
+        set pythonExporter = ..CollectPythonDependencies(packagedModules, .pParams)
+        for i = 1:1:packagedModules.Count() {
+            set packagedModule = packagedModules.GetAt(i)
+            set moduleDirectory = ##class(%File).NormalizeDirectory(pTargetDirectory _ $get(pDependencyGraph(packagedModule.Name, "Location")))
+            do ..AddPythonFiles(pythonExporter, packagedModule, moduleDirectory)
+        }
+
+        set tModuleName = ""
         for {
             set tModuleName = $order(tResourceArray(tModuleName))
             if (tModuleName = "") {
                 quit
-            }
-            if exportPythonDependencies {
-                set tModule = ##class(%IPM.Storage.Module).NameOpen(tModuleName)
-                do ..ExportPythonDependencies(tModule, .pParams)
-                // Recalculate resource array to pick up any python dependencies added during export
-                $$$ThrowOnError(..Module.GetResolvedReferences(.tResourceArray,tExportDependencies,phaseList,.pDependencyGraph))
             }
             kill tSingleModuleArray
             merge tSingleModuleArray = tResourceArray(tModuleName)
@@ -1388,7 +1335,6 @@ Method %Export(
             "readme.md",
             "changelog.md",
             "license",
-            "requirements.txt",
         )
         set tRes = ##class(%File).FileSetFunc(..Module.Root)
         while tRes.%Next() {
@@ -1409,46 +1355,44 @@ Method %Export(
     quit tSC
 }
 
-/// Downloads Python wheels for Python dependencies into the /root/wheels directory of the module. Also updates module.xml with the Python Wheel resources.
-Method ExportPythonDependencies(
-	module As %IPM.Storage.Module,
-	ByRef pParams)
+/// Returns an exporter that has collected the Python dependencies of modules, or "" if they are not exported.
+/// The dependencies of the root module that are not in modules are only checked for conflicts.
+Method CollectPythonDependencies(
+	modules As %ListOfObjects,
+	ByRef params) As %IPM.Python.Exporter [ Internal ]
 {
-    set orderedResourceList = module.GetOrderedResourceList()
-    set key = ""
-    set resourceNameList = ""
-    for {
-        set resource = orderedResourceList.GetNext(.key)
-        quit:key=""
-        set resourceNameList = resourceNameList_$listbuild($zconvert(resource.Name, "l"))
+    if '$get(params("ExportPythonDependencies")) {
+        quit ""
     }
+    for i = 1:1:modules.Count() {
+        set isPackaged(modules.GetAt(i).Name) = ""
+    }
+    set unpackaged = ##class(%ListOfObjects).%New()
+    set dependencies = ..Module.GetDependencyModules()
+    for i = 1:1:dependencies.Count() {
+        if '$data(isPackaged(dependencies.GetAt(i).Name)) {
+            $$$ThrowOnError(unpackaged.Insert(dependencies.GetAt(i)))
+        }
+    }
+    set exporter = ##class(%IPM.Python.Exporter).%New(modules, unpackaged, .params)
+    if '$isobject(exporter) {
+        $$$ThrowStatus(%objlasterror)
+    }
+    do exporter.Run()
+    quit exporter
+}
 
-    set root = ##class(%File).NormalizeDirectory("", module.Root)
-    $$$ThrowOnError(..InstallOrDownloadPythonRequirements(root, .pParams, 1))
-    set wheelsDir = ##class(%File).NormalizeDirectory("wheels", module.Root)
-    if '##class(%File).DirectoryExists(wheelsDir) {
-        // A module without Python requirements legitimately has no wheels directory, so this is only worth warning about
-        // when requirements.txt exists but the download produced nothing.
-        if ##class(%File).Exists(##class(%File).NormalizeFilename("requirements.txt", root)) {
-            write !, "WARNING: No wheels directory for this module: "_wheelsDir_" not found"
-        }
-        quit
+/// Adds the module's Python requirements, and what exporter collected for it, to its folder in the package.
+Method AddPythonFiles(
+	exporter As %IPM.Python.Exporter,
+	module As %IPM.Storage.Module,
+	directory As %String) [ Internal ]
+{
+    if $isobject(exporter) {
+        do exporter.CopyTo(module, directory)
+    } else {
+        do ##class(%IPM.Python.Exporter).CopySourceFiles(module, directory)
     }
-    set stmt = ##class(%SQL.Statement).%New()
-    $$$ThrowOnError(stmt.%PrepareClassQuery("%File", "FileSet"))
-    set rset = stmt.%Execute(wheelsDir, "*.whl")
-    $$$ThrowSQLIfError(rset.%SQLCODE,rset.%Message)
-    while rset.%Next(.sc) {
-        set wheelFileName = rset.%Get("ItemName")
-        set type = rset.%Get("Type")
-        if (type '= "F") || (wheelFileName = "") {
-            continue
-        }
-        if '$listfind(resourceNameList, $zconvert(wheelFileName, "l")) {
-            do ##class(%IPM.StudioDocument.Module).AddPythonWheels(module.Name, wheelFileName)
-        }
-    }
-    $$$ThrowOnError(sc)
 }
 
 Method %Package(ByRef pParams) As %Status [ Abstract ]
