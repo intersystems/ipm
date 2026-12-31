@@ -3,8 +3,6 @@
 Class Test.PM.Integration.PythonExportTargets Extends Test.PM.Integration.Base
 {
 
-Parameter NEEDSREGISTRY As BOOLEAN = 0;
-
 /// Makes pip fail rather than use the network
 Parameter OFFLINE = "-extra-pip-flags ""--no-index""";
 
@@ -157,6 +155,9 @@ Method TestPipFallback()
     set params("PythonVersions") = "3.10"
     set params("PythonPlatforms") = "windows-x86_64"
     set exporter = ##class(Test.PM.Integration.PythonExporterWithoutUv).%New(modules, ##class(%ListOfObjects).%New(), .params)
+    if '$isobject(exporter) {
+        $$$ThrowStatus(%objlasterror)
+    }
     do exporter.Run()
     set directory = ..OutputDirectory _ "app/"
     do exporter.CopyTo(app, directory)
@@ -169,6 +170,47 @@ Method TestPipFallback()
     do $$$AssertTrue($get(found("markupsafe")) [ "cp310-win_amd64", "The compiled wheel is for the target")
     do $$$AssertTrue($data(found("colorama")), "The Windows-only package is included")
     do $$$AssertNotTrue(##class(%File).Exists(directory _ "pylock.toml"), "pip generates no lock file")
+}
+
+/// pip obeys the constraints file that requirements.txt names, and the package includes it.
+Method TestConstraintsFile()
+{
+    do ..LoadModule("python-constrained")
+    set directory = ..PackageModule("python-constrained", "-export-python-deps", .tarball)
+    do ..AssertWheels(directory, $listbuild("six-1.16.0-py2.py3-any"))
+    do $$$AssertTrue(##class(%File).Exists(directory _ "constraints.txt"), "The constraints file is in the package")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ tarball _ " " _ ..#OFFLINE), "Installed without the network")
+    do ..AssertInstalled("six", "1.16.0")
+}
+
+/// A module that was installed from a package without a lock file can be exported again for named targets.
+Method TestExportAgain()
+{
+    do ..LoadModule("python-targets-dep")
+    set directory = ..PackageModule("python-targets-dep", "-export-python-deps")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load " _ directory _ " " _ ..#OFFLINE), "Installed the first package")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("package python-targets-dep -only -path " _ ..OutputDirectory _ "again -python-versions 3." _ $extract(..GetPythonTag(), 4, *)), "Exported it again")
+}
+
+/// With -bypass-py-deps, a package whose locked requirements do not cover this instance still installs.
+Method TestBypassUncoveredLock()
+{
+    do ..LoadModule("python-locked")
+    set directory = ..PackageModule("python-locked", "-export-python-deps")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("uninstall -all"))
+    do $$$AssertTrue(##class(%File).Delete(directory _ "requirements.txt"), "Removed requirements.txt from the package")
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(directory _ "python-wheels/locked-requirements.txt"))
+    $$$ThrowOnError(stream.Rewind())
+    $$$ThrowOnError(stream.Clear())
+    $$$ThrowOnError(stream.WriteLine("# ipm: {""requires-python"": ""<3"", ""environments"": []}"))
+    $$$ThrowOnError(stream.%Save())
+    set sc = ##class(%IPM.Main).Shell("load " _ directory)
+    do $$$AssertStatusNotOK(sc, "Fails without the flag")
+    do $$$AssertTrue($system.Status.GetErrorText(sc) [ "do not support Python", "The error says why")
+    do $$$AssertStatusOK(##class(%IPM.Main).Shell("load -bypass-py-deps " _ directory), "Installs with the flag")
 }
 
 /// The wheels in a package for another platform do not fit this one, so installing uses the network.

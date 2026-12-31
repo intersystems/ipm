@@ -9,6 +9,9 @@ Parameter WHEELSDIRECTORY = "python-wheels";
 /// File in <parameter>WHEELSDIRECTORY</parameter> that lists the locked versions and hashes in a form every pip can read
 Parameter LOCKEDREQUIREMENTS = "locked-requirements.txt";
 
+/// The Python packages that <method>Execute</method> needs, as pip requirements. tomli is for Python 3.10 and earlier.
+Parameter REQUIREDPACKAGES = """packaging>=26"" tomli";
+
 /// Runs one operation and returns its result. Throws if Embedded Python is not available.
 /// <ul>
 /// <li>targets: {"versions": [], "platforms": []} to an array of export targets. An empty list means this instance's value.</li>
@@ -16,11 +19,12 @@ Parameter LOCKEDREQUIREMENTS = "locked-requirements.txt";
 /// <li>pins: {"lock", "out"} writes the versions in a lock file as pip constraints.</li>
 /// <li>declared: {"module", "out"} writes a requirement for each declared wheel without ExtraPipFlags.</li>
 /// <li>relocate: {"lock", "module", "directory"} replaces local file URLs in a generated lock file with paths inside the package. directory is where exported wheels go.</li>
-/// <li>select: {"module", "targets", "workDir", "sources": {wheel name: path}} to {"gaps": [], "files": [], "copies": []}. Each entry of files lists wheels to download for one target.</li>
+/// <li>select: {"module", "targets", "workDir", "sources": {wheel name: path}, "exported": []} to {"gaps": [], "files": [], "copies": []}. exported lists folders that may hold wheels the lock file gives as paths. Each entry of files lists wheels to download for one target.</li>
 /// <li>locked: {"module", "targets", "out"} writes <parameter>LOCKEDREQUIREMENTS</parameter>.</li>
 /// <li>requirements: {"modules", "target", "extra", "out"} writes the modules' requirements with markers resolved for one target.</li>
 /// <li>complete: {"modules", "target", "dir"} to {"missing": [], "wheels": {module name: []}} for the wheels pip downloaded.</li>
 /// <li>conflicts: {"packaged", "unpackaged", "targets", "dirs"} to {"warnings": []}.</li>
+/// <li>options: {"file", "out"} to {"hasOptions": boolean}. Writes the lines of a requirements file that say where to find packages.</li>
 /// <li>covers: {"file"} to {"covers": boolean} for this instance and a <parameter>LOCKEDREQUIREMENTS</parameter> file.</li>
 /// </ul>
 /// A module is {"name", "root", "requirements", "lock", "wheels": [{"path", "relative", "flags"}]}, where a missing file is "".
@@ -30,6 +34,11 @@ ClassMethod Execute(
 {
     do ..CheckEmbeddedPython()
     set output = ##class(%DynamicObject).%FromJSON(..ExecutePython(operation, input.%ToJSON()))
+    if output.%IsDefined("missing") {
+        set target = ##class(%File).NormalizeDirectory("python", $system.Util.ManagerDirectory())
+        set message = "A Python package that IPM needs is missing or too old (" _ output.missing _ "). Run: python3 -m pip install --upgrade --target "
+        $$$ThrowStatus($$$ERROR($$$GeneralError, message _ target _ " " _ ..#REQUIREDPACKAGES))
+    }
     if output.%IsDefined("error") {
         $$$ThrowStatus($$$ERROR($$$GeneralError, output.error))
     }
@@ -48,9 +57,10 @@ ClassMethod CheckEmbeddedPython() [ Internal ]
 /// A declared wheel whose file does not exist is left out.
 ClassMethod Describe(module As %IPM.Storage.Module) As %DynamicObject [ Internal ]
 {
-    set root = ##class(%File).NormalizeDirectory(module.Root)
+    // NormalizeDirectory returns the current directory for ""
+    set root = $select(module.Root = "": "", 1: ##class(%File).NormalizeDirectory(module.Root))
     set description = {"name": (module.Name), "root": (root), "requirements": "", "lock": "", "wheels": []}
-    if module.Root = "" {
+    if root = "" {
         quit description
     }
     set requirements = ##class(%File).Construct(root, "requirements.txt")
@@ -83,13 +93,14 @@ ClassMethod Describe(module As %IPM.Storage.Module) As %DynamicObject [ Internal
 ClassMethod GetFindLinks(description As %DynamicObject) As %List [ Internal ]
 {
     set args = ""
-    set exported = ##class(%File).NormalizeDirectory(##class(%File).Construct(description.root, ..#WHEELSDIRECTORY))
-    if ##class(%File).DirectoryExists(exported) {
+    set exported = ##class(%File).Construct(description.root, ..#WHEELSDIRECTORY)
+    if (description.root '= "") && ##class(%File).DirectoryExists(exported) {
         set args = $listbuild("--find-links", exported)
     }
     set iterator = description.wheels.%GetIterator()
     while iterator.%GetNext(, .wheel) {
-        set directory = ##class(%File).GetDirectory(wheel.path)
+        // Without the last delimiter, which on Windows would escape a closing quote
+        set directory = $extract(##class(%File).GetDirectory(wheel.path), 1, *-1)
         if '$data(seen(directory)) {
             set seen(directory) = ""
             set args = args _ $listbuild("--find-links", directory)
@@ -98,7 +109,51 @@ ClassMethod GetFindLinks(description As %DynamicObject) As %List [ Internal ]
     quit args
 }
 
-/// Implements <method>Execute</method>. Takes and returns JSON: {"result"} or, for bad input or an unreadable file, {"error"}.
+/// Adds the files that a requirements file includes with -r or -c to found, subscripted by path relative to root.
+/// Files outside root are left out with a warning.
+ClassMethod GetIncludedFiles(
+	root As %String,
+	file As %String,
+	ByRef found) [ Internal ]
+{
+    set path = ##class(%File).Construct(root, file)
+    if '##class(%File).Exists(path) {
+        quit
+    }
+    set stream = ##class(%Stream.FileCharacter).%New()
+    $$$ThrowOnError(stream.LinkToFile(path))
+    set matcher = ##class(%Regex.Matcher).%New("\s*(?:-r|--requirement|-c|--constraint)[\s=]*([^\s=].*?)(?:\s+#.*)?\s*")
+    while 'stream.AtEnd {
+        set line = stream.ReadLine(, .readStatus)
+        $$$ThrowOnError(readStatus)
+        if ('matcher.Match(line)) || (matcher.Group(1) [ "://") {
+            continue
+        }
+        set value = $translate(matcher.Group(1), "\""'", "/")
+        set isOutside = ($extract(value) = "/") || (value [ ":")
+        set segments = $listfromstring($piece(file, "/", 1, *-1), "/")
+        for i = 1:1:$length(value, "/") {
+            set segment = $piece(value, "/", i)
+            if segment = ".." {
+                set isOutside = isOutside || ($listlength(segments) = 0)
+                set segments = $select($listlength(segments) > 1: $list(segments, 1, *-1), 1: "")
+            } elseif (segment '= "") && (segment '= ".") {
+                set segments = segments _ $listbuild(segment)
+            }
+        }
+        if isOutside {
+            do ##class(%IPM.General.LogManager).Warning(path _ " includes " _ value _ ", which is outside the module's folder and will be missing from this package")
+            continue
+        }
+        set included = $listtostring(segments, "/")
+        if '$data(found(included)) {
+            set found(included) = ""
+            do ..GetIncludedFiles(root, included, .found)
+        }
+    }
+}
+
+/// Implements <method>Execute</method>. Takes and returns JSON: {"result"}, {"error"} for bad input or an unreadable file, or {"missing"} for a Python package.
 ClassMethod ExecutePython(
 	operation As %String,
 	input As %String) As %String [ Internal, Language = python, Private ]
@@ -108,15 +163,13 @@ ClassMethod ExecutePython(
     from urllib.parse import unquote, urlparse
     from urllib.request import url2pathname
     try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib
-    from packaging import tags as tagging
-    from packaging.markers import Marker, default_environment
-    from packaging.pylock import Pylock
-    from packaging.requirements import InvalidRequirement, Requirement
-    from packaging.specifiers import SpecifierSet
-    from packaging.utils import canonicalize_name, parse_wheel_filename
+        from packaging import tags as tagging
+        from packaging.markers import Marker, default_environment
+        from packaging.requirements import InvalidRequirement, Requirement
+        from packaging.specifiers import SpecifierSet
+        from packaging.utils import canonicalize_name, parse_wheel_filename
+    except ImportError as ex:
+        return json.dumps({"missing": str(ex)})
 
     # The Linux names accept wheels for glibc 2.28 (RHEL 8) and earlier
     PLATFORM_NAMES = {
@@ -127,6 +180,8 @@ ClassMethod ExecutePython(
     }
     GLIBC_ALIASES = {"manylinux2014": 17, "manylinux2010": 12, "manylinux1": 5}
     HEADER = "# ipm: "
+    # The options that say where to find packages
+    SOURCE_OPTION = re.compile(r"(-i|-f|--index-url|--extra-index-url|--find-links|--trusted-host|--no-index)\b")
 
     def expand_platform(platform):
         """Returns every platform tag that installs on platform, best first, and its marker values."""
@@ -201,7 +256,14 @@ ClassMethod ExecutePython(
         return {tag: rank for rank, tag in reversed(list(enumerate(found)))}
 
     def file_name(wheel):
-        return wheel.name or unquote(os.path.basename(wheel.path or urlparse(wheel.url).path))
+        return getattr(wheel, "name", None) or unquote(os.path.basename(wheel.path or urlparse(wheel.url).path))
+
+    def wheels_of(package):
+        """The package's wheels, including one that requirements.txt gives as a URL"""
+        found = list(package.wheels or [])
+        if package.archive and file_name(package.archive).endswith(".whl"):
+            found.append(package.archive)
+        return found
 
     def wheel_info(path):
         name, version, _, tag_set = parse_wheel_filename(os.path.basename(path)[:-4] + ".whl")
@@ -211,6 +273,12 @@ ClassMethod ExecutePython(
         return min((ranks[t] for t in parse_wheel_filename(name)[3] if t in ranks), default=None)
 
     def read_lock(module):
+        # Imported here because installing never reads a lock file, and an older packaging has no pylock
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        from packaging.pylock import Pylock
         path = module["lock"]
         try:
             with open(path, "rb") as f:
@@ -218,15 +286,30 @@ ClassMethod ExecutePython(
         except Exception as ex:
             raise ValueError("Cannot read %s: %s" % (path, ex))
 
-    def read_requirements(path):
+    def anchor(line, folder, root):
+        """Makes a relative path in line absolute, because the line gets copied to a file in another folder."""
+        option = re.match(r"(-c|--constraint|-f|--find-links)[\s=]*(.+)", line)
+        if line.startswith("-") and not option:
+            return line
+        value = option[2].strip("'\"") if option else re.split(r"\s*(?:\[|;|\s--)", line)[0]
+        # pip looks for a constraints file beside the file that names it, and for a wheel in the current folder
+        for base in ([folder, root] if option else [root]):
+            path = os.path.abspath(os.path.join(base, value))
+            if os.path.exists(path):
+                return '%s "%s"' % (option[1], path.replace("\\", "/")) if option else path + line[len(value):]
+        return line
+
+    def read_requirements(path, root=None):
         """Yields each line of a requirements file and the files it includes, with its parsed requirement or None."""
+        folder = os.path.dirname(path)
+        root = root or folder
         with open(path, encoding="utf-8-sig") as f:
             text = re.sub(r"\\\r?\n", " ", f.read())
         for line in text.splitlines():
             line = re.sub(r"(^|\s)#.*$", "", line).strip()
             include = re.match(r"(?:-r|--requirement)[\s=]*(.+)", line)
             if include:
-                yield from read_requirements(os.path.join(os.path.dirname(path), include[1].strip()))
+                yield from read_requirements(os.path.join(folder, include[1].strip().strip("'\"")), root)
             elif line:
                 requirement = None
                 if not line.startswith("-"):
@@ -234,7 +317,7 @@ ClassMethod ExecutePython(
                         requirement = Requirement(re.split(r"\s--", line)[0].strip())
                     except InvalidRequirement:
                         pass
-                yield line, requirement
+                yield line if requirement else anchor(line, folder, root), requirement
 
     def direct_requirements(module, target):
         if module["requirements"]:
@@ -333,20 +416,19 @@ ClassMethod ExecutePython(
         write_lines(lock, re.sub(r'\burl = "(file:[^"]+)"', replace, text).splitlines())
         return {}
 
-    def select(module, targets, workDir, sources):
+    def source_options(path):
+        return [line for line, _ in read_requirements(path) if SOURCE_OPTION.match(line)]
+
+    def select(module, targets, workDir, sources, exported=()):
         lock = read_lock(module)
-        # Only the options that say where to find packages, since the lock file decides everything else
-        options = []
-        if module["requirements"]:
-            options = [line for line, _ in read_requirements(module["requirements"])
-                       if re.match(r"(-i|-f|--index-url|--extra-index-url|--find-links|--trusted-host|--no-index)\b", line)]
+        options = source_options(module["requirements"]) if module["requirements"] else []
         gaps, files, copies, done = [], [], [], set()
         for number, target in enumerate(targets):
             ranks, lines = wheel_tags(target), []
             for package in lock.packages:
                 if not lock_applies(package.marker, target, lock):
                     continue
-                ranked = [(rank(file_name(w), ranks), i, w) for i, w in enumerate(package.wheels or [])]
+                ranked = [(rank(file_name(w), ranks), i, w) for i, w in enumerate(wheels_of(package))]
                 ranked = [r for r in ranked if r[0] is not None]
                 if not ranked:
                     gaps.append("%s %s has no wheel for %s (needed by %s)" % (package.name, package.version or "", target["label"], module["name"]))
@@ -359,12 +441,17 @@ ClassMethod ExecutePython(
                 if name in sources:
                     copies.append(sources[name])
                 elif wheel.path:
-                    copies.append(os.path.join(os.path.dirname(module["lock"]), wheel.path))
+                    path = os.path.normpath(os.path.join(os.path.dirname(module["lock"]), wheel.path))
+                    found = [p for p in [path] + [os.path.join(d, name) for d in exported] if os.path.exists(p)]
+                    if not found:
+                        raise ValueError("%s asks for %s, which does not exist." % (module["lock"], path))
+                    copies.append(found[0])
                 else:
                     digest = wheel.hashes.get("sha256")
                     if not digest:
                         raise ValueError("%s has no sha256 hash for %s." % (module["lock"], name))
-                    lines.append("%s==%s --hash=sha256:%s" % (package.name, package.version, digest))
+                    source = " @ " + wheel.url if wheel is package.archive else "==%s" % package.version
+                    lines.append("%s%s --hash=sha256:%s" % (package.name, source, digest))
             if lines:
                 path = os.path.join(workDir, "download-%s-%d.txt" % (module["name"], number))
                 write_lines(path, options + lines)
@@ -381,11 +468,13 @@ ClassMethod ExecutePython(
         lines = [HEADER + json.dumps(header)]
         for package in lock.packages:
             marker = pip_marker(package, lock, targets)
-            if marker is None or package.version is None or not package.wheels:
+            wheels = wheels_of(package)
+            if marker is None or not wheels:
                 continue
-            hashes = [w.hashes["sha256"] for w in package.wheels if "sha256" in w.hashes]
-            hashes += declared.get((canonicalize_name(package.name), package.version), [])
-            lines.append("%s==%s%s%s" % (package.name, package.version, marker, "".join(" --hash=sha256:" + h for h in dict.fromkeys(hashes))))
+            version = package.version or wheel_info(file_name(wheels[0]))[1]
+            hashes = [w.hashes["sha256"] for w in wheels if "sha256" in w.hashes]
+            hashes += declared.get((canonicalize_name(package.name), version), [])
+            lines.append("%s==%s%s%s" % (package.name, version, marker, "".join(" --hash=sha256:" + h for h in dict.fromkeys(hashes))))
         write_lines(out, lines)
         return {}
 
@@ -464,6 +553,11 @@ ClassMethod ExecutePython(
         header = json.loads(first[len(HEADER):]) if first.startswith(HEADER) else {}
         return {"covers": covers(header.get("requires-python"), header.get("environments"), [default_environment()])}
 
+    def write_options(file, out):
+        lines = source_options(file)
+        write_lines(out, lines)
+        return {"hasOptions": bool(lines)}
+
     def write_pins(lock, out):
         write_lines(out, pins(read_lock({"lock": lock})))
         return {}
@@ -474,10 +568,12 @@ ClassMethod ExecutePython(
 
     operations = {
         "declared": declared, "targets": make_targets, "check": check, "pins": write_pins, "relocate": relocate, "select": select, "locked": locked,
-        "requirements": requirements, "complete": complete, "conflicts": conflicts, "covers": file_covers,
+        "requirements": requirements, "complete": complete, "conflicts": conflicts, "covers": file_covers, "options": write_options,
     }
     try:
         return json.dumps({"result": operations[operation](**json.loads(input))})
+    except ImportError as ex:
+        return json.dumps({"missing": str(ex)})
     except (OSError, ValueError) as ex:
         return json.dumps({"error": str(ex)})
 }

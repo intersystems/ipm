@@ -30,6 +30,7 @@ Method WriteFile(
     quit path
 }
 
+/// Runs an operation of the class under test.
 ClassMethod Execute(
 	operation As %String,
 	input As %DynamicObject) As %DynamicAbstractObject
@@ -37,6 +38,7 @@ ClassMethod Execute(
     quit ##class(%IPM.Python.Dependencies).Execute(operation, input)
 }
 
+/// Returns the export targets for every combination of versions and platforms.
 ClassMethod GetTargets(
 	versions As %DynamicArray,
 	platforms As %DynamicArray) As %DynamicArray
@@ -44,6 +46,7 @@ ClassMethod GetTargets(
     quit ..Execute("targets", {"versions": (versions), "platforms": (platforms)})
 }
 
+/// Returns a module's description without declared wheels.
 ClassMethod GetModule(
 	requirements As %String = "",
 	lock As %String = "") As %DynamicObject
@@ -120,6 +123,7 @@ Method TestSelectWheels()
     do $$$AssertEquals(result.gaps.%Get(0), "native 2.0 has no wheel for Python 3.10 on macos-arm64 (needed by app)")
 }
 
+/// Returns the contents of a small text file.
 ClassMethod ReadFile(path As %String) As %String
 {
     set stream = ##class(%Stream.FileCharacter).%New()
@@ -151,6 +155,58 @@ Method TestOutdatedLock()
     set errors = ..Execute("check", input).errors
     do $$$AssertEquals(errors.%Size(), 1)
     do $$$AssertTrue(errors.%Get(0) [ "asks for windows-only>1, but it locks 1.0")
+}
+
+/// Requirements are copied to a file in another folder, so the relative paths in them become absolute.
+Method TestRelativePaths()
+{
+    do ..WriteFile("limits.txt", "six<1.17")
+    do ..WriteFile("local-1.0-py3-none-any.whl", "")
+    set requirements = ..WriteFile("requirements.txt", "-c limits.txt", "--find-links=.", "--extra-index-url https://example.invalid/simple", "./local-1.0-py3-none-any.whl", "six")
+    set out = ..Directory _ "out.txt"
+    set input = {"modules": [(..GetModule(requirements))], "target": (..GetTargets([], []).%Get(0)), "extra": [], "out": (out)}
+    do ..Execute("requirements", input)
+    set text = ..ReadFile(out)
+    do $$$AssertTrue(text [ ("-c """ _ $translate(..Directory, "\", "/") _ "limits.txt"""), "The constraints file has a full path")
+    do $$$AssertNotTrue(text [ "--find-links=.", "The wheel folder has a full path")
+    do $$$AssertTrue(text [ (..Directory _ "local-1.0-py3-none-any.whl"), "The wheel has a full path")
+    do $$$AssertTrue(text [ "--extra-index-url https://example.invalid/simple", "A URL is unchanged")
+
+    do $$$AssertTrue(..Execute("options", {"file": (requirements), "out": (out)}).hasOptions)
+    set text = ..ReadFile(out)
+    do $$$AssertTrue((text [ "--extra-index-url") && (text [ "--find-links") && (text '[ "six") && (text '[ "limits"), "Only the options that say where to find packages are kept")
+}
+
+/// The files that requirements.txt includes are found, except those outside the module's folder.
+Method TestIncludedFiles()
+{
+    $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(..Directory _ "sub"))
+    do ..WriteFile("requirements.txt", "-r sub/more.txt  # comment", "--constraint=limits.txt", "-r ../outside.txt", "-r https://example.invalid/r.txt", "six")
+    do ..WriteFile("sub/more.txt", "-c ../limits.txt", "-r ./deep.txt", "-r more.txt")
+    do ..WriteFile("sub/deep.txt", "lune")
+    do ##class(%IPM.Python.Dependencies).GetIncludedFiles(..Directory, "requirements.txt", .found)
+    set list = ""
+    set file = $order(found(""))
+    while file '= "" {
+        set list = list _ $listbuild(file)
+        set file = $order(found(file))
+    }
+    do $$$AssertEquals($listtostring(list), "limits.txt,sub/deep.txt,sub/more.txt")
+}
+
+/// A lock file gives a requirement on a URL as an archive instead of as wheels.
+Method TestWheelFromUrl()
+{
+    set url = "https://example.invalid/direct-1.0-py3-none-any.whl"
+    set lock = ..WriteFile("pylock.toml", "lock-version = ""1.0""", "created-by = ""test""", "[[packages]]", "name = ""direct""", "archive = { url = """ _ url _ """, hashes = { sha256 = ""00"" } }")
+    set module = ..GetModule(, lock)
+    set targets = ..GetTargets(["3.12"], ["windows-x86_64"])
+    set result = ..Execute("select", {"module": (module), "targets": (targets), "workDir": (..Directory), "sources": {}})
+    do $$$AssertEquals(result.gaps.%Size(), 0)
+    do $$$AssertTrue(..ReadFile(result.files.%Get(0).path) [ ("direct @ " _ url _ " --hash=sha256:00"), "Downloaded from its URL")
+    set out = ..Directory _ "locked-requirements.txt"
+    do ..Execute("locked", {"module": (module), "targets": (targets), "out": (out)})
+    do $$$AssertTrue(..ReadFile(out) [ "direct==1.0 --hash=sha256:00", "Installed by version")
 }
 
 Method TestLockedRequirements()

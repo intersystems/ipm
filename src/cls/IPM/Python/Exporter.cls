@@ -17,6 +17,9 @@ Include %IPM.Formatting
 Class %IPM.Python.Exporter Extends %RegisteredObject
 {
 
+/// Longest list of problems to put in an error. IRIS cuts the text of an error status at between 3000 and 4000 characters.
+Parameter MAXERRORLENGTH = 3000;
+
 /// Descriptions of the modules in the package that have Python dependencies
 Property Packaged As %DynamicArray [ Private ];
 
@@ -168,7 +171,7 @@ Method Run() [ Internal ]
     do ..WarnUnpackagedConflicts()
 }
 
-/// Copies the module's requirements.txt and pylock.toml, and what <method>Run</method> collected for it, into directory.
+/// Copies the module's own files, as <method>CopySourceFiles</method> does, and what <method>Run</method> collected for it, into directory.
 Method CopyTo(
 	module As %IPM.Storage.Module,
 	directory As %String) [ Internal ]
@@ -181,7 +184,7 @@ Method CopyTo(
     }
 }
 
-/// Copies the module's requirements.txt and pylock.toml into directory.
+/// Copies the module's requirements.txt, the files it includes, and pylock.toml into directory.
 ClassMethod CopySourceFiles(
 	module As %IPM.Storage.Module,
 	directory As %String) [ Internal ]
@@ -190,10 +193,15 @@ ClassMethod CopySourceFiles(
         quit
     }
     for name = "requirements.txt", "pylock.toml" {
-        set source = ##class(%File).Construct(module.Root, name)
-        if ##class(%File).Exists(source) {
-            do ##class(%IPM.Utils.File).StageResourceFile(name, source, ##class(%File).Construct(directory, name))
+        if ##class(%File).Exists(##class(%File).Construct(module.Root, name)) {
+            set files(name) = ""
         }
+    }
+    do ##class(%IPM.Python.Dependencies).GetIncludedFiles(module.Root, "requirements.txt", .files)
+    set name = $order(files(""))
+    while name '= "" {
+        do ##class(%IPM.Utils.File).StageResourceFile(name, ##class(%File).Construct(module.Root, name), ##class(%File).Construct(directory, name))
+        set name = $order(files(name))
     }
 }
 
@@ -209,7 +217,8 @@ Method GetWheelsDirectory(name As %String) As %String [ Private ]
     quit ##class(%File).NormalizeDirectory(##class(%File).Construct(..GetModuleDirectory(name), ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY))
 }
 
-/// Throws one error that lists every problem below summary. Does nothing if there are none.
+/// Throws one error that lists the problems below summary. Does nothing if there are none.
+/// An error status has a limited length, so a list that does not fit is written out in full first.
 ClassMethod ThrowProblems(
 	summary As %String,
 	problems As %DynamicArray) [ Private ]
@@ -217,10 +226,15 @@ ClassMethod ThrowProblems(
     if problems.%Size() = 0 {
         quit
     }
-    set message = summary
+    set list = ""
     set iterator = problems.%GetIterator()
     while iterator.%GetNext(, .problem) {
-        set message = message _ $char(13, 10) _ "  " _ problem
+        set list = list _ $char(13, 10) _ "  " _ problem
+    }
+    set message = summary _ list
+    if (problems.%Size() > 1) && ($length(message) > ..#MAXERRORLENGTH) {
+        write !, message
+        set message = summary _ " " _ problems.%Size() _ " problems, all listed above. The first are:" _ $extract(list, 1, ..#MAXERRORLENGTH) _ "..."
     }
     $$$ThrowStatus($$$ERROR($$$GeneralError, message))
 }
@@ -241,7 +255,6 @@ Method FindUv() As %List [ Private ]
     set uv = ""
     set pointer = 0
     while (uv = "") && $listnext(candidates, pointer, candidate) {
-        kill output
         set output = ##class(%Stream.TmpCharacter).%New()
         if $$$ISOK(##class(%IPM.Utils.Module).RunCommand(..WorkDirectory, candidate _ $listbuild("--version"), .output, .output)) {
             set uv = candidate
@@ -318,11 +331,15 @@ Method RunUv(
 Method CollectLocked(modules As %DynamicArray) [ Private ]
 {
     set sources = {}
+    set exported = []
     set iterator = ..Packaged.%GetIterator()
     while iterator.%GetNext(, .module) {
         set wheels = module.wheels.%GetIterator()
         while wheels.%GetNext(, .wheel) {
             do sources.%Set(##class(%File).GetFilename(wheel.path), wheel.path)
+        }
+        if module.root '= "" {
+            do exported.%Push(##class(%File).Construct(module.root, ##class(%IPM.Python.Dependencies).#WHEELSDIRECTORY))
         }
     }
 
@@ -330,7 +347,7 @@ Method CollectLocked(modules As %DynamicArray) [ Private ]
     set gaps = []
     set iterator = modules.%GetIterator()
     while iterator.%GetNext(.i, .module) {
-        set input = {"module": (module), "targets": (..Targets), "workDir": (..WorkDirectory), "sources": (sources)}
+        set input = {"module": (module), "targets": (..Targets), "workDir": (..WorkDirectory), "sources": (sources), "exported": (exported)}
         set selected(i) = ##class(%IPM.Python.Dependencies).Execute("select", input)
         set gapIterator = selected(i).gaps.%GetIterator()
         while gapIterator.%GetNext(, .gap) {

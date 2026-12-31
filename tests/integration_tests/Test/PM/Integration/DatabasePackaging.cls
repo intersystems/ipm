@@ -734,9 +734,6 @@ Method TestUpdateWithChangedDependencyTree()
 /// lune wheel is installed when the package is.
 Method TestPythonDependencyPackaging()
 {
-    // Capture module dirs before NS switch — GetModuleDir uses ^UnitTestRoot which is only set here
-    set mixedModuleDir = ..GetModuleDir("db-packaging", "module-with-mixed-python")
-
     set packagingNS = ..GetOrCreateSharedNS2()
     new $namespace
     set $namespace = packagingNS
@@ -755,7 +752,7 @@ Method TestPythonDependencyPackaging()
         do $$$AssertNotTrue(##class(%Library.File).DirectoryExists(##class(%Library.File).Construct(noExportDir, name)), "No " _ name _ " folder with -export-python-deps 0")
     }
 
-    // Runtime install: PythonWheel.OnPhase("Initialize") fires (no Database.cls override)
+    // The install's Initialize phase installs both wheels
     do ..PurgePythonPackage("lune")
     do ..PurgePythonPackage("pycparser")
     do ..InstallDatabasePackage("TESTDBPYWHLINS", defaultPkg)

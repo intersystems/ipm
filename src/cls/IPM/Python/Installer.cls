@@ -9,7 +9,8 @@ Class %IPM.Python.Installer Extends %RegisteredObject [ Abstract ]
 /// <li>All together from the package's own wheels, without the network.</li>
 /// <li>If those are not enough, one declared wheel at a time and then the requirements, using the network.</li>
 /// </ol>
-/// Only the install, load and update commands install requirements. -bypass-py-deps skips step 2's requirements.
+/// Only the install, load and update commands install requirements. -bypass-py-deps skips step 2's requirements, but a
+/// declared wheel in step 2 can still use the network for what it depends on.
 /// A declared wheel with its own ExtraPipFlags is left to its resource processor.
 ClassMethod Install(
 	module As %IPM.Storage.Module,
@@ -27,7 +28,16 @@ ClassMethod Install(
     if isInstalling {
         set requirements = description.requirements
         if hasExported {
-            set requirements = ..ChooseRequirements(exportedDir, requirements)
+            try {
+                set requirements = ..ChooseRequirements(exportedDir, requirements)
+            } catch ex {
+                if 'bypass {
+                    throw ex
+                }
+                // -bypass-py-deps asks to install the module without its Python dependencies when the package cannot provide them.
+                write !, $$$FormattedLine($$$Yellow, "WARNING: Skipping the Python requirements of " _ module.Name _ ". " _ $system.Status.GetErrorText(ex.AsStatus()))
+                set requirements = ""
+            }
         }
     }
     set offlineRequirements = $select(bypass && 'hasExported: "", 1: requirements)
@@ -43,7 +53,7 @@ ClassMethod Install(
         if $$$ISERR(sc) {
             set message = "The wheels in the package of " _ module.Name _ " cannot provide all of its Python dependencies on this instance."
             if bypass && hasExported {
-                set message = message _ " They were not installed, because -bypass-py-deps is set."
+                set message = message _ " Its requirements were not installed, because -bypass-py-deps is set."
             } else {
                 set message = message _ " Using the network for the rest."
             }
@@ -55,7 +65,7 @@ ClassMethod Install(
         }
     }
     if (requirements '= "") && 'bypass {
-        do ..InstallRequirements(module, requirements, .params)
+        do ..InstallRequirements(description, requirements, .params)
     }
 }
 
@@ -149,23 +159,37 @@ ClassMethod HandlesResource(resource As %IPM.Storage.ResourceReference) As %Bool
     quit ##class(%File).Exists(resource.Processor.GetWheelPath())
 }
 
-/// Installs a requirements file using the network. Throws if pip fails.
+/// Installs a requirements file using the network and the package's own wheels. Throws if pip fails.
+/// The locked requirements do not say where to find packages, so that comes from requirements.txt.
 ClassMethod InstallRequirements(
-	module As %IPM.Storage.Module,
+	description As %DynamicObject,
 	requirements As %String,
 	ByRef params) [ Private ]
 {
-    set prefix = "[" _ $namespace _ "|" _ module.Name _ "]" _ $char(9) _ "requirements.txt "
+    set prefix = "[" _ $namespace _ "|" _ description.name _ "]" _ $char(9) _ "requirements.txt "
     write !, prefix, "START"
+    set optionsFile = ""
+    set sc = $$$OK
     try {
-        set extra = ..GetExtraPipFlags(.params)
-        set args = $listbuild("install", "-r", requirements, "--python-version", ..GetPythonVersion(), "--only-binary=:all:") _ extra
-        do ..PipInstall(args, module.Root, .params, 1)
+        set args = $listbuild("install", "-r", requirements)
+        if (requirements '= description.requirements) && (description.requirements '= "") {
+            set optionsFile = ##class(%File).TempFilename("txt")
+            if ##class(%IPM.Python.Dependencies).Execute("options", {"file": (description.requirements), "out": (optionsFile)}).hasOptions {
+                set args = args _ $listbuild("-r", optionsFile)
+            }
+        }
+        set args = args _ $listbuild("--python-version", ..GetPythonVersion(), "--only-binary=:all:")
+        set args = args _ ##class(%IPM.Python.Dependencies).GetFindLinks(description) _ ..GetExtraPipFlags(.params)
+        do ..PipInstall(args, description.root, .params, 1)
     } catch ex {
-        write !, prefix, "FAILURE"
-        throw ex
+        set sc = ex.AsStatus()
     }
-    write !, prefix, "SUCCESS"
+    if optionsFile '= "" {
+        // Only a small temporary file is left behind if this fails.
+        do ##class(%File).Delete(optionsFile)
+    }
+    write !, prefix, $select($$$ISOK(sc): "SUCCESS", 1: "FAILURE")
+    $$$ThrowOnError(sc)
 }
 
 /// Runs pip install into the instance's shared Python folder. Throws if pip fails.
@@ -184,10 +208,10 @@ ClassMethod PipInstall(
     $$$ThrowOnError(##class(%IPM.Utils.Module).PipInstall(args, target, quiet, verbose, cwd, .params, isOptional))
 }
 
-/// Returns the flags from -extra-pip-flags as a list.
+/// Returns the flags from -extra-pip-flags as a list, without the empty items that repeated spaces would give.
 ClassMethod GetExtraPipFlags(ByRef params) As %List [ Internal ]
 {
-    quit $listfromstring($zstrip($get(params("ExtraPipFlags")), "<>WC"), " ")
+    quit $listfromstring($zstrip($get(params("ExtraPipFlags")), "<=>W"), " ")
 }
 
 /// Returns the full Python version of this instance, such as 3.12.3.
