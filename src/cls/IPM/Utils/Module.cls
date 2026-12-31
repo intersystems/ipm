@@ -934,25 +934,25 @@ ClassMethod GetModuleListExecute(
             // List one version per module: the newest this platform can install. When showing all
             // versions, a module with no such version is listed with its newest one.
             set platformVersion = $$$CurrentPlatformVersion
-            set listedModules = ##class(%Library.ArrayOfObjects).%New()
+            kill listedModules
             for i=1:1:tList.Count() {
                 set tMod = tList.GetAt(i)
                 set isCompatible = tMod.IsCompatibleWithPlatform(platformVersion)
                 if 'pShowAllVersions && 'isCompatible {
                     continue
                 }
-                set listed = listedModules.GetAt(tMod.Name)
+                set listed = $get(listedModules(tMod.Name))
                 if $isobject(listed) {
                     set isListedCompatible = listed.IsCompatibleWithPlatform(platformVersion)
                     if (isListedCompatible && 'isCompatible) || ((isListedCompatible = isCompatible) && 'tMod.Version.Follows(listed.Version)) {
                         continue
                     }
                 }
-                do listedModules.SetAt(tMod,tMod.Name)
+                set listedModules(tMod.Name) = tMod
             }
             set moduleName = ""
             for {
-                set tMod = listedModules.GetNext(.moduleName)
+                set moduleName = $order(listedModules(moduleName), 1, tMod)
                 if (moduleName = "") {
                     quit
                 }

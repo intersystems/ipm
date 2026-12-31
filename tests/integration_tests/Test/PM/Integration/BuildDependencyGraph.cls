@@ -466,28 +466,32 @@ Method TestRepositorySearchReturnsCandidatesAcrossRepositories()
     set sc = ##class(%IPM.Main).Shell("repo -n " _ secondaryRepo _ " -fs -path " _ secondaryRoot)
     do $$$AssertStatusOK(sc, "Created the secondary filesystem repository.")
 
-    set criteria = ##class(%IPM.Repo.SearchCriteria).%New()
-    set criteria.Name = "backtracking-d"
-    set $PROPERTY(criteria, "AllVersions") = 0
-    set sc = ##class(%IPM.Repo.Utils).SearchRepositoriesForModule(criteria, .results)
-    do $$$AssertStatusOK(sc, "Cross-repository search succeeded.")
-    do $$$AssertEquals(results.Count(), 4, "Search returns every version from both repositories.")
-    if (results.Count() = 4) {
-        set candidate = results.GetAt(1)
-        do $$$AssertEquals(candidate.VersionString, "3.9.0", "Highest version from the secondary repo is first.")
-        do $$$AssertEquals(candidate.ServerName, secondaryRepo, "Highest version retains its source repository.")
+    try {
+        set criteria = ##class(%IPM.Repo.SearchCriteria).%New()
+        set criteria.Name = "backtracking-d"
+        set $PROPERTY(criteria, "AllVersions") = 0
+        set sc = ##class(%IPM.Repo.Utils).SearchRepositoriesForModule(criteria, .results)
+        do $$$AssertStatusOK(sc, "Cross-repository search succeeded.")
+        do $$$AssertEquals(results.Count(), 4, "Search returns every version from both repositories.")
+        if (results.Count() = 4) {
+            set candidate = results.GetAt(1)
+            do $$$AssertEquals(candidate.VersionString, "3.9.0", "Highest version from the secondary repo is first.")
+            do $$$AssertEquals(candidate.ServerName, secondaryRepo, "Highest version retains its source repository.")
 
-        set candidate = results.GetAt(2)
-        do $$$AssertEquals(candidate.VersionString, "3.8.0", "Next-highest version from the primary repo is second.")
-        do $$$AssertEquals(candidate.ServerName, ..#REPONAME, "Next-highest version retains its source repository.")
+            set candidate = results.GetAt(2)
+            do $$$AssertEquals(candidate.VersionString, "3.8.0", "Next-highest version from the primary repo is second.")
+            do $$$AssertEquals(candidate.ServerName, ..#REPONAME, "Next-highest version retains its source repository.")
 
-        set candidate = results.GetAt(3)
-        do $$$AssertEquals(candidate.VersionString, "3.8.0", "Equal versions from the second repository follow the primary repository.")
-        do $$$AssertEquals(candidate.ServerName, secondaryRepo, "Equal-version repository precedence is retained.")
+            set candidate = results.GetAt(3)
+            do $$$AssertEquals(candidate.VersionString, "3.8.0", "Equal versions from the second repository follow the primary repository.")
+            do $$$AssertEquals(candidate.ServerName, secondaryRepo, "Equal-version repository precedence is retained.")
 
-        set candidate = results.GetAt(4)
-        do $$$AssertEquals(candidate.VersionString, "3.7.0", "Lowest matching version remains available.")
-        do $$$AssertEquals(candidate.ServerName, ..#REPONAME, "Lowest version retains its source repository.")
+            set candidate = results.GetAt(4)
+            do $$$AssertEquals(candidate.VersionString, "3.7.0", "Lowest matching version remains available.")
+            do $$$AssertEquals(candidate.ServerName, ..#REPONAME, "Lowest version retains its source repository.")
+        }
+    } catch e {
+        do $$$AssertStatusOK(e.AsStatus(), "Cross-repository search ran without errors.")
     }
 
     do $$$AssertStatusOK(##class(%IPM.Main).Shell("repo -delete -name " _ secondaryRepo), "Deleted the secondary filesystem repository.")

@@ -23,7 +23,7 @@ Method ListModules(pSearchCriteria As %IPM.Repo.SearchCriteria) As %ListOfObject
         while ($listnext(tVersionList,tPointer,tVersion)) {
             set tCandidate = tModule.%ConstructClone(1)
             set tCandidate.VersionString = tVersion
-            do tCandidates.Insert(tCandidate)
+            $$$ThrowOnError(tCandidates.Insert(tCandidate))
         }
     }
     return tCandidates

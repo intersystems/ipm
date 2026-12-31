@@ -56,19 +56,15 @@ Method ListModules(pSearchCriteria As %IPM.Repo.SearchCriteria) As %ListOfObject
         set tIter = tRes.%GetIterator()
 
         while tIter.%GetNext(.key, .item) {
-            set allVersionsString = ""
-            if (item.allVersions) {
-                set tIterVer = item.allVersions.%GetIterator()
-                while tIterVer.%GetNext(.key, .version) {
-                    set allVersionsString = allVersionsString_$listbuild(version)
-                }
+            // Some registries omit the aggregate field while returning every version.
+            set summaryVersions = item.allVersions
+            if '$isobject(summaryVersions) || (summaryVersions.%Size() = 0) {
+                set summaryVersions = item.versions
             }
-            if (allVersionsString = "") {
-                // Some registries omit the aggregate field while returning every version.
-                set tIterVer = item.versions.%GetIterator()
-                while tIterVer.%GetNext(.key, .version) {
-                    set allVersionsString = allVersionsString_$listbuild(version)
-                }
+            set allVersionsString = ""
+            set tIterVer = summaryVersions.%GetIterator()
+            while tIterVer.%GetNext(.key, .version) {
+                set allVersionsString = allVersionsString_$listbuild(version)
             }
             set tIterVer = item.versions.%GetIterator()
             while tIterVer.%GetNext(.verkey, .version) {

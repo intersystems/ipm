@@ -25,7 +25,8 @@ Method TestEverything()
       do $$$AssertEquals(firstResult.VersionString, "2.0.0", "Highest remote version is first.")
       do $$$AssertTrue(firstResult.AllVersions [ "1.1.4", "Remote candidates retain the version summary.")
       set lastResult = remoteResults.GetAt(11)
-      do $$$AssertEquals(lastResult.VersionString, "0.0.1+snapshot", "Lowest remote version is last.")
+      // Other test classes publish HS.JSON 0.0.1+snapshot to the shared registry
+      do $$$AssertEquals($piece(lastResult.VersionString, "+"), "0.0.1", "Lowest remote version is last.")
     }
 
 		#; // Get annotations for local module XDATA blocks; put into array by module (XDATA) name.
