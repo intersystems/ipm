@@ -26,7 +26,7 @@ jobs:
         run: |
           cd wheels
           rm -f *.whl
-          python3 -m pip wheel --no-deps -r requirements.txt
+          python3 -m pip download --no-deps --only-binary=:all: --platform any -r requirements.txt
 
       - name: Validate wheels
         run: |

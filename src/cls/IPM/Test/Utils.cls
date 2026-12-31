@@ -280,4 +280,27 @@ ClassMethod CloseConnectionsForNamespace(pNamespace As %String) As %Status
     quit tStatus
 }
 
+/// Writes a wheel without code into directory and returns its path. requires has Requires-Dist lines.
+ClassMethod WriteWheel(
+	directory As %String,
+	fileName As %String,
+	requires As %String = "") As %String [ Language = python ]
+{
+    import os, zipfile
+    os.makedirs(directory, exist_ok=True)
+    name, version, tag = fileName[:-4].split("-", 2)
+    info = "%s-%s.dist-info/" % (name, version)
+    files = {
+        name + ".py": "",
+        info + "METADATA": "Metadata-Version: 2.1\nName: %s\nVersion: %s\n%s" % (name, version, "".join("Requires-Dist: %s\n" % r for r in requires.split("|") if r)),
+        info + "WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: %s\n" % tag,
+    }
+    files[info + "RECORD"] = "".join("%s,,\n" % f for f in [*files, info + "RECORD"])
+    path = os.path.join(directory, fileName)
+    with zipfile.ZipFile(path, "w") as wheel:
+        for file, text in files.items():
+            wheel.writestr(file, text)
+    return path
+}
+
 }

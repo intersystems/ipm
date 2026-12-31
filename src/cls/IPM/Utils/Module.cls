@@ -2554,13 +2554,15 @@ ClassMethod RunCommand(
 /// Runs `pip install` into target. pipArgs is the argument $list following
 /// the pip caller, starting with "install"; -t is inserted after it, so a -t
 /// in pipArgs takes precedence.
+/// quiet hides pip's output unless it fails. hideFailure puts it in the returned status instead, for a caller with another way to install.
 ClassMethod PipInstall(
 	pipArgs As %List,
 	target As %String,
 	quiet As %Boolean = 0,
 	verbose As %Boolean = 0,
 	cwd As %String = "",
-	ByRef params) As %Status
+	ByRef params,
+	hideFailure As %Boolean = 0) As %Status
 {
     set sc = $$$OK
     try {
@@ -2583,9 +2585,23 @@ ClassMethod PipInstall(
             set runStatus = ..RunCommand(cwd, command, .pipOutput, .pipOutput)
             if $$$ISERR(runStatus) {
                 // pip's own diagnostics are what explains a failed install, so let them through the suppression
-                do pipOutput.Rewind()
-                while 'pipOutput.AtEnd {
-                    write !,pipOutput.ReadLine()
+                if hideFailure {
+                    $$$ThrowOnError(pipOutput.Rewind())
+                    set text = ""
+                    while 'pipOutput.AtEnd {
+                        set line = pipOutput.ReadLine(, .readStatus)
+                        $$$ThrowOnError(readStatus)
+                        // The errors come last, and a status has a limited length
+                        set text = $extract(text _ $char(13, 10) _ "  " _ line, *-1000, *)
+                    }
+                    if text '= "" {
+                        $$$ThrowStatus($$$ERROR($$$GeneralError, "pip failed:" _ text))
+                    }
+                } else {
+                    do pipOutput.Rewind()
+                    while 'pipOutput.AtEnd {
+                        write !,pipOutput.ReadLine()
+                    }
                 }
                 $$$ThrowStatus(runStatus)
             }

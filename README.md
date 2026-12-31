@@ -92,6 +92,29 @@ If you install IPM on an instance without the legacy 0.7.x version, IPM is only 
 3. You can load any module that resides in any of the defined repos into IRIS. E.g. here is the way to install webterminal:
 > zpm: USER> install webterminal
 
+## Packaging Python Dependencies
+
+IPM installs the Python packages in a `requirements.txt` beside `module.xml`. To let a package install them without network access, export their wheels into it:
+
+```
+package my-module -export-python-deps
+```
+
+This exports for the Python version and platform of the current instance. Name others to support them all from one package:
+
+```
+package my-module -python-versions 3.10,3.12 -python-platforms linux-x86_64,windows-x86_64
+```
+
+* Platforms are `linux-x86_64`, `linux-arm64`, `windows-x86_64`, `macos-arm64`, or a wheel platform tag such as `manylinux_2_34_x86_64`. The Linux names cover glibc 2.28 (RHEL 8) and later.
+* Packaging fails if a dependency has no wheel for one of the targets, or if modules in the package need conflicting versions. If only an older version has the wheel, ask for that version in `requirements.txt`.
+* Install [uv](https://docs.astral.sh/uv/) on the instance that packages the module. IPM uses it to generate a `pylock.toml`, which records exact versions and hashes. Without uv, IPM falls back to pip, which generates no lock file and cannot resolve every module for another platform. uv does not read pip's configuration, so set `UV_DEFAULT_INDEX` to use a private index.
+* If `pylock.toml` is already beside `module.xml`, IPM uses its versions and needs no uv. Packaging fails if the file leaves out something its packages need.
+* Packaging a module that was installed from a package with exported wheels keeps those wheels. Pass `-export-python-deps` to collect them again.
+* A `requirements.txt` that includes another one by URL needs the network when the package is installed, unless the package has a `pylock.toml`.
+
+Installing the package never needs uv. If none of its wheels fit the instance, IPM warns and uses the network. Pass `-extra-pip-flags "--no-index"` to fail instead of installing `requirements.txt` from the network.
+
 ## To uninstall a module:
 > USER> zpm
 >

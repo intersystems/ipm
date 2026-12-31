@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="python-targets-app.ZPM">
+    <Module>
+      <Name>python-targets-app</Name>
+      <Version>1.0.0</Version>
+      <Description>Needs a compiled wheel, a Windows-only package and python-targets-dep</Description>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Dependencies>
+        <ModuleReference>
+          <Name>python-targets-dep</Name>
+          <Version>1.0.0</Version>
+        </ModuleReference>
+      </Dependencies>
+    </Module>
+  </Document>
+</Export>

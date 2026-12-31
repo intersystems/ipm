@@ -25,10 +25,6 @@ Method OnAfterOneTest() As %Status
     set sc = ##class(%IPM.Main).Shell("repo -delete-all")
     do $$$AssertStatusOK(sc, "Successfully deleted all repositories after test")
     do ..DeletePath(..ExportedPackagesDir())
-    // -export-python-deps downloads requirements.txt wheels into <module root>/wheels
-    do ..DeletePath(..GetModuleDir("python-deps-tests", ..#PackageWithPythonDepsLocation, "wheels"))
-    do ..DeletePath(..GetModuleDir("python-deps-tests", ..#PublishWithPythonDepsLocation, "just-reqs", "wheels"))
-    do ..DeletePath(..GetModuleDir("python-deps-tests", ..#PublishWithPythonDepsLocation, "wheels-and-reqs", "wheels"))
     // GenerateWheel builds inside the fixture's package source and copies the wheel next to its module.xml
     set packageDir = ..GetModuleDir("python-deps-tests", ..#PackageLocation, "modules", "python", "ipm_dummy_package")
     for buildDir = "build", "dist", "ipm_dummy_package.egg-info" {
@@ -187,7 +183,7 @@ Method TestNoWheelAndReqsPresentOffline()
     do $$$AssertStatusNotOK(sc, "Failed to install lune-wheel resource")
 }
 
-/// Package with -export-python-deps should write wheel resources into module.xml
+/// Package with -export-python-deps should include the wheels of requirements.txt
 Method TestPackageWithPythonDeps() As %Status
 {
     do ..PurgePythonPackage("lune")
@@ -213,7 +209,7 @@ Method TestPackageWithPythonDeps() As %Status
     do $$$AssertStatusOK(sc, "Uninstalled module")
 
 
-    set wheels = { "wheels": ["jinja2", "lune", "markupsafe"] }
+    set wheels = { "python-wheels": ["jinja2", "lune", "markupsafe"] }
     do ..AssertWheelFilesExistInPackagedModule(exportTarball, wheels)
 
     set sc = ##class(%IPM.Main).Shell("load -bypass-py-deps "_exportTarball)
@@ -250,7 +246,7 @@ Method TestPackageWithoutPythonDeps() As %Status
     do $$$AssertStatusOK(sc, "Uninstalled module")
 
 
-    set wheels = { "wheels": ["jinja2", "lune", "markupsafe"] }
+    set wheels = { "python-wheels": ["jinja2", "lune", "markupsafe"] }
     do ..AssertWheelFilesExistInPackagedModule(exportTarball, wheels, 0)
 
     set sc = ##class(%IPM.Main).Shell("repo -delete -n localrepo")
@@ -320,20 +316,24 @@ Method PublishTestHandler(
     set sc = ##class(%IPM.Main).Shell("uninstall "_moduleName)
     do $$$AssertStatusOK(sc, "Uninstalled module successfully")
 
+    // Dependencies must come from the published package rather than from source
+    set sc = ##class(%IPM.Main).Shell("uninstall -all")
+    do $$$AssertStatusOK(sc, "Uninstalled the dependencies")
+    set sc = ##class(%IPM.Main).Shell("repo -delete -n localrepo")
+    do $$$AssertStatusOK(sc, "Removed local filesystem repo")
+
     // Install published module from remote repository
     set sc = ##class(%IPM.Main).Shell("install -v remote/"_moduleName)
     do $$$AssertStatusOK(sc, "Successfully installed published module "_moduleName_" from remote repository")
 
     // Confirm wheels were included in packaging/publishing
-    do ..AssertWheelResourcesExistForModule(wheels)
+    do ..AssertWheelsExistForModule(wheels)
 
     // Uninstall the module used for this test
     set sc = ##class(%IPM.Main).Shell("uninstall "_moduleName)
     do $$$AssertStatusOK(sc, "Uninstalled module "_moduleName_" successfully")
 
-    // Remove the repositories used for this test
-    set sc = ##class(%IPM.Main).Shell("repo -delete -n localrepo")
-    do $$$AssertStatusOK(sc, "Removed local filesystem repo")
+    // Remove the repository used for this test
     set sc = ##class(%IPM.Main).Shell("repo -delete -n remote")
     do $$$AssertStatusOK(sc, "Removed remote repo")
 }
@@ -401,37 +401,33 @@ Method AssertWheelFilesExistInPackagedModule(
     }
 }
 
-/// Given an object of <module name>-<wheel list> pairs,
-/// compiles a list of resources for the module and iterates over the wheel list to check if that wheel is a resource of the module
+/// Given an object of <module name>-<wheel list> pairs, asserts that each installed module's root has those wheels,
+/// either declared in module.xml or exported.
 ///
-/// Instead of using resource, checks for a substring. This is because the specific version of dependencies
-/// installed along with requirements.txt can change and we don't want the check to fail if it does so.
-/// This way can just use the package names and not have to worry about extensions changing causing failures.
+/// Checks for a substring because the versions of what requirements.txt brings in can change.
 ///
 /// Ex: wheels = { "module1": ["ansible","pycparser"], "module2":["jinja2", "lune"] }
-Method AssertWheelResourcesExistForModule(wheels As %DynamicObject)
+Method AssertWheelsExistForModule(wheels As %DynamicObject)
 {
     set wheelsIter = wheels.%GetIterator()
     while wheelsIter.%GetNext(.moduleName, .moduleWheels) {
-        set module = ##class(%IPM.Storage.Module).NameOpen(moduleName)
-        set resourceList = ""
-        set key = ""
-        for {
-            set resource = module.Resources.GetNext(.key)
-            quit:key=""
-            set resourceList = resourceList_$listbuild($zconvert(resource.Name, "l"))
+        set module = ##class(%IPM.Storage.Module).NameOpen(moduleName, , .sc)
+        $$$ThrowOnError(sc)
+        if '$isobject(module) {
+            do $$$AssertFailure("Module " _ moduleName _ " is not installed")
+            continue
         }
-
+        set fileList = ""
+        for directory = module.Root, ##class(%File).Construct(module.Root, "wheels"), ##class(%File).Construct(module.Root, "python-wheels") {
+            set file = $zsearch(##class(%File).NormalizeDirectory(directory) _ "*.whl")
+            while file '= "" {
+                set fileList = fileList _ " " _ $zconvert(##class(%File).GetFilename(file), "L")
+                set file = $zsearch("")
+            }
+        }
         set moduleWheelsIter = moduleWheels.%GetIterator()
         while moduleWheelsIter.%GetNext(, .wheel) {
-            for i = 1:1:$listlength(resourceList) {
-                set wheelIsResource = 0
-                if $find($listget(resourceList, i), wheel) {
-                    set wheelIsResource = 1
-                    quit
-                }
-            }
-            do $$$AssertTrue(wheelIsResource, "Wheel resource "_wheel_" is a part of the installed module "_moduleName)
+            do $$$AssertTrue(fileList [ wheel, "The package of " _ moduleName _ " had the wheel " _ wheel)
         }
     }
 }

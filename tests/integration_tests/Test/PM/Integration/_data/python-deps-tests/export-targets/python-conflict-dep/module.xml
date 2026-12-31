@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="python-conflict-dep.ZPM">
+    <Module>
+      <Name>python-conflict-dep</Name>
+      <Version>1.0.0</Version>
+      <Description>Needs an older version of six</Description>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+    </Module>
+  </Document>
+</Export>

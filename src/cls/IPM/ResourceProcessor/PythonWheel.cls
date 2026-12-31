@@ -34,10 +34,7 @@ Method OnPhase(
     try {
         set pResourceHandled = 1
         set verbose = $get(pParams("Verbose"))
-        set root = ..ResourceReference.Module.Root
-        set wheel = ##class(%File).NormalizeDirectory(..Directory, root)
-        set wheel = ##class(%File).NormalizeFilename(..Name, wheel)
-
+        set wheel = ..GetWheelPath()
         if '##class(%File).Exists(wheel) {
             $$$ThrowStatus($$$ERROR($$$GeneralError, "Wheel file """_wheel_""" not found."))
         }
@@ -46,10 +43,8 @@ Method OnPhase(
             write !,"Installing wheel package """_wheel_"""..."
         }
 
-        set target = ##class(%File).NormalizeDirectory("python", ##class(%File).ManagerDirectory())
-        set quiet = ($data(pParams("Verbose")) && (pParams("Verbose") = 0))
         set pipArgs = $listbuild("install", wheel) _ $listfromstring(..ExtraPipFlags, " ")
-        $$$ThrowOnError(##class(%IPM.Utils.Module).PipInstall(pipArgs, target, quiet, verbose, , .pParams))
+        do ##class(%IPM.Python.Installer).PipInstall(pipArgs, , .pParams)
     } catch ex {
         set pResourceHandled = 0
         // Special case: we want the installation of IPM to continue, even if the wheel package fails to install
@@ -65,6 +60,18 @@ Method OnPhase(
     return $$$OK
 }
 
+/// Returns the full path of the wheel file.
+Method GetWheelPath() As %String [ Internal ]
+{
+    quit ##class(%File).Construct(..ResourceReference.Module.Root, ..Directory, ..Name)
+}
+
+/// Returns the path of the wheel file relative to the module's root, with forward slashes.
+Method GetRelativePath() As %String [ Internal ]
+{
+    quit $translate(##class(%File).Construct(..Directory, ..Name), "\", "/")
+}
+
 Method OnExportItem(
 	pFullExportPath As %String,
 	pItemName As %String,
@@ -75,9 +82,7 @@ Method OnExportItem(
     set pItemHandled = 0
     set verbose = $get(pParams("Verbose"))
 
-    set source = ##class(%File).NormalizeDirectory(..Directory, ..ResourceReference.Module.Root)
-    set source = ##class(%File).NormalizeFilename(..Name, source)
-    set source = ##class(%File).NormalizeFilenameWithSpaces(source)
+    set source = ##class(%File).NormalizeFilenameWithSpaces(..GetWheelPath())
 
     set dir = ##class(%File).GetDirectory(pFullExportPath)
     if (##class(%File).Exists(dir)) && ('##class(%File).DirectoryExists(dir)) {
@@ -109,13 +114,19 @@ Method OnStageForDatabasePackage(
     }
     set sc = $$$OK
     try {
-        set sourcePath = ##class(%File).NormalizeFilename(..Name, ##class(%File).NormalizeDirectory(..Directory, ..ResourceReference.Module.Root))
+        set sourcePath = ..GetWheelPath()
         set destPath = ##class(%File).Construct(targetDir, ..Directory, ..Name)
         do ##class(%IPM.Utils.File).StageResourceFile(..ResourceReference.Name, sourcePath, destPath)
     } catch ex {
         set sc = ex.AsStatus()
     }
     quit sc
+}
+
+/// Two modules can declare the same wheel, as each package has its own copy. $char(0) exempts the name from being unique.
+Method OnGetUniqueName(Output pUniqueName)
+{
+    set pUniqueName = $char(0)
 }
 
 Method OnResolveChildren(
