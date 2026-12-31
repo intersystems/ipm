@@ -6,6 +6,9 @@ Parameter REPONAME = "build-dependency-graph";
 
 Method OnBeforeAllTests() As %Status
 {
+    // Repos left by other classes (e.g. the default community registry) would be searched for every dependency
+    set sc = ##class(%IPM.Main).Shell("repo -delete-all")
+    do $$$AssertStatusOK(sc, "Deleted existing repos.")
     // Set up repo once
     set sc = ##class(%IPM.Main).Shell("repo -n "_..#REPONAME_" -fs -path "_..GetModuleDir(..#REPONAME))
     do $$$AssertStatusOK(sc, "Created "_..#REPONAME_" repo successfully.")
@@ -505,12 +508,10 @@ Method TestModuleListPreservesLatestAndAllVersionViews()
         "select Name, Version, AllVersions from %IPM_Utils.Module_GetModuleList(?,?) where Name = ?",
         ..#REPONAME, 1, "backtracking-d")
     do $$$AssertTrue(result.%SQLCODE = 0, "All-version module-list query succeeded.")
-    do $$$AssertTrue(result.%Next(.sc), "All-version module list includes the highest version.")
-    do $$$AssertEquals(result.%Get("Version"), "3.8.0", "Highest version is listed first.")
+    do $$$AssertTrue(result.%Next(.sc), "All-version module list includes backtracking-d.")
+    do $$$AssertEquals(result.%Get("Version"), "3.8.0", "The row is the highest version.")
     do $$$AssertEquals(result.%Get("AllVersions"), "3.8.0, 3.7.0", "Version summary remains available.")
-    do $$$AssertTrue(result.%Next(.sc), "All-version module list includes the lower version.")
-    do $$$AssertEquals(result.%Get("Version"), "3.7.0", "Lower matching version is listed.")
-    do $$$AssertTrue('result.%Next(.sc), "All-version module list emits only matching versions.")
+    do $$$AssertTrue('result.%Next(.sc), "All-version module list emits only one row per module.")
 }
 
 /// When a dependency is pinned to an exact version string (e.g., "1.0.0" not "^1.0.0"),

@@ -78,7 +78,7 @@ Can also specify desired version to update to.
 <modifier name="format" aliases="f" dataAlias="outputformat" value="true" valueList="json,yaml,toon" description="(test and verify only) One-shot output format override for the test result summary. Overrides the persistent default set via 'config set TestReportFormat &lt;format&gt;'. When neither -f nor config is set, the default summary and legacy failure lines are shown. Use 'config delete TestReportFormat' to revert to default." />
 <modifier name="output-file" dataAlias="outputfile" value="true" description="(test and verify only) Path to write full test results to a file. Format is inferred from the file extension (.json, .yaml, .toon, .xml)." />
 <modifier name="export-deps" value="true" valueList="0,1" dataAlias="ExportDependencies" description="If specified, controls whether dependencies are exported. If omitted, defaults to the value of the #EXPORTDEPENDENCIES in lifecycle class. This modifier is only used in &quot;Package&quot; and &quot;Publish&quot; lifecycles." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes during the compile phase. The next sync of the module records them instead." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes during the compile phase. The next sync compares against the hashes last recorded, or records them if there are none." />
 
 </command>
 
@@ -133,14 +133,49 @@ This command is an alias for `module-action module-name test`
 </command>
 
 <command name="package" dataPrefix="D">
+<summary>Packages a module according to its Packaging property.</summary>
 <description>
-This command is an alias for `module-action module-name package`
+This command is an alias for `module-action module-name package`.
+Packages the module according to its Packaging property, which defaults to source packaging (a .tgz of the module's source files). Equivalent to `package-source` unless the module specifies a different Packaging type.
 </description>
 <parameter name="module" required="true" description="Name of module on which to perform package actions" />
 <modifier name="path" aliases="p" dataAlias="Path" value="true" description="the specified path to export package." />
 <modifier name="export-deps" value="true" valueList="0,1" dataAlias="ExportDependencies" description="If specified, controls whether dependencies are exported. If omitted, defaults to the value of the #EXPORTDEPENDENCIES in lifecycle class. This modifier is only used in &quot;Package&quot; and &quot;Publish&quot; lifecycles." />
 <modifier name="export-python-deps" dataAlias="ExportPythonDependencies" dataValue="1" description="If specified, exports Python dependencies. If omitted, defaults to false." />
 <modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="If specified, includes test-scoped resources in the package." />
+</command>
+
+<command name="package-source" dataPrefix="D">
+<description>
+Creates a .tgz archive of module source files. Equivalent to the existing `package` command.
+</description>
+<parameter name="module" required="true" description="Name of module to package" />
+<modifier name="path" aliases="p" dataAlias="Path" value="true" description="Output directory for the .tgz file." />
+<modifier name="export-deps" value="true" valueList="0,1" dataAlias="ExportDependencies" description="Controls whether ObjectScript dependencies are exported." />
+<modifier name="export-python-deps" dataAlias="ExportPythonDependencies" dataValue="1" description="Exports Python dependencies." />
+</command>
+
+<command name="package-database" dataPrefix="D">
+<summary>Packages a module as a copy of the namespace's routines database.</summary>
+<description>
+Creates an IRIS.DAT database package bundled in a .tgz containing IRIS.DAT, module.xml (with SHA-256 checksum), a deps/ directory of dependency manifests, and non-compiled resource files. This module's resource files sit at the archive root and each dependency's sit in deps-files/&lt;name&gt;/.
+The package ships a copy of the namespace's routines database as it currently stands, so it contains all compiled code from every module installed there, not just this module's. Beyond compiling this module's own resources, packaging loads nothing into the namespace unless -include-tests is passed, so load the module and its dependencies before packaging.
+The database is dismounted for the duration of the copy, so the namespace cannot run code while packaging runs. Mirrored databases are not supported.
+</description>
+<parameter name="module" required="true" description="Name of module to package as database" />
+<modifier name="path" aliases="p" dataAlias="Path" value="true" description="Output directory for the .tgz file." />
+<modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="Loads and compiles this module's test resources (Scope=test or Scope=verify, and &lt;UnitTest&gt; directories) into the namespace before the database is copied, so they ship in the package. Requires the module's source." />
+<modifier name="export-python-deps" value="true" valueList="0,1" dataAlias="ExportPythonDependencies" description="Controls whether Python wheels are included in the database package. Defaults to 1 (included). Pass 0 to exclude." />
+<modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
+</command>
+
+<command name="package-studio-project" dataPrefix="D">
+<summary>Packages a module as a Studio project. Deprecated.</summary>
+<description>
+Creates a Studio project package. Deprecated: will be removed in IPM 1.0.0. Equivalent to using `package` on a module with Packaging=studio-project.
+</description>
+<parameter name="module" required="true" description="Name of module to package as Studio project" />
+<modifier name="path" aliases="p" dataAlias="Path" value="true" description="Output directory for the package." />
 </command>
 
 <command name="verify" dataPrefix="D">
@@ -159,6 +194,20 @@ This command is an alias for `module-action module-name publish`
 <modifier name="use-external-name" aliases="use-ext" dataAlias="UseExternalName" dataValue="1" description="Publish the package under the &lt;ExternalName&gt; of the package. If ExternalName is unspecified or illegal, an error will be thrown."/>
 <modifier name="export-python-deps" dataAlias="ExportPythonDependencies" dataValue="1" description="If specified, exports Python dependencies. If omitted, defaults to false." />
 <modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="If specified, includes test-scoped resources in the package." />
+</command>
+
+<command name="publish-database" dataPrefix="D">
+<summary>Packages a module as a database package and publishes it to a registry.</summary>
+<description>
+Packages the module as an IRIS.DAT database package and publishes it to a registry in one step.
+Equivalent to running `package-database` followed by `publish`, but without needing a separate output path. As with `package-database`, the package ships a copy of the namespace's routines database as it currently stands and the database is dismounted for the duration of the copy.
+</description>
+<parameter name="module" required="true" description="Name of module to package as database and publish" />
+<modifier name="repo" aliases="r" dataAlias="PublishTo" description="Namespace-unique name of repository to publish to (deployment must be enabled)" />
+<modifier name="use-external-name" aliases="use-ext" dataAlias="UseExternalName" dataValue="1" description="Publish the package under the &lt;ExternalName&gt; of the package. If ExternalName is unspecified or illegal, an error will be thrown."/>
+<modifier name="include-tests" dataAlias="IncludeTests" dataValue="1" description="Loads and compiles this module's test resources (Scope=test or Scope=verify, and &lt;UnitTest&gt; directories) into the namespace before the database is copied, so they ship in the package. Requires the module's source." />
+<modifier name="export-python-deps" value="true" valueList="0,1" dataAlias="ExportPythonDependencies" description="Controls whether Python wheels are included in the database package. Defaults to 1 (included). Pass 0 to exclude." />
+<modifier name="verbose" aliases="v" dataAlias="Verbose" dataValue="1" description="Produces verbose output from the command." />
 </command>
 
 <command name="update" dataPrefix="D">
@@ -183,7 +232,8 @@ This command is an alias for `module-action module-name publish`
 <modifier name="path" aliases="p" value="true" description="Location of local tarball containing the updated version of the module. Overrides 'version' parameter if present." />
 <modifier name="dev" dataAlias="DeveloperMode" dataValue="1" description="Sets the DeveloperMode flag for the module's lifecycle. Key consequences of this are that ^Sources will be configured for resources in the module, and installer methods will be called with the dev mode flag set." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon update, creates/updates the module's lock file." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync of the module records them instead." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
 </command>
 
 <command name="makedeployed">
@@ -312,7 +362,8 @@ load C:\module\root\path -env C:\path\to\env1.json;C:\path\to\env2.json
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
 <modifier name="force" aliases="f" value="false" description="Allows the user to load a newer version of an existing module without running update steps." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon load, creates/updates the module's lock file." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync of the module records them instead." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
 
 <!-- Parameters -->
 <parameter name="path" required="true" description="Directory on the local filesystem, containing a file named module.xml" />
@@ -440,7 +491,8 @@ install -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="synchronous" value="false" deprecated="true" description="DEPRECATED. Dependencies are now always loaded synchronously with independent lifecycle phases doing their own multi-threading as needed." />
 <modifier name="force" aliases="f" value="false" description="Allows the user to install a newer version of an existing module without running update steps." />
 <modifier name="create-lockfile" aliases="lock" dataAlias="CreateLockFile" dataValue="1" description="Upon install, creates/updates the module's lock file." />
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync of the module records them instead." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
+<modifier name="swap-db" dataAlias="SwapDB" dataValue="1" description="For database-packaged modules: swap the namespace routines database with the packaged IRIS.DAT. Required to proceed without confirmation." />
 
 </command>
 
@@ -476,7 +528,7 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="shallow" aliases="s" dataAlias="UpdateSnapshots" dataValue="0" description="Suppresses updating of dependencies with '+snapshot' versions." />
 <modifier name="bypass-py-deps" dataAlias="BypassPyDeps" dataValue="1" description="Skip installing python dependencies" />
 <modifier name="extra-pip-flags" dataAlias="ExtraPipFlags" value="true" description="Extra flags to pass to pip when installing python dependencies. Surround the flags (and values) with quotes if spaces are present. Default flags are &quot;--target &lt;target&gt; --python-version &lt;pyversion&gt; --only-binary=:all:&quot;."/>
-<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync of the module records them instead." />
+<modifier name="skip-sync" dataAlias="SkipSync" dataValue="1" description="In developer mode, skips recording the file hashes that sync uses to detect changes. The next sync compares against the hashes last recorded, or records them if there are none." />
 
 </command>
 
@@ -598,6 +650,20 @@ reinstall -env /path/to/env1.json;/path/to/env2.json example-package
 <modifier name="tree" aliases="t" description="If specified, show as a tree (rather than a flattened list)" />
 <modifier name="repos" aliases="r" value="true" description="Comma-separated list of repository names to search in. If unspecified, the version of the module in the current namespace will be used instead." />
 
+</command>
+
+<command name="show">
+<description>
+    Shows an installed module's details, what it contains, and the modules it depends on or is required by. Use list-dependents for modules that depend on it transitively.
+</description>
+
+<!-- Examples -->
+<example description="Shows the details, resources, and dependencies of the installed module MyModule.">
+    show MyModule
+</example>
+
+<!-- Parameters -->
+<parameter name="module" required="true" description="Name of an installed module" />
 </command>
 
 <command name="default-modifiers" dataPrefix="D">
@@ -814,7 +880,7 @@ generate /my/path -export 00000,PacketName2,IgnorePacket2^00000,PacketName3,Igno
 	<parameter name="argument" required="false" description="Argument for `details` command" />
 	<example description="Show history of all packages in the current namespace in descending order">history find </example>
 	<example description="Show history of all packages in the current namespace where command starts with &quot;load&quot;">history find -DCommandString="load*"</example>
-	<example description="Show history of all packages in the current namespace where the command has been committed `to disk`. Note that committed != successful, as all actions in dev mode will be committed regardless of success.">history find -DCommitted=1</example>
+	<example description="Show history of all packages in the current namespace where the command has been committed `to disk`. Committed is not the same as successful, because a failed action can keep changes, for example in dev mode or without a transaction.">history find -DCommitted=1</example>
 	<example description="Show history of all packages in the current namespace where the command has errored">history find -DSucess="0*"</example>
 	<example description="Show history of all packages in the current namespace where start time is later than 2000-01-01 00:00:00">history find -DTimeStart=">2000-01-01 00:00:00"</example>
 	<example description="Show 5 history records in the current namespace in ascending order">history find -sort asc -limit 5</example>
@@ -1017,7 +1083,10 @@ ClassMethod ShellInternal(
     if (tCommand '= "") {
         set tOneCommand = 1
     }
-    set introMessageList = ..BuildIntroMessages(.outOfBoxMessage)
+    // The intro is only shown in the interactive shell. Building it lists modules in every namespace.
+    if 'tOneCommand {
+        set introMessageList = ..BuildIntroMessages(.outOfBoxMessage)
+    }
     set tInShell = 0
     for {
         kill $$$DeprecationWarned
@@ -1080,6 +1149,8 @@ ClassMethod ShellInternal(
                 do ..ListInstalled(.tCommandInfo)
             } elseif (tCommandInfo = "list-dependents") {
                 do ..ListDependents(.tCommandInfo)
+            } elseif (tCommandInfo = "show") {
+                do ##class(%IPM.General.ModuleSummary).Show(tCommandInfo("parameters","module"))
             } elseif (tCommandInfo = "orphans") {
                 do ..ListOrphans(.tCommandInfo)
             } elseif (tCommandInfo = "default-modifiers") {
@@ -1098,6 +1169,23 @@ ClassMethod ShellInternal(
                 do ..Unpublish(.tCommandInfo)
             }  elseif (tCommandInfo = "update") {
                 do ..Update(.tCommandInfo)
+            } elseif (tCommandInfo = "package-source") {
+                // Identical to "package": route to the Package phase using current lifecycle
+                set tCommandInfo = "package"
+                do ..RunOnePhase(.tCommandInfo)
+            } elseif (tCommandInfo = "package-database") || (tCommandInfo = "publish-database") {
+                // Fail fast before any work begins — same check as %IPM.Lifecycle.Database:%Package
+                do ##class(%IPM.Lifecycle.Database).ValidateIPMNotInRoutinesDB()
+                // Force the Database lifecycle class; publish-database packages as part of publishing
+                set targetPhase = $select(tCommandInfo = "publish-database": "publish", 1: "package")
+                set tCommandInfo("data","Lifecycle") = "%IPM.Lifecycle.Database"
+                set tCommandInfo = targetPhase
+                do ..RunOnePhase(.tCommandInfo)
+            } elseif (tCommandInfo = "package-studio-project") {
+                // Force the StudioProject lifecycle class and route to the Package phase
+                set tCommandInfo("data","Lifecycle") = "%IPM.Lifecycle.StudioProject"
+                set tCommandInfo = "package"
+                do ..RunOnePhase(.tCommandInfo)
             } elseif ($listfind(..#STANDARDPHASES,tCommandInfo)) {
                 do ..RunOnePhase(.tCommandInfo)
             } elseif (tCommandInfo = "generate") {
@@ -1463,7 +1551,9 @@ ClassMethod GenerateModuleXML(ByRef pCommandInfo) As %Status [ Internal ]
         set tPathSrc=##class(%File).NormalizeDirectory(tPath_"\"_tSrc)
         do ##class(%IPM.Storage.ModuleTemplate).ExportResources(tPathSrc,tExp)
     }
-    do tTemplate.ReadResources(tSrc)
+    set tests = "tests"
+    do ##class(%Library.Prompt).GetString("Enter module tests folder:", .tests)
+    do tTemplate.ReadResources(tSrc, tests)
 
     // web applications
     do ##class(%IPM.Storage.ModuleTemplate).GetCSPApplications(.apps)
@@ -1515,7 +1605,7 @@ ClassMethod GenerateModuleXML(ByRef pCommandInfo) As %Status [ Internal ]
         do tTemplate.AddWebApps(tWebAppList,.tCSPapps) // tCSP - list of CSP (not REST apps)
         for i=1:1:$listlength(tCSPapps) {
             set tCSPPath = ""
-            do ##class(%Library.Prompt).GetString("    Enter path to csp files for "_$listget(tCSPapps,i)_": ", .tCSPPath)
+            do ##class(%Library.Prompt).GetString("    Enter path to csp files for "_$listget(tCSPapps,i)_", relative to the module folder: ", .tCSPPath)
             if (tCSPPath'="") {
                 do tTemplate.SetSourcePathForCSPApp($listget(tCSPapps,i),tCSPPath)
             }
@@ -2395,7 +2485,6 @@ ClassMethod Load(
 	ByRef pCommandInfo,
 	pLog As %IPM.General.AbstractHistory = "") [ Internal ]
 {
-	set devMode = $get(pCommandInfo("data", "DeveloperMode"), 0)
     if pLog = "" {
 	    set log = ##class(%IPM.General.HistoryTemp).LoadInit("")
     } else {
@@ -2404,10 +2493,10 @@ ClassMethod Load(
 	try {
 		do ..LoadInternal(.pCommandInfo, log)
 	} catch Ex {
-		$$$ThrowOnError(log.Finalize(Ex.AsStatus(), devMode))
+		$$$ThrowOnError(log.Finalize(Ex.AsStatus()))
 		throw Ex
 	}
-	$$$ThrowOnError(log.Finalize($$$OK, devMode))
+	$$$ThrowOnError(log.Finalize($$$OK))
 }
 
 ClassMethod ExecuteCOS(ByRef commandInfo)
@@ -2447,58 +2536,62 @@ ClassMethod LoadInternal(
     if ##class(%File).Exists(tDirectoryName) && ((extension="tgz") || (extension="tar.gz")) {
         set tTargetDirectory = ##class(%IPM.Utils.File).CreateTempDirectory(##class(%SYS.System).TempDirectory())
         set tTempExtractionRoot = tTargetDirectory
-        if $get(pCommandInfo("data", "Verbose")) {
-            write !,"Extracting archive to ",tTargetDirectory
-        }
-        $$$ThrowOnError(##class(%IPM.General.Archive).Extract(tDirectoryName, tTargetDirectory))
-        // Try to locate the top-level module.xml file
-        if $get(pCommandInfo("data", "Verbose")) {
-            write !,"Trying to locate module.xml file in ", tTargetDirectory
-        }
-        set tCount = ##class(%IPM.Utils.File).FindFiles(tTargetDirectory, "module.xml", .tList)
-        if (tCount = 0) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError,"No module.xml file found in archive."))
-        }
-
-        // The top-level module.xml is the last one in tList, assuming ##class(%File).FileSetFunc returns directory first
-        set tModuleFilePath = $listget(tList(tCount), *)
-        set tTargetDirectory = ##class(%File).GetDirectory(tModuleFilePath, 1)
-        if $get(pCommandInfo("data", "Verbose")) {
-            write !,"Found "_tCount_" results. They are: "
-            set idx = ""
-            for {
-                set idx = $order(tList(idx))
-                quit:(idx="")
-                write !, $char(9), $list(tList(idx), *)
+        try {
+            if $get(pCommandInfo("data", "Verbose")) {
+                write !,"Extracting archive to ",tTargetDirectory
             }
-            write !, "Using module.xml file at ", tModuleFilePath
+            $$$ThrowOnError(##class(%IPM.General.Archive).Extract(tDirectoryName, tTargetDirectory))
+            // Try to locate the top-level module.xml file
+            if $get(pCommandInfo("data", "Verbose")) {
+                write !,"Trying to locate module.xml file in ", tTargetDirectory
+            }
+            set tCount = ##class(%IPM.Utils.File).FindFiles(tTargetDirectory, "module.xml", .tList)
+            if (tCount = 0) {
+                $$$ThrowStatus($$$ERROR($$$GeneralError,"No module.xml file found in archive."))
+            }
+
+            // The top-level module.xml is the last one in tList, assuming ##class(%File).FileSetFunc returns directory first
+            set tModuleFilePath = $listget(tList(tCount), *)
+            set tTargetDirectory = ##class(%File).GetDirectory(tModuleFilePath, 1)
+            if $get(pCommandInfo("data", "Verbose")) {
+                write !,"Found "_tCount_" results. They are: "
+                set idx = ""
+                for {
+                    set idx = $order(tList(idx))
+                    quit:(idx="")
+                    write !, $char(9), $list(tList(idx), *)
+                }
+                write !, "Using module.xml file at ", tModuleFilePath
+            }
+
+            // For tarballs, copy the extracted content to <ModuleRoot>/<name>/<version>/
+            // and clean up the temp extraction directory. Directory loads are left in-place so that
+            // live-edit workflows (mounted volumes, bootstrap) continue to work without re-loading.
+            set tModuleObj = ##class(%IPM.Utils.Module).GetModuleObjectFromPath(tTargetDirectory, .tFound)
+            if 'tFound {
+                $$$ThrowStatus($$$ERROR($$$GeneralError,"No Module element found in module.xml at "_tTargetDirectory))
+            }
+            set tFinalDirectory = ##class(%Library.File).NormalizeDirectory(
+                ##class(%IPM.Repo.UniversalSettings).GetModuleRoot() _ tModuleObj.Name _ "/" _ tModuleObj.VersionString)
+            if ##class(%File).DirectoryExists(tFinalDirectory) {
+                $$$ThrowOnError(##class(%IPM.Utils.File).RemoveDirectoryTree(tFinalDirectory))
+            }
+            $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(tFinalDirectory))
+            // Destination was just created empty above, so pDeleteFirst=0 is intentional.
+            // If CopyDir fails partway through, tFinalDirectory may be left in a partial state.
+            $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(tTargetDirectory, tFinalDirectory, 0))
+            $$$ThrowOnError(##class(%IPM.Utils.File).RemoveDirectoryTree(tTempExtractionRoot))
+            set tTargetDirectory = tFinalDirectory
+        } catch e {
+            // Ignore the cleanup status so the original error is the one reported.
+            do ##class(%IPM.Utils.File).RemoveDirectoryTree(tTempExtractionRoot)
+            throw e
         }
     }
 
     // When loading a module from a local folder, there might be a <mod root>/.modules/ folder containing dependencies.
     // It's easier to configure a temporary repository than to handle this case in the dependency resolution code.
     set tTargetDirectory = $get(tTargetDirectory, tDirectoryName)
-
-    // For tarball and URL sources, copy the extracted content to <ModuleRoot>/<name>/<version>/
-    // and clean up the temp extraction directory. Directory loads are left in-place so that
-    // live-edit workflows (mounted volumes, bootstrap) continue to work without re-loading.
-    if $get(tTempExtractionRoot) '= "" {
-        set tModuleObj = ##class(%IPM.Utils.Module).GetModuleObjectFromPath(tTargetDirectory, .tFound)
-        if 'tFound {
-            $$$ThrowStatus($$$ERROR($$$GeneralError,"No Module element found in module.xml at "_tTargetDirectory))
-        }
-        set tFinalDirectory = ##class(%Library.File).NormalizeDirectory(
-            ##class(%IPM.Repo.UniversalSettings).GetModuleRoot() _ tModuleObj.Name _ "/" _ tModuleObj.VersionString)
-        if ##class(%File).DirectoryExists(tFinalDirectory) {
-            $$$ThrowOnError(##class(%IPM.Utils.File).RemoveDirectoryTree(tFinalDirectory))
-        }
-        $$$ThrowOnError(##class(%IPM.Utils.File).CreateDirectoryChain(tFinalDirectory))
-        // Destination was just created empty above, so pDeleteFirst=0 is intentional.
-        // If CopyDir fails partway through, tFinalDirectory may be left in a partial state.
-        $$$ThrowOnError(##class(%IPM.Utils.File).CopyDir(tTargetDirectory, tFinalDirectory, 0))
-        $$$ThrowOnError(##class(%IPM.Utils.File).RemoveDirectoryTree(tTempExtractionRoot))
-        set tTargetDirectory = tFinalDirectory
-    }
 
     set dotModules = ##class(%File).NormalizeDirectory(".modules", tTargetDirectory)
     set tmpRepoMgr = ##class(%IPM.General.TempLocalRepoManager).%New(dotModules, 1)
@@ -2569,7 +2662,23 @@ ClassMethod Install(
         set tSearchCriteria.Name = $$$lcase(tModuleName)
         set tSearchCriteria.VersionExpression = tVersion
         set tSearchCriteria.Keywords = tKeywords
+        if ($get(pCommandInfo("data","SwapDB"))) {
+            set tSearchCriteria.Packaging = "database"
+        } else {
+            set tSearchCriteria.Packaging = "source"
+        }
         $$$ThrowOnError(##class(%IPM.Repo.Utils).SearchRepositoriesForModule(tSearchCriteria,.tResults,,.tPlatformIncompatibleModules))
+
+        // If no source package found, check whether a database-only package exists and give a helpful error
+        if (tResults.Count() = 0) && (tSearchCriteria.Packaging = "source") {
+            // Clone so the probe differs only in packaging
+            set checkCriteria = tSearchCriteria.%ConstructClone()
+            set checkCriteria.Packaging = "database"
+            $$$ThrowOnError(##class(%IPM.Repo.Utils).SearchRepositoriesForModule(checkCriteria,.fallbackResults))
+            if (fallbackResults.Count() > 0) {
+                $$$ThrowStatus($$$ERROR($$$GeneralError, "Module '"_tModuleName_"' is only available as a database package. Re-run with -swap-db to install it."))
+            }
+        }
 
         if (tResults.Count() > 0) {
             set tResult = ""
@@ -2640,10 +2749,10 @@ ClassMethod Install(
             }
         }
     } catch ex {
-		$$$ThrowOnError(log.Finalize(ex.AsStatus(), devMode))
+		$$$ThrowOnError(log.Finalize(ex.AsStatus()))
 		throw ex
 	}
-	$$$ThrowOnError(log.Finalize($$$OK, devMode))
+	$$$ThrowOnError(log.Finalize($$$OK))
 }
 
 ClassMethod Reinstall(ByRef pCommandInfo) [ Internal ]

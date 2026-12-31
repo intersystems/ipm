@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="IRIS" version="26">
+  <Document name="unit-test-dir-miscased.ZPM">
+    <Module>
+      <Name>unit-test-dir-miscased</Name>
+      <Version>0.0.1</Version>
+      <Packaging>module</Packaging>
+      <UnitTest Name="/tests/" Package="unittestdir.miscased" Phase="test"/>
+    </Module>
+  </Document>
+</Export>

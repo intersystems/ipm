@@ -598,7 +598,8 @@ Method %Initialize(ByRef pParams) As %Status
         set preloadRoot = $get(pParams("RootDirectory"))_"preload"
         set verbose = $get(pParams("Verbose"))
         if ##class(%File).DirectoryExists(preloadRoot) {
-            set tSC = $system.OBJ.ImportDir(preloadRoot, "*", $select(verbose:"d",1:"-d")_$select($tlevel:"/multicompile=0", 1: ""), , 1, .tImported)
+            set tSC = $system.OBJ.ImportDir(preloadRoot, "*", $select(verbose:"d",1:"-d")_$select($tlevel:"/multicompile=0", 1: ""), .errorLog, 1, .tImported)
+            set tSC = ##class(%IPM.Utils.Module).RemoveUnsupportedFileErrors(tSC, .errorLog)
             if $$$ISERR(tSC) { quit }
             set tSC = ##class(%IPM.Utils.LegacyCompat).UpdateSuperclassAndCompile(.tImported)
             if $$$ISERR(tSC) { quit }
@@ -609,6 +610,34 @@ Method %Initialize(ByRef pParams) As %Status
         set status = ex.AsStatus()
     }
     quit status
+}
+
+/// Adds each of module's <Mapping> elements to the current namespace.
+ClassMethod ApplyModuleMappings(
+	module As %IPM.Storage.Module,
+	verbose As %Boolean = 0)
+{
+    set key = ""
+    for {
+        #dim mapping As %IPM.Storage.MappingReference
+        set mapping = module.Mappings.GetNext(.key)
+        quit:key=""
+
+        set name = $piece(mapping.Name,".",1,*-1)
+        set extension = $piece(mapping.Name,".",*)
+        set source = mapping.SourceResolved
+
+        set sc = $case(extension,
+            "GBL":##class(%IPM.Utils.Module).AddGlobalMapping($namespace,name,source),
+            "INC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,,source),
+            "MAC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"MAC",source),
+            "PKG":##class(%IPM.Utils.Module).AddPackageMapping($namespace,name,source),
+            "":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,name,"ALL",source))
+        $$$ThrowOnError(sc)
+        if verbose {
+            write !, "Added "_extension_" mapping "_name_" from database "_source
+        }
+    }
 }
 
 Method %Reload(ByRef pParams) As %Status
@@ -657,33 +686,7 @@ Method %Reload(ByRef pParams) As %Status
         set ..Module = ##class(%IPM.Storage.Module).NameOpen(tModuleName,,.tSC)
         $$$ThrowOnError(tSC)
 
-        // Set up mappings
-        set tKey = ""
-        for {
-            #dim tMapping As %IPM.Storage.MappingReference
-            set tMapping = ..Module.Mappings.GetNext(.tKey)
-            quit:tKey=""
-
-            set tName = $piece(tMapping.Name,".",1,*-1)
-            set tExtension = $piece(tMapping.Name,".",*)
-            set tSource = tMapping.SourceResolved
-
-            set tSC = $case(tExtension,
-                "GBL":##class(%IPM.Utils.Module).AddGlobalMapping($namespace,tName,tSource),
-                "INC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,tName,,tSource),
-                "MAC":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,tName,"MAC",tSource),
-                "PKG":##class(%IPM.Utils.Module).AddPackageMapping($namespace,tName,tSource),
-                "":##class(%IPM.Utils.Module).AddRoutineMapping($namespace,tName,"ALL",tSource))
-            if $$$ISERR(tSC) {
-                quit
-            }
-            if (tVerbose) {
-                write !, "Added "_tExtension_" mapping "_tName_" from database "_tSource
-            }
-        }
-        if $$$ISERR(tSC) {
-            quit
-        }
+        do ..ApplyModuleMappings(..Module, tVerbose)
 
         $$$ThrowOnError(..InstallOrDownloadPythonRequirements(tRoot, .pParams))
 
@@ -1129,7 +1132,8 @@ Method %Compile(ByRef pParams) As %Status
                     for {
                         set tOneResourceKey = $order(tOneResourceList(tOneResourceKey))
                         quit:(tOneResourceKey="")
-                        if (('tDevMode) && ($get(tOneResourceList(tOneResourceKey, "Deploy"))) && ('isKitBuild) && (..Module.Deployed)) {
+                        set tDeployed = $get(tOneResourceList(tOneResourceKey, "Deploy")) && ##class(%IPM.Utils.Module).IsDeployableType($piece(tOneResourceKey, ".", *))
+                        if (('tDevMode) && tDeployed && ('isKitBuild) && (..Module.Deployed)) {
                             continue
                         }
                         set tCompileFlagMap(tFlags,tResource.Name,tOneResourceKey) = ""
@@ -1232,7 +1236,7 @@ Method %Compile(ByRef pParams) As %Status
 
         // Stamp file baselines for sync change detection (dev mode only).
         // Non-fatal: stamping failure must not break a normal compile cycle.
-        // Done after compile so test classes are in ^oddDEF and pass the namespace filter in StampModule.
+        // Done after compile so a failed compile keeps the previous hashes, and the next sync retries the changed files.
         if tDevMode && '$get(pParams("SkipSync"), 0) {
             try {
                 $$$ThrowOnError(##class(%IPM.Storage.FileHash).StampModule(..Module))
@@ -1423,9 +1427,11 @@ Method ExportPythonDependencies(
     $$$ThrowOnError(..InstallOrDownloadPythonRequirements(root, .pParams, 1))
     set wheelsDir = ##class(%File).NormalizeDirectory("wheels", module.Root)
     if '##class(%File).DirectoryExists(wheelsDir) {
-        // ExportPythonDependencies called on base module + dependencies so don't want to error if one of
-        // the modules doesn't have a wheels directory since that might actually be the case for the module
-        write !, "WARNING: No wheels directory for this module: "_wheelsDir_" not found"
+        // A module without Python requirements legitimately has no wheels directory, so this is only worth warning about
+        // when requirements.txt exists but the download produced nothing.
+        if ##class(%File).Exists(##class(%File).NormalizeFilename("requirements.txt", root)) {
+            write !, "WARNING: No wheels directory for this module: "_wheelsDir_" not found"
+        }
         quit
     }
     set stmt = ##class(%SQL.Statement).%New()
@@ -1639,7 +1645,12 @@ Method %Publish(ByRef pParams) As %Status
             quit
         }
         set tModule.VersionString = ..Module.VersionString
-        if (..Module.Deployed) {
+        // Publish type comes from the running lifecycle, not the module's Packaging property.
+        // ..Module.Packaging records how the module was loaded (may be stale); the PACKAGING
+        // parameter is fixed per lifecycle class and reflects how it's being published now.
+        if ($parameter($this, "PACKAGING") = "database") {
+            set tModule.IPMPackaging = "database"
+        } elseif (..Module.Deployed) {
             set tModule.Deployed = 1
             if $isobject(..Module.SystemRequirements) {
                 set tModule.PlatformVersion = ..Module.SystemRequirements.VersionString
@@ -1861,17 +1872,14 @@ Method %MakeDeployed(ByRef pParams) As %Status
                 set tSC = ..OnDetermineResourceDeployability(.pParams,.tResourceInfo,.tDeploy)
                 $$$ThrowOnError(tSC)
 
-                if tDeploy {
-                    set tName = $piece(tResourceKey,".",1,*-1)
-                    set tExt = $$$ucase($piece(tResourceKey,".",*))
+                // Where deployment means something for another type, its resource processor
+                // handles it in OnBeforePhase/OnAfterPhase.
+                set tExt = $$$ucase($piece(tResourceKey,".",*))
+                if tDeploy && ##class(%IPM.Utils.Module).IsDeployableType(tExt) {
                     if (tExt = "CLS") {
                         set tDeployClassArray($piece(tResourceKey,".",1,*-1)) = ""
-                    } elseif (tExt = "MAC") || (tExt = "INT") {
-                        set tDeployRtnArray(tResourceKey) = ""
                     } else {
-                        // For other types, if deployment has meaning, the associated resource processor
-                        // class should handle it in OnBeforePhase/OnAfterPhase.
-                        continue
+                        set tDeployRtnArray(tResourceKey) = ""
                     }
                 }
             }
@@ -2145,6 +2153,18 @@ Method ExportSingleModule(
     }
 }
 
+/// Returns this module followed by its installed transitive dependencies.
+/// The root comes first because every caller needs its resources considered before its dependencies'.
+Method GetSelfAndDependencyModules() As %ListOfObjects(ELEMENTTYPE="%IPM.Storage.Module") [ Private ]
+{
+    set modules = ..Module.GetDependencyModules()
+    do modules.InsertAt(..Module, 1)
+    quit modules
+}
+
+/// Returns the lifecycle class whose Final PACKAGING parameter equals pPackaging.
+/// pBaseClass is "" when no class claims that value. This is a valid outcome, since packaging values are
+/// not constrained to those with a dedicated lifecycle class. Callers decide the fallback.
 ClassMethod GetBaseClassForPackaging(
 	pPackaging As %String,
 	Output pBaseClass As %Dictionary.Classname) As %Status [ Final ]
@@ -2163,8 +2183,6 @@ ClassMethod GetBaseClassForPackaging(
             set pBaseClass = tRes.%Get("BaseClass")
         }
         $$$ThrowOnError(tSC)
-
-        // TODO: Error if no results?
     } catch e {
         set pBaseClass = ""
         set tSC = e.AsStatus()

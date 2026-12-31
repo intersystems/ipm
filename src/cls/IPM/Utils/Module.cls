@@ -90,7 +90,8 @@ ClassMethod LoadModuleReference(
             quit
         }
         set tModRef = ##class(%IPM.Storage.ModuleInfo).%New()
-        set tModRef.Name = pModuleName
+        // Pulled by the name the repository has it under, which can differ from a dependency's name
+        set tModRef.Name = $listget($get(pDependencyGraph(pModuleName)), 8, pModuleName)
         set tModRef.VersionString = pVersion
         set tModRef.Deployed = pDeployed
         set tModRef.PlatformVersion = pPlatformVersion
@@ -204,12 +205,7 @@ ClassMethod LoadModuleReference(
         }
     }
     if $isobject($get(log)) && (prelogged=0) {
-		if $data(tDeveloperMode) # 2 {
-			set devMode = $get(tDeveloperMode, 0)
-		} else {
-			set devMode = $get(pParams("DeveloperMode"), 0)
-		}
-		set tSC = $$$ADDSC(tSC, log.Finalize(tSC, devMode))
+		set tSC = $$$ADDSC(tSC, log.Finalize(tSC))
 	}
     quit tSC
 }
@@ -268,6 +264,30 @@ ClassMethod LoadModuleFromArchive(
         set tSC = e.AsStatus()
     }
     quit tSC
+}
+
+/// Returns the status of a <code>$system.OBJ.ImportDir</code> call without errors for files IRIS
+/// cannot import (such as .DS_Store), so they do not fail the load. ImportDir still loads every other
+/// file, but its returned status holds only the first error, so a real error is rebuilt from the log.
+ClassMethod RemoveUnsupportedFileErrors(
+	importSC As %Status,
+	ByRef errorLog) As %Status
+{
+    if $$$ISOK(importSC) || '$get(errorLog) {
+        return importSC
+    }
+    set sc = $$$OK
+    for i=1:1:errorLog {
+        if errorLog(i, "code") = $$$ImportUnknownType {
+            continue
+        }
+        set entrySC = $system.Status.Error(errorLog(i, "code"), $get(errorLog(i, "param", 1)), $get(errorLog(i, "param", 2)), $get(errorLog(i, "param", 3)))
+        if $data(errorLog(i, "embeddedstatus"), embeddedSC) {
+            set entrySC = $$$EMBEDSC(entrySC, embeddedSC)
+        }
+        set sc = $$$ADDSC(sc, entrySC)
+    }
+    return sc
 }
 
 ClassMethod LoadModuleFromDirectory(
@@ -899,40 +919,44 @@ ClassMethod GetModuleListExecute(
         }
 
         set tClient = tServer.GetPackageService()
-        if tClient.IsAvailable() {
-            set tSearchCriteria = ##class(%IPM.Repo.SearchCriteria).%New()
-            set tSearchCriteria.IncludePrerelease = tServer.Prereleases
-            set tSearchCriteria.IncludeSnapshots = tServer.Snapshots
-            set tList = ""
-            try {
+        set tList = ""
+        try {
+            if tClient.IsAvailable() {
+                set tSearchCriteria = ##class(%IPM.Repo.SearchCriteria).%New()
+                set tSearchCriteria.IncludePrerelease = tServer.Prereleases
+                set tSearchCriteria.IncludeSnapshots = tServer.Snapshots
                 set tList = tClient.ListModules(tSearchCriteria)
-            } catch e {
-                write !, "Skipping repo '" _ pServer _ "': " _ $system.Status.GetErrorText(e.AsStatus())
             }
-            if $isobject(tList) {
-                set platformVersion = $$$CurrentPlatformVersion
-                set latestModules = ##class(%Library.ArrayOfObjects).%New()
-                for i=1:1:tList.Count() {
-                    set tMod = tList.GetAt(i)
-                    if pShowAllVersions {
-                        set qHandle($increment(qHandle)) = $listbuild(tMod.Name,tMod.Version.ToString(),tMod.Repository,tMod.Description, tMod.Origin, tMod.AllVersions, tMod.FormatPlatformVersions())
-                    } elseif tMod.IsCompatibleWithPlatform(platformVersion) {
-                        set existingModule = latestModules.GetAt(tMod.Name)
-                        if ('$isobject(existingModule)) || tMod.Version.Follows(existingModule.Version) {
-                            do latestModules.SetAt(tMod,tMod.Name)
-                        }
+        } catch e {
+            write !, "Skipping repo '" _ pServer _ "': " _ $system.Status.GetErrorText(e.AsStatus())
+        }
+        if $isobject(tList) {
+            // List one version per module: the newest this platform can install. When showing all
+            // versions, a module with no such version is listed with its newest one.
+            set platformVersion = $$$CurrentPlatformVersion
+            set listedModules = ##class(%Library.ArrayOfObjects).%New()
+            for i=1:1:tList.Count() {
+                set tMod = tList.GetAt(i)
+                set isCompatible = tMod.IsCompatibleWithPlatform(platformVersion)
+                if 'pShowAllVersions && 'isCompatible {
+                    continue
+                }
+                set listed = listedModules.GetAt(tMod.Name)
+                if $isobject(listed) {
+                    set isListedCompatible = listed.IsCompatibleWithPlatform(platformVersion)
+                    if (isListedCompatible && 'isCompatible) || ((isListedCompatible = isCompatible) && 'tMod.Version.Follows(listed.Version)) {
+                        continue
                     }
                 }
-                if 'pShowAllVersions {
-                    set moduleName = ""
-                    for {
-                        set tMod = latestModules.GetNext(.moduleName)
-                        if (moduleName = "") {
-                            quit
-                        }
-                        set qHandle($increment(qHandle)) = $listbuild(tMod.Name,tMod.Version.ToString(),tMod.Repository,tMod.Description, tMod.Origin, tMod.AllVersions, tMod.FormatPlatformVersions())
-                    }
+                do listedModules.SetAt(tMod,tMod.Name)
+            }
+            set moduleName = ""
+            for {
+                set tMod = listedModules.GetNext(.moduleName)
+                if (moduleName = "") {
+                    quit
                 }
+                set qHandle($increment(qHandle)) = $listbuild(tMod.Name,tMod.Version.ToString(),tMod.Repository,tMod.Description, tMod.Origin, tMod.AllVersions, tMod.FormatPlatformVersions())
             }
         }
 
@@ -1155,7 +1179,10 @@ ClassMethod LoadNewModule(
     set tSC = $$$OK
     set tInitTLevel = $tlevel
     try {
-        do ..GetModuleDefaultsFromXML(pDirectory, .defaults)
+        set newModuleObj = ..GetModuleObjectFromPath(pDirectory,.foundNewModuleObj)
+        if foundNewModuleObj {
+            do newModuleObj.GetDefaultParameters(.defaults)
+        }
         merge params = defaults
         merge params = pParams
 
@@ -1186,7 +1213,6 @@ ClassMethod LoadNewModule(
             tstart
         }
 
-        set newModuleObj = ..GetModuleObjectFromPath(pDirectory,.foundNewModuleObj)
         set toVersion = ""
         set toVersionString = ""
         set fromVersion = ""
@@ -1201,6 +1227,11 @@ ClassMethod LoadNewModule(
         if moduleCurrent '= "" {
             set fromVersion = moduleCurrent.Version
             set fromVersionString = moduleCurrent.VersionString
+            if foundNewModuleObj && (newModuleObj.Packaging = "database") {
+                // Captured before the load below overwrites this module's manifest, so the database
+                // install can tell a dependency this package dropped from a module the user installed.
+                set params("PreviousDependencies") = moduleCurrent.GetDependencyNames()
+            }
         }
         if (fromVersion '= "") && (toVersion '= "") {
             if fromVersion.Follows(toVersion) {
@@ -1212,6 +1243,11 @@ ClassMethod LoadNewModule(
                 set msg = $$$FormatText("Cannot perform an update of %1 from version %2 to %3 using the 'install' or 'load' commands. Please use the 'update' command instead. If you are intentionally trying to bypass running update steps, please use the -force flag for 'install' or 'load'.", newModuleObj.Name, fromVersionString, toVersionString)
                 $$$ThrowStatus($$$ERROR($$$GeneralError, msg))
             }
+        }
+
+        // Without a transaction, everything written from here on is kept even if the load fails.
+        if 'tUseTransactions && $isobject(pLog) {
+            do pLog.SetCommitted()
         }
 
         // Mark relevant resources for update
@@ -1296,6 +1332,9 @@ ClassMethod LoadNewModule(
         if (tDeveloperMode && tUseTransactions) {
             // In developer mode, save the module manifest so we can fix it even if errors occur afterward.
             tcommit
+            if $isobject(pLog) {
+                do pLog.SetCommitted()
+            }
 
             // Nested transactions in underlying calls to LoadNewModule during the dependency resolution process may be rolled back at the end of this method.
             // To debug a dependency, that module itself should be loaded in "developer mode"
@@ -1309,7 +1348,12 @@ ClassMethod LoadNewModule(
         if $get(params("CreateLockFile"), 0) && '$data(params("LockFileModule")){
             set params("LockFileModule") = tModule.Name
         }
-        do ..LoadDependencies(tModule,, .params)
+        // For database packages, all dependencies are compiled into IRIS.DAT — skip LoadDependencies.
+        // Fetching deps from a registry would fail (code isn't installed yet before the DB swap).
+        // %Reload registers their metadata from the deps/ directory once the swap completes.
+        if tModule.Packaging '= "database" {
+            do ..LoadDependencies(tModule,, .params)
+        }
 
         set tSC = $system.OBJ.Load(pDirectory_"module.xml",$select(tVerbose:"d",1:"-d"),,.tLoadedList)
         $$$ThrowOnError(tSC)
@@ -1327,9 +1371,17 @@ ClassMethod LoadNewModule(
         }
         // We're running everything up through ApplyUpdateSteps (including Activate) so idempotent Invokes are still a good way to add new features with automation needed.
         set lifeCyclePhase = $select(isUpdate: "ApplyUpdateSteps", 1: "Activate")
+        // A database install commits this transaction once its swap lands.
+        set params("InstallTLevel") = tInitTLevel
         set tSC = ##class(%IPM.Storage.Module).ExecutePhases(tModuleName, $listbuild(lifeCyclePhase), 1, .params, pLog)
-        if $$$ISOK(tSC) && 'tDeveloperMode && tUseTransactions {
-            tcommit
+        if 'tDeveloperMode && tUseTransactions {
+            if $$$ISOK(tSC) && ($tlevel > tInitTLevel) {
+                tcommit
+            }
+            // Also true when a database install committed and then failed. Its changes are kept.
+            if ($tlevel = tInitTLevel) && $isobject(pLog) {
+                do pLog.SetCommitted()
+            }
         }
         $$$ThrowOnError(tSC)
         do tModule.WriteAfterInstallMessage()
@@ -1403,6 +1455,46 @@ ClassMethod LoadDependencies(
     }
 }
 
+/// Builds a dependency graph of module's installed transitive dependencies from local records only,
+/// in the layout of <method>%IPM.Storage.Module.BuildDependencyGraph</method>. Every dependency is
+/// included regardless of Scope. Declared dependencies with no installed record and module itself
+/// are left out.
+ClassMethod BuildInstalledDependencyGraph(
+	module As %IPM.Storage.Module,
+	Output dependencyGraph)
+{
+    kill dependencyGraph
+    set modules(module.Name) = module
+    // Walk from module's in-memory dependencies, which can differ from its stored record.
+    for i = 1:1:module.Dependencies.Count() {
+        set names = ##class(%IPM.Storage.Module).GetKnownDependencies(module.Dependencies.GetAt(i).Name)
+        set ptr = 0
+        while $listnext(names, ptr, name) {
+            if $data(modules(name)) || '##class(%IPM.Storage.Module).NameExists(name) {
+                continue
+            }
+            set depModule = ##class(%IPM.Storage.Module).NameOpen(name, , .sc)
+            $$$ThrowOnError(sc)
+            set modules(name) = depModule
+            set dependencyGraph(name) = $listbuild(1, "", depModule.VersionString, depModule.DisplayName, "", depModule.Deployed, depModule.PlatformVersion)
+        }
+    }
+
+    // Edges only between nodes: the sort never resolves an edge to a missing node.
+    set parentName = ""
+    for {
+        set parentName = $order(modules(parentName), 1, parent)
+        quit:parentName=""
+        set parentInfo = parent.Name _ " " _ parent.VersionString
+        for i = 1:1:parent.Dependencies.Count() {
+            set dep = parent.Dependencies.GetAt(i)
+            if $data(dependencyGraph(dep.Name)) {
+                set dependencyGraph(dep.Name, parentInfo) = dep.VersionString
+            }
+        }
+    }
+}
+
 /// Construct an inverted dependency graph from the dependency graph of a module. <br />
 /// @Argument	pDependencyGraph			Dependency graph constructed. <br />
 /// @Argument	pInvertedDependencyGraph	Inverted dependency graph constructed. <br />
@@ -1440,14 +1532,27 @@ ClassMethod GetFlatDependencyListFromInvertedDependencyGraph(ByRef pInvertedDepe
     #dim moduleReference As %IPM.Storage.QualifiedModuleInfo
     set orderedDependencyList = ##class(%Library.ListOfObjects).%New()
     set moduleName = ""
+    set removedThisPass = 0
     while 1 {
-        // Note that all nodes have to be killed eventually because no cyclic dependencies
-        // are allowed to exist
         if '$data(pInvertedDependencyGraph) {
             quit
         }
         set moduleName = $order(pInvertedDependencyGraph(moduleName))
         if (moduleName = "") {
+            // A pass that removed nothing means a cycle, which only installed records can hold.
+            // Drop the remaining edges so the next pass emits the rest in name order. Valueless
+            // nodes (dependents outside the graph) go with them.
+            if 'removedThisPass {
+                for {
+                    set moduleName = $order(pInvertedDependencyGraph(moduleName), 1, data)
+                    quit:moduleName=""
+                    set hasValue = $data(pInvertedDependencyGraph(moduleName)) # 2
+                    kill pInvertedDependencyGraph(moduleName)
+                    set:hasValue pInvertedDependencyGraph(moduleName) = data
+                }
+                continue
+            }
+            set removedThisPass = 0
             set moduleName = $order(pInvertedDependencyGraph(moduleName))
         }
 
@@ -1462,6 +1567,7 @@ ClassMethod GetFlatDependencyListFromInvertedDependencyGraph(ByRef pInvertedDepe
             set moduleReference.Deployed = deployed
             set moduleReference.PlatformVersion = platformVersion
             $$$ThrowOnError(orderedDependencyList.Insert(moduleReference))
+            set removedThisPass = 1
             // Remove node from graph
             kill pInvertedDependencyGraph(moduleName)
             // Remove from all entries in graph
@@ -1812,39 +1918,42 @@ ClassMethod CreateAllNamespace() As %Status
     return tSC
 }
 
+/// Returns the Config.Databases key for a namespace's routines database.
 ClassMethod GetRoutineDatabase(pNamespace As %String) As %String
 {
     new $namespace
     set $namespace="%SYS"
-    quit ##class(Config.Namespaces).Open(pNamespace).Routines
+    $$$ThrowOnError(##class(Config.Namespaces).Get(pNamespace, .nsProps))
+    quit $get(nsProps("Routines"))
 }
 
+/// Returns the Config.Databases key for a namespace's globals database.
 ClassMethod GetGlobalDatabase(pNamespace As %String) As %String
 {
     new $namespace
     set $namespace="%SYS"
-    quit ##class(Config.Namespaces).Open(pNamespace).Globals
+    $$$ThrowOnError(##class(Config.Namespaces).Get(pNamespace, .nsProps))
+    quit $get(nsProps("Globals"))
 }
 
 ClassMethod GetRoutineDatabaseDir(pNamespace As %String) As %String
 {
-    new $namespace
-    set $namespace="%SYS"
     quit ..GetDatabaseDirectory(..GetRoutineDatabase(pNamespace))
 }
 
 ClassMethod GetGlobalDatabaseDir(pNamespace As %String) As %String
 {
-    new $namespace
-    set $namespace="%SYS"
     quit ..GetDatabaseDirectory(..GetGlobalDatabase(pNamespace))
 }
 
+/// Returns the normalized directory path of a registered database. Callers that need the
+/// conventional path of a database that may not be registered must build it themselves.
 ClassMethod GetDatabaseDirectory(pDatabase As %String) As %String
 {
     new $namespace
     set $namespace="%SYS"
-    quit ##class(Config.Databases).Open(pDatabase).Directory
+    $$$ThrowOnError(##class(Config.Databases).Get(pDatabase, .dbProps))
+    quit ##class(%Library.File).NormalizeDirectory($get(dbProps("Directory")))
 }
 
 ClassMethod ActivateMappings(pNamespace = {$namespace}) As %Status [ Internal ]
@@ -2799,6 +2908,17 @@ ClassMethod GetDeployedProjectPath(root As %String) As %String
 {
     set deployedDirectory = ##class(%File).NormalizeDirectory($$$DeployedXMLDir, root)
     quit deployedDirectory_$$$DeployedXMLName
+}
+
+/// Returns whether documents of this type install from the deployed project. Other types are packaged
+/// and installed as source, even when their resource sets Deploy="true".
+/// <example>
+/// write ##class(%IPM.Utils.Module).IsDeployableType("cls") // 1
+/// write ##class(%IPM.Utils.Module).IsDeployableType("INC") // 0
+/// </example>
+ClassMethod IsDeployableType(type As %String) As %Boolean [ CodeMode = expression ]
+{
+''$listfind($listbuild("CLS", "MAC", "INT"), $zconvert(type, "U"))
 }
 
 ClassMethod GetDeployedProjectName(moduleName As %String) As %String [ CodeMode = expression ]

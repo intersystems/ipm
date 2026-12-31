@@ -66,4 +66,16 @@ Method TestSearchModuleVersionSpecified()
     do $$$AssertEquals(resultList.GetAt(2).VersionString, "1.0.0", "The other matching version is returned.")
 }
 
+/// The repository listing has one row per module, with and without all versions.
+Method TestListingShowsEachModuleOnce()
+{
+    for showAllVersions=0,1 {
+        set result = ##class(%SQL.Statement).%ExecDirect(, "SELECT Version,AllVersions FROM %IPM_Utils.Module_GetModuleList(?,?) WHERE Name = ?", ..#REPONAME, showAllVersions, ..#REPONAME)
+        do $$$AssertTrue(result.%Next(), "Listing has a row.")
+        do $$$AssertEquals(result.%Get("Version"), "3.0.0", "The row is the newest version.")
+        do $$$AssertEquals(result.%Get("AllVersions"), "3.0.0, 2.0.0, 1.0.0", "The row summarizes every version.")
+        do $$$AssertNotTrue(result.%Next(), "Listing has no other row.")
+    }
+}
+
 }
