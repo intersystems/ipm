@@ -925,18 +925,36 @@ ClassMethod GetModuleListExecute(
                 set tSearchCriteria = ##class(%IPM.Repo.SearchCriteria).%New()
                 set tSearchCriteria.IncludePrerelease = tServer.Prereleases
                 set tSearchCriteria.IncludeSnapshots = tServer.Snapshots
-                set tSearchCriteria.AllVersions = pShowAllVersions
                 set tList = tClient.ListModules(tSearchCriteria)
             }
         } catch e {
             write !, "Skipping repo '" _ pServer _ "': " _ $system.Status.GetErrorText(e.AsStatus())
         }
         if $isobject(tList) {
+            // List one version per module: the newest this platform can install. When showing all
+            // versions, a module with no such version is listed with its newest one.
             set platformVersion = $$$CurrentPlatformVersion
+            kill listedModules
             for i=1:1:tList.Count() {
                 set tMod = tList.GetAt(i)
-                if 'pShowAllVersions && 'tMod.IsCompatibleWithPlatform(platformVersion) {
+                set isCompatible = tMod.IsCompatibleWithPlatform(platformVersion)
+                if 'pShowAllVersions && 'isCompatible {
                     continue
+                }
+                set listed = $get(listedModules(tMod.Name))
+                if $isobject(listed) {
+                    set isListedCompatible = listed.IsCompatibleWithPlatform(platformVersion)
+                    if (isListedCompatible && 'isCompatible) || ((isListedCompatible = isCompatible) && 'tMod.Version.Follows(listed.Version)) {
+                        continue
+                    }
+                }
+                set listedModules(tMod.Name) = tMod
+            }
+            set moduleName = ""
+            for {
+                set moduleName = $order(listedModules(moduleName), 1, tMod)
+                if (moduleName = "") {
+                    quit
                 }
                 set qHandle($increment(qHandle)) = $listbuild(tMod.Name,tMod.Version.ToString(),tMod.Repository,tMod.Description, tMod.Origin, tMod.AllVersions, tMod.FormatPlatformVersions())
             }
