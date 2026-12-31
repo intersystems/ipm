@@ -17,15 +17,19 @@ Include (%IPM.Common, %IPM.Formatting)
 Class %IPM.Utils.Artifactory Extends %RegisteredObject
 {
 
+/// Host name of the Artifactory server, e.g. <code>artifactory.example.com</code>.
 Property Server As %String(MAXLEN = "");
 
-/// %Net.HttpRequest uses 443 when the port is empty
-Property Port As %String;
+/// HTTPS port of the server. %Net.HttpRequest uses 443 when the port is empty.
+Property Port As %String(MAXLEN = 5);
 
+/// Path of the AQL search API on the server.
 Property AqlURL As %String(MAXLEN = "") [ InitialExpression = "/artifactory/api/search/aql" ];
 
+/// User name for basic auth, used with <property>Password</property>.
 Property Username As %String(MAXLEN = "");
 
+/// Password for basic auth, used with <property>Username</property>.
 Property Password As %String(MAXLEN = "");
 
 /// Token auth takes priority over basic auth.
@@ -64,6 +68,7 @@ Method ApplyParams(ByRef params)
     }
 }
 
+/// Returns whether a token, or a username and password, is set, so artifacts are found with AQL.
 Method HasCredentials() As %Boolean
 {
     return (..BearerToken '= "") || ((..Username '= "") && (..Password '= ""))
@@ -88,14 +93,17 @@ Method Download(
         write !, "Start retrieving artifact..."
     }
     set downloadDirectory = ##class(%IPM.Utils.File).CreateTempDirectory()
-    if (..HasCredentials()) {
-        return ..RetrieveArtifact(..SearchAQL(filter, verbose).path, downloadDirectory, verbose)
-    }
+    set hasCredentials = ..HasCredentials()
     try {
-        return ..RetrieveArtifact(..SearchAnonymous(filter, verbose).path, downloadDirectory, verbose)
+        if (hasCredentials) {
+            set artifact = ..SearchAQL(filter, verbose)
+        } else {
+            set artifact = ..SearchAnonymous(filter, verbose)
+        }
+        return ..RetrieveArtifact(artifact.path, downloadDirectory, verbose)
     } catch ex {
         do ##class(%File).RemoveDirectoryTree(downloadDirectory)
-        if ('developerMode) {
+        if (hasCredentials) || ('developerMode) {
             throw ex
         }
         write !, $$$FormattedLine($$$Yellow, "WARNING: Anonymous download failed, skipping downloading artifact: "_ex.DisplayString())
@@ -140,7 +148,7 @@ Method SearchAQL(
     $$$ThrowOnError(readStatus)
     $$$ThrowOnError(responseData.Rewind())
     if (httpResponse.StatusCode = 404) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Artifact not found at the designated location. It could be due to the fact that resource being removed or incorrect server, port or POST url."))
+        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Artifactory server %1 has no AQL API at %2. Check the server, port and -DArtifactory.APIURL (or ARTI_AQL_URL).", ..Server_$select(..Port = "": "", 1: ":"_..Port), ..AqlURL)))
     } elseif (httpResponse.StatusCode '= 200) {
         // Query syntax error will be a bad request and displayed here
         $$$ThrowStatus($$$ERROR($$$GeneralError, "The following error occurred while retrieving artifact info: " _ responseDataStr))
@@ -148,12 +156,15 @@ Method SearchAQL(
 
     #dim results As %Library.DynamicArray
     set results = ##class(%Library.DynamicAbstractObject).%FromJSON(responseData).%Get("results")
+    if '$isobject(results) {
+        set results = []
+    }
     if (results.%Size() > 1) && (verbose) {
         write !, results.%Size()_" valid artifacts found matching the filtered criteria. Choosing the one most recently updated."
     }
     set result = results.%Get(0, "")
     if (result = "") {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "No valid artifact was found based on the query parameters"))
+        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No artifact matches the filter %1", filter)))
     }
     set artifact = {
         "path": ("artifactory/"_result.%Get("repo")_"/"_result.%Get("path")_"/"_result.%Get("name"))
@@ -210,7 +221,7 @@ Method SearchAnonymous(
     }
     set artifact = ..SelectNewestArtifact(results, criteria)
     if (artifact = "") {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "No valid artifact was found based on the query parameters"))
+        $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("No artifact matches the filter %1", filter)))
     }
     if (verbose) {
         write !, "Valid artifact found at: "_artifact.path
@@ -282,6 +293,7 @@ ClassMethod ParseCondition(
     return value
 }
 
+/// Throws the error for a filter key that only AQL can evaluate.
 ClassMethod ThrowUnsupportedFilter(key As %String) [ Internal, Private ]
 {
     $$$ThrowStatus($$$ERROR($$$GeneralError, $$$FormatText("Filter key %1 cannot be evaluated without credentials; provide a token (-DArtifactory.Token or ARTI_TOKEN), or a username and password, to use AQL", key)))
@@ -320,6 +332,8 @@ ClassMethod SelectNewestArtifact(
     return artifact
 }
 
+/// Returns whether <var>value</var> meets <var>condition</var>, as <method>ParseAnonymousFilter</method> returns it.
+/// An empty condition matches any value.
 ClassMethod MatchesCondition(
 	value As %String,
 	condition As %DynamicObject) As %Boolean [ Internal, Private ]
@@ -333,6 +347,7 @@ ClassMethod MatchesCondition(
     return ..WildcardMatch(value, condition.value)
 }
 
+/// Returns whether <var>actual</var>, a search result's properties (each a list of values), has every value in <var>expected</var>.
 ClassMethod HasProperties(
 	actual As %DynamicObject,
 	expected As %DynamicObject) As %Boolean [ Internal, Private ]
@@ -401,6 +416,9 @@ Method RetrieveArtifact(
     }
 
     set artifactName = httpResponse.GetHeader("X-ARTIFACTORY-FILENAME")
+    if (artifactName = "") {
+        set artifactName = $piece(artifactPath, "/", *)
+    }
     if verbose {
         write !, "Found: " _ artifactName
     }

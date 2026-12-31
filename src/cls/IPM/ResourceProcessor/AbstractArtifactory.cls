@@ -17,6 +17,7 @@ Property Client As %IPM.Utils.Artifactory [ Internal ];
 /// Whether this resource has already been placed during the current run.
 Property Placed As %Boolean [ InitialExpression = 0, Internal ];
 
+/// Places a test-scoped resource before the Test phase if Activate has not placed it in this run.
 Method OnBeforePhase(
 	phase As %String,
 	ByRef params) As %Status
@@ -50,6 +51,7 @@ Method Download(ByRef params) As %String [ Internal ]
 ClassMethod RemoveDownload(downloadedFile As %String) [ Internal ]
 {
     if (downloadedFile '= "") {
+        // A temporary folder left behind is harmless, so a failed removal is not an error.
         do ##class(%File).RemoveDirectoryTree(##class(%File).GetDirectory(downloadedFile))
     }
 }
